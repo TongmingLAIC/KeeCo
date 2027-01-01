@@ -44,16 +44,12 @@ export function createProviderModelClient(binding: ResolvedModelBinding): Protoc
     id: binding.id ?? `provider:${protocol}:${binding.modelId ?? binding.model}`
   };
   if (!descriptor)
-    throw new ProviderHttpError(
-      'provider_unsupported_protocol',
-      0,
-      `model protocol ${protocol} is unsupported`
-    );
+    throw new ProviderHttpError('provider_unsupported_protocol', 0, `不支持的模型协议 ${protocol}`);
   if (!descriptor.modelClient)
     throw new ProviderHttpError(
       'provider_unsupported_protocol',
       0,
-      `model protocol ${protocol} is not a language ModelClient`
+      `模型协议 ${protocol} 不是语言模型客户端`
     );
   switch (protocol) {
     case 'openai.chat':
@@ -69,7 +65,7 @@ export function createProviderModelClient(binding: ResolvedModelBinding): Protoc
       throw new ProviderHttpError(
         'provider_unsupported_protocol',
         0,
-        `model protocol ${protocol} is unsupported`
+        `不支持的模型协议 ${protocol}`
       );
   }
 }

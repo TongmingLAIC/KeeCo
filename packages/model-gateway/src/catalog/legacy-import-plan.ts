@@ -177,7 +177,7 @@ function canonicalize(value: unknown): unknown {
   if (value instanceof Date) {
     throw new LegacyImportError(
       'conversion_error',
-      'snapshot/digest cannot use JavaScript Date; capture timestamptz as UTC text'
+      'snapshot/digest 不能使用 JavaScript Date；请以 UTC 文本捕获 timestamptz'
     );
   }
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -382,7 +382,7 @@ export function transformTargetModel(row: Record<string, unknown>): TransformedM
         : (() => {
             throw new LegacyImportError(
               'conversion_error',
-              `${field('pricing')}: expected JSON object`,
+              `${field('pricing')}：期望 JSON 对象`,
               field('pricing')
             );
           })();
@@ -732,10 +732,7 @@ export function assertTargetAcceptsPlan(plan: LegacyImportPlan, inventory: Targe
   }
   const unique = uniqueKeyHits(plan.selected, inventory);
   if (unique.length > 0) {
-    throw new LegacyImportError(
-      'unique_key',
-      unique[0]?.note ?? 'target unique index would reject the selected snapshot'
-    );
+    throw new LegacyImportError('unique_key', unique[0]?.note ?? '目标唯一索引会拒绝所选快照');
   }
 }
 
@@ -795,64 +792,40 @@ export function assertTargetMatchesPlan(
   const providers = plan.selected.providers.map((expected) => {
     const actual = inventory.providers.get(expected.id);
     if (!actual) {
-      throw new LegacyImportError(
-        'verify_failed',
-        `provider ${expected.id} missing on target re-read`
-      );
+      throw new LegacyImportError('verify_failed', `重新读取目标时缺少 provider ${expected.id}`);
     }
     if (expectedTargetDigest('providers', expected) !== actualTargetDigest('providers', actual)) {
-      throw new LegacyImportError(
-        'verify_failed',
-        `provider ${expected.id} target row digest mismatch`
-      );
+      throw new LegacyImportError('verify_failed', `provider ${expected.id} 目标行摘要不匹配`);
     }
     return transformProvider(actual);
   });
   const models = plan.selected.models.map((expected) => {
     const actual = inventory.models.get(expected.id);
     if (!actual) {
-      throw new LegacyImportError(
-        'verify_failed',
-        `model ${expected.id} missing on target re-read`
-      );
+      throw new LegacyImportError('verify_failed', `重新读取目标时缺少 model ${expected.id}`);
     }
     if (expectedTargetDigest('models', expected) !== actualTargetDigest('models', actual)) {
-      throw new LegacyImportError(
-        'verify_failed',
-        `model ${expected.id} target row digest mismatch`
-      );
+      throw new LegacyImportError('verify_failed', `model ${expected.id} 目标行摘要不匹配`);
     }
     return transformTargetModel(actual);
   });
   const routes = plan.selected.routes.map((expected) => {
     const actual = inventory.routes.get(expected.id);
     if (!actual) {
-      throw new LegacyImportError(
-        'verify_failed',
-        `route ${expected.id} missing on target re-read`
-      );
+      throw new LegacyImportError('verify_failed', `重新读取目标时缺少 route ${expected.id}`);
     }
     if (expectedTargetDigest('routes', expected) !== actualTargetDigest('routes', actual)) {
-      throw new LegacyImportError(
-        'verify_failed',
-        `route ${expected.id} target row digest mismatch`
-      );
+      throw new LegacyImportError('verify_failed', `route ${expected.id} 目标行摘要不匹配`);
     }
     return transformTargetRoute(actual);
   });
   const grants = plan.selected.grants.map((expected) => {
     const actual = inventory.grants.get(expected.id);
     if (!actual) {
-      throw new LegacyImportError(
-        'verify_failed',
-        `grant ${expected.id} missing on target re-read`
-      );
+      throw new LegacyImportError('verify_failed', `重新读取目标时缺少 grant ${expected.id}`);
     }
     if (expectedTargetDigest('grants', expected) !== actualTargetDigest('grants', actual)) {
-      throw new LegacyImportError(
-        'verify_failed',
-        `grant ${expected.id} target row digest mismatch`
-      );
+      throw new LegacyImportError('verify_failed', `grant ${expected.id} 目标行摘要不匹配`);
     }
     return transformGrant(actual);
   });
@@ -864,7 +837,7 @@ export function assertTargetMatchesPlan(
   ) {
     throw new LegacyImportError(
       'verify_failed',
-      'verified counts must equal selected counts; missing target rows are not a completed import'
+      '校验计数必须等于选择计数；缺失目标行不视为导入完成'
     );
   }
   return proofFromMapped({ providers, models, routes, grants });
@@ -912,7 +885,7 @@ function danglingRules(
         code: 'dangling_fk',
         table: 'models',
         ids: [model.id],
-        note: `models.provider_id=${model.provider_id} exists but tenant_id ${model.tenant_id} does not match provider tenant ${parent.tenant_id}`
+        note: `models.provider_id=${model.provider_id} 存在，但 tenant_id ${model.tenant_id} 与提供方租户 ${parent.tenant_id} 不一致`
       });
     }
   }
@@ -1050,7 +1023,7 @@ export function buildLegacyImportPlan(
       code: 'already_present',
       table: 'source',
       ids: already,
-      note: 'Target rows already match the transformed snapshot; apply is idempotent for these ids.'
+      note: '目标行已与转换后的快照一致；对这些 id 执行 apply 是幂等的。'
     });
   }
   if (conflicts.length) {
@@ -1058,7 +1031,7 @@ export function buildLegacyImportPlan(
       code: 'conflict',
       table: 'source',
       ids: conflicts,
-      note: 'Same id exists on the target with a different payload. Apply refuses; operators must review rather than overwrite.'
+      note: '目标上存在相同 id 但载荷不同。apply 会拒绝；运维人员必须复核而不是覆盖。'
     });
   }
 
@@ -1153,13 +1126,13 @@ export function assertPlanApplyable(plan: LegacyImportPlan, planDigest: string |
   if (planDigest === undefined || planDigest.length === 0) {
     throw new LegacyImportError(
       'plan_digest_required',
-      'apply requires the reviewed plan digest; dry-run first and pass --plan-digest'
+      'apply 需要已审核的计划摘要；请先 dry-run 并传入 --plan-digest'
     );
   }
   if (planDigest !== plan.planDigest) {
     throw new LegacyImportError(
       'source_drift',
-      'source snapshot or transform no longer matches the reviewed plan digest; recapture and review, do not overwrite'
+      '源快照或转换不再匹配已审核的计划摘要；请重新捕获并审核，不要覆盖'
     );
   }
   if (plan.applyBlocked) {
@@ -1180,7 +1153,7 @@ export function assertPlanApplyable(plan: LegacyImportPlan, planDigest: string |
         : 'conflict';
     throw new LegacyImportError(
       code,
-      'apply refused: dangling foreign keys, unique-index collisions or conflicting target rows are reported in the plan and must not be silently skipped'
+      'apply 被拒绝：计划中报告了悬空外键、唯一索引冲突或目标行冲突，不能静默跳过'
     );
   }
 }

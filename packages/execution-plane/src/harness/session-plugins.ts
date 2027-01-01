@@ -382,7 +382,7 @@ export class GraphSessionCompositions implements GraphSessionCompositionPort {
     if (failures.length)
       throw new AggregateError(
         failures.map((result) => result.reason),
-        'Session composition cleanup failed'
+        '会话组合清理失败'
       );
   }
 }
@@ -468,7 +468,7 @@ export function sessionPluginAdapters(
           name: `optional-tools:${id}`,
           order: ctx.systemPrompt.getContextOrder('OPTIONAL_TOOL_AVAILABILITY'),
           interpolate: false,
-          text: `These optional tools are unavailable for this run: ${unavailable.join(', ')}. Do not call them or claim to have used them. Continue work that does not require them. If the user's task needs one, explain that the required tool is currently unavailable.`
+          text: `本次运行中以下可选工具不可用：${unavailable.join(', ')}。不要调用它们，也不要声称已使用它们。请继续执行不依赖它们的任务。如果用户任务需要其中之一，请说明所需工具当前不可用。`
         });
       }
     }

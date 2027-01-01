@@ -1447,14 +1447,14 @@ const SESSION_ID_PATTERN = /^[0-9a-f][0-9a-f-]{7,63}$/u;
 function optionalString(payload: Record<string, unknown>, key: string): string | undefined {
   const value = payload[key];
   if (value === null || value === undefined) return undefined;
-  if (typeof value !== 'string') failInvalid(`${key} must be a string when present`);
+  if (typeof value !== 'string') failInvalid(`存在时 ${key} 必须是字符串`);
   return value;
 }
 
 function optionalSessionId(payload: Record<string, unknown>): string | undefined {
   const value = optionalString(payload, 'sessionId');
   if (value === undefined) return undefined;
-  if (!SESSION_ID_PATTERN.test(value)) failInvalid('sessionId must be an entity id');
+  if (!SESSION_ID_PATTERN.test(value)) failInvalid('sessionId 必须是实体 ID');
   return value;
 }
 
@@ -1484,13 +1484,13 @@ export function buildTrustedChatEntries(
     if (localOwner === null) {
       throw new TrustedEntryFailure(
         'trusted_entry_failed',
-        'no live local owner session; bootstrap first'
+        '没有活跃的本地所有者会话，请先完成引导'
       );
     }
     if (localOwner.scope === null) {
       throw new TrustedEntryFailure(
         'trusted_entry_failed',
-        'the local owner has no user scope; the conversation slice requires one'
+        '本地所有者没有用户范围；会话切片需要用户范围'
       );
     }
     return {
@@ -1547,7 +1547,7 @@ export function buildTrustedChatEntries(
   );
 
   const sessionInputSubmit: TrustedEntryHandler = async (raw) => {
-    if (!isObject(raw)) failInvalid('session.input.submit requires an object payload');
+    if (!isObject(raw)) failInvalid('session.input.submit 需要对象载荷');
     // The ONE canonical parser (the SAME zod contract the desktop API route
     // validates against): every supported field is admitted, every
     // cross-field rule (steer targets, content presence, debug isolation,
@@ -1560,11 +1560,9 @@ export function buildTrustedChatEntries(
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       const where = issue?.path?.length ? ` at ${issue.path.join('.')}` : '';
-      failInvalid(
-        `session.input.submit failed the canonical submission contract${where}: ${issue?.message ?? 'unknown'}`
-      );
+      failInvalid(`session.input.submit 未通过规范提交契约${where}：${issue?.message ?? '未知'}`);
     }
-    if (parsed.data.budget) failInvalid('Model budgets require a metered host');
+    if (parsed.data.budget) failInvalid('模型预算需要计量宿主');
     const normalized = prepareSessionSubmission(parsed.data);
     if (normalized instanceof RouteError) return refused(normalized);
     const chat = services();
@@ -1604,22 +1602,22 @@ export function buildTrustedChatEntries(
   };
 
   const sessionEventsPoll: TrustedEntryHandler = async (raw) => {
-    if (!isObject(raw)) failInvalid('session.events.poll requires an object payload');
+    if (!isObject(raw)) failInvalid('session.events.poll 需要对象载荷');
     const allowed = ['sessionId', 'cursor', 'previewSeq', 'limit', 'from'];
     for (const key of Object.keys(raw)) {
       if (!allowed.includes(key)) {
-        failInvalid('session.events.poll accepts only sessionId/cursor/previewSeq/limit/from');
+        failInvalid('session.events.poll 仅接受 sessionId/cursor/previewSeq/limit/from');
       }
     }
     const sessionId = optionalSessionId(raw);
-    if (sessionId === undefined) failInvalid('session.events.poll requires sessionId');
+    if (sessionId === undefined) failInvalid('session.events.poll 需要 sessionId');
     const from = optionalString(raw, 'from');
     if (from !== undefined && from !== 'head') {
-      failInvalid('session.events.poll from must be head when present');
+      failInvalid('存在时 session.events.poll 的 from 必须为 head');
     }
     const cursor = optionalString(raw, 'cursor');
     if (cursor !== undefined && (cursor.length === 0 || cursor.length > 512)) {
-      failInvalid('session.events.poll cursor must be a bounded non-empty string');
+      failInvalid('session.events.poll 的 cursor 必须是长度受限的非空字符串');
     }
     const previewSeq = raw['previewSeq'];
     if (
@@ -1627,7 +1625,7 @@ export function buildTrustedChatEntries(
       previewSeq !== null &&
       (!Number.isSafeInteger(previewSeq) || (previewSeq as number) < 0)
     ) {
-      failInvalid('session.events.poll previewSeq must be a non-negative integer');
+      failInvalid('session.events.poll 的 previewSeq 必须是非负整数');
     }
     const rawLimit = raw['limit'];
     if (
@@ -1635,7 +1633,7 @@ export function buildTrustedChatEntries(
       rawLimit !== null &&
       (!Number.isSafeInteger(rawLimit) || (rawLimit as number) < 1 || (rawLimit as number) > 100)
     ) {
-      failInvalid('session.events.poll limit must be an integer between 1 and 100');
+      failInvalid('session.events.poll 的 limit 必须是 1 到 100 之间的整数');
     }
     await requireActor();
     const outcome = await services().pollEvents({
@@ -1655,7 +1653,7 @@ export function buildTrustedChatEntries(
   };
 
   const sessionDetail: TrustedEntryHandler = async (raw) => {
-    if (!isObject(raw)) failInvalid('session.detail requires { sessionId }');
+    if (!isObject(raw)) failInvalid('session.detail 需要 { sessionId }');
     for (const key of Object.keys(raw)) {
       if (
         key !== 'sessionId' &&
@@ -1663,27 +1661,27 @@ export function buildTrustedChatEntries(
         key !== 'limit' &&
         key !== 'pendingOnly'
       ) {
-        failInvalid('session.detail accepts only sessionId/afterInputSeq/limit/pendingOnly');
+        failInvalid('session.detail 仅接受 sessionId/afterInputSeq/limit/pendingOnly');
       }
     }
     const sessionId = optionalSessionId(raw);
-    if (sessionId === undefined) failInvalid('session.detail requires sessionId');
+    if (sessionId === undefined) failInvalid('session.detail 需要 sessionId');
     const optionalCount = (key: string): number | undefined => {
       const value = raw[key];
       if (value === undefined || value === null) return undefined;
       if (!Number.isSafeInteger(value) || (value as number) < 0) {
-        failInvalid(`session.detail ${key} must be a non-negative integer when present`);
+        failInvalid(`存在时 session.detail 的 ${key} 必须是非负整数`);
       }
       return value as number;
     };
     const afterInputSeq = optionalCount('afterInputSeq');
     const limit = optionalCount('limit');
     if (limit !== undefined && (limit < 1 || limit > 1000)) {
-      failInvalid('session.detail limit must be an integer between 1 and 1000');
+      failInvalid('session.detail 的 limit 必须是 1 到 1000 之间的整数');
     }
     const pendingOnly = raw['pendingOnly'];
     if (pendingOnly !== undefined && pendingOnly !== null && typeof pendingOnly !== 'boolean') {
-      failInvalid('session.detail pendingOnly must be a boolean when present');
+      failInvalid('存在时 session.detail 的 pendingOnly 必须是布尔值');
     }
     await requireActor();
     const detail = await services().readDetail({
@@ -1701,7 +1699,7 @@ export function buildTrustedChatEntries(
   const sessionItems: TrustedEntryHandler = async (raw) => {
     const parsed = mobileSessionItemsSchema.safeParse(raw);
     if (!parsed.success || !optionalSessionId(parsed.data))
-      failInvalid('Invalid session.items query');
+      failInvalid('无效的 session.items 查询');
     const { tenantId, userId } = await requireActor();
     return services().readItems(parsed.data, { tenantId, userId });
   };
@@ -1710,9 +1708,9 @@ export function buildTrustedChatEntries(
     (operation: 'session.planReview' | 'session.contextStatistics'): TrustedEntryHandler =>
     async (raw) => {
       if (!isObject(raw) || Object.keys(raw).length !== 1)
-        failInvalid(`${operation} requires { sessionId }`);
+        failInvalid(`${operation} 需要 { sessionId }`);
       const sessionId = optionalSessionId(raw);
-      if (!sessionId) failInvalid(`${operation} requires sessionId`);
+      if (!sessionId) failInvalid(`${operation} 需要 sessionId`);
       const { tenantId, actor } = await requireActor();
       return services().readSessionProjection(operation, sessionId, tenantId, actor);
     };
@@ -1721,7 +1719,7 @@ export function buildTrustedChatEntries(
     [
       'session.commands',
       async (raw) => {
-        if (raw !== null && raw !== undefined) failInvalid('session.commands takes no payload');
+        if (raw !== null && raw !== undefined) failInvalid('session.commands 不接受载荷');
         await requireActor();
         return {
           commands: sessionCommands,

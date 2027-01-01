@@ -965,7 +965,7 @@ it.each([true, false])('retries one pre-stream GLM refusal, recovery=%s', async 
     request: { ...f.input.request, protocol: 'anthropic.messages' }
   });
   if (recover) await new Response((await execution).body).json();
-  else await expect(execution).rejects.toThrow('model provider HTTP 400 (1210)');
+  else await expect(execution).rejects.toThrow('模型提供方 HTTP 400 (1210)');
   expect(bodies).toHaveLength(2);
   expect(bodies[0]).toBe(bodies[1]);
   expect(attempts).toEqual([1, 2]);

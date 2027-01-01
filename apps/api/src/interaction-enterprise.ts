@@ -36,10 +36,7 @@ const endpointBodySchema = z.strictObject({
     .string()
     .url()
     .max(2_048)
-    .refine(
-      (value) => /^https?:|^wss?:/.test(value),
-      'attach endpoint must be an http(s)/ws(s) URL'
-    )
+    .refine((value) => /^https?:|^wss?:/.test(value), 'attach 端点必须是 http(s)/ws(s) URL')
 });
 
 const endpointParamsSchema = z.strictObject({ id: z.string().min(1).max(128) });

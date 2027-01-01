@@ -51,7 +51,7 @@ function parseAddress(address: string): { host: string; port: number } {
   if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
     throw new RedisError(
       'redis_unavailable',
-      'Redis address must be host:port (IPv6 in brackets); check the redis.address setting'
+      'Redis 地址必须为 host:port（IPv6 加方括号）；请检查 redis.address 设置'
     );
   }
   return { host, port };
@@ -79,9 +79,7 @@ export async function connectRedis(options: RedisConnectionOptions): Promise<Red
     database: options.database ?? 0
   });
   let closed = false;
-  client.on('error', () =>
-    options.onError?.('Redis connection error (authentication, network or server-side)')
-  );
+  client.on('error', () => options.onError?.('Redis 连接错误（认证、网络或服务端）'));
   // Initial handshake must settle fast: on some failures (e.g. WRONGPASS) the
   // client's connect() promise stays pending while it retries, so race it
   // against the first error and a deadline that includes the handshake.
@@ -96,7 +94,7 @@ export async function connectRedis(options: RedisConnectionOptions): Promise<Red
         rejectConnect(
           new RedisError(
             'redis_unavailable',
-            'Redis connection failed (address, authentication or TLS); check the redis configuration'
+            'Redis 连接失败（地址、认证或 TLS）；请检查 Redis 配置'
           )
         );
       };
@@ -138,7 +136,7 @@ export class RedisNamespace {
     if (!/^[a-z][a-z0-9-]{0,31}$/.test(prefix)) {
       throw new RedisError(
         'redis_invalid_key',
-        'Redis key prefix must be 1-32 chars of [a-z0-9-], starting with a letter'
+        'Redis 键前缀必须为 1-32 个 [a-z0-9-] 字符，且以字母开头'
       );
     }
   }
@@ -146,10 +144,7 @@ export class RedisNamespace {
   key(tenantId: string, ...parts: string[]): string {
     const all = [tenantId, ...parts];
     if (all.some((part) => part.length === 0 || PART_FORBIDDEN.test(part))) {
-      throw new RedisError(
-        'redis_invalid_key',
-        'Redis key segments must be non-empty and free of separators/glob characters'
-      );
+      throw new RedisError('redis_invalid_key', 'Redis 键段不能为空，且不能包含分隔符或通配符');
     }
     return `${this.prefix}:${all.join(':')}`;
   }

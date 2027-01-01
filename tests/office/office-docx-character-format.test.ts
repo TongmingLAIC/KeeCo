@@ -29,7 +29,7 @@ it('checks the exact range text before formatting, including non-BMP characters 
         fontSizePt: 16
       }
     ])
-  ).toThrow('Word formatting range does not match expectedText');
+  ).toThrow('Word 格式设置范围与 expectedText 不匹配');
   const result = engine.apply(source, [
     {
       type: 'setRunStyle',
@@ -254,7 +254,7 @@ it('writes and reads a character shading fill, and clears it with none', () => {
   // An invalid fill is refused before any bytes change.
   expect(() =>
     engine.apply(source, [{ type: 'setRunStyle', blockId: 'p1', shading: 'yellow' }])
-  ).toThrow(/formatting/i);
+  ).toThrow(/格式/i);
 });
 
 it('accepts shading inside a paragraph style too, so whole paragraphs can be filled', () => {

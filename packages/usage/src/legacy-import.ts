@@ -276,7 +276,7 @@ export function parseLegacyUsageImportCliArgs(argv: string[]): LegacyUsageImport
   if (apply && !planDigest) {
     throw new LegacyUsageImportError(
       'plan_digest_required',
-      'apply requires --plan-digest from a reviewed dry-run'
+      'apply 需要已审核的 dry-run 提供的 --plan-digest'
     );
   }
   if (!apply && planDigest) {
@@ -479,13 +479,13 @@ export async function importLegacyUsage(
     if (!options.planDigest) {
       throw new LegacyUsageImportError(
         'plan_digest_required',
-        'apply requires the planDigest printed by the dry-run'
+        'apply 需要 dry-run 输出的 planDigest'
       );
     }
     if (options.planDigest !== planDigest) {
       throw new LegacyUsageImportError(
         'source_drift',
-        `source drifted since the dry-run: expected ${options.planDigest}, recomputed ${planDigest}`
+        `自 dry-run 以来来源已变化：期望 ${options.planDigest}，重新计算为 ${planDigest}`
       );
     }
   }

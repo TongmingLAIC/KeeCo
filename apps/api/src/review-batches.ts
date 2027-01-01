@@ -24,7 +24,7 @@ export async function reviewBatches<T>(options: {
       const windowMs = options.windowMs(repair);
       const deadline = performance.now() + windowMs;
       const timer = setTimeout(
-        () => timeout.abort(new DOMException('Review window exceeded', 'TimeoutError')),
+        () => timeout.abort(new DOMException('审核窗口已超时', 'TimeoutError')),
         windowMs
       );
       timer.unref();

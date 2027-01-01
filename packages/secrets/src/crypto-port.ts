@@ -65,16 +65,13 @@ export const SECRETS_CRYPTO_MEMBERS = [
 /** Composition-time structural check for host-supplied crypto capabilities. */
 export function assertSecretsCryptoShape(candidate: unknown): asserts candidate is SecretsCrypto {
   if (typeof candidate !== 'object' || candidate === null) {
-    throw new SecretsError('secret_crypto_shape', 'Secrets crypto capability is not an object');
+    throw new SecretsError('secret_crypto_shape', '密钥加密能力不是对象');
   }
   const missing = SECRETS_CRYPTO_MEMBERS.filter(
     (member) => typeof (candidate as Record<string, unknown>)[member] !== 'function'
   );
   if (missing.length > 0) {
-    throw new SecretsError(
-      'secret_crypto_shape',
-      `Secrets crypto capability is missing members: ${missing.join(', ')}`
-    );
+    throw new SecretsError('secret_crypto_shape', `密钥加密能力缺少成员：${missing.join(', ')}`);
   }
 }
 

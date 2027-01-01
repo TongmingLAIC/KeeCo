@@ -263,30 +263,18 @@ export class TargetRegistry {
     if (!entry) {
       return {
         resolved: false,
-        error: interactionError(
-          'target_changed',
-          'target reference is no longer known; reobserve',
-          false
-        )
+        error: interactionError('target_changed', '目标引用已不再已知；请重新观察', false)
       };
     }
     if (target.revision !== currentObservationRevision)
       return {
         resolved: false,
-        error: interactionError(
-          'observation_stale',
-          'surface changed since observation; reobserve',
-          false
-        )
+        error: interactionError('observation_stale', '自观察以来界面已变化；请重新观察', false)
       };
     if (entry.revision > target.revision)
       return {
         resolved: false,
-        error: interactionError(
-          'observation_stale',
-          'element registered after the quoted observation',
-          false
-        )
+        error: interactionError('observation_stale', '元素在引用的观察之后才注册', false)
       };
     const surface = this.frames.get(entry.descriptor.frameToken);
     if (!surface || surface.page !== this.page || surface.frame.isDetached())
@@ -294,7 +282,7 @@ export class TargetRegistry {
         resolved: false,
         error: interactionError(
           'target_changed',
-          'owning frame is gone (navigation or iframe swap); reobserve',
+          '所属帧已消失（导航或 iframe 切换）；请重新观察',
           false
         )
       };

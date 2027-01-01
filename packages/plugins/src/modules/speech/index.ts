@@ -50,7 +50,7 @@ export class SpeechService extends AsrService {
       try {
         await result.client.close();
       } catch (error) {
-        throw new AggregateError([error], 'Late speech stream cleanup failed', { cause: error });
+        throw new AggregateError([error], '语音流延迟清理失败', { cause: error });
       }
       this.assertActive();
     }
@@ -86,7 +86,7 @@ export class SpeechService extends AsrService {
     if (errors.length)
       throw new AggregateError(
         errors.map((result) => result.reason),
-        'Speech cleanup failed'
+        '语音清理失败'
       );
   }
 }

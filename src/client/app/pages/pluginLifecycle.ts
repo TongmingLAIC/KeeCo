@@ -123,7 +123,7 @@ export async function readPluginLifecycle(target: PluginLifecycleTarget, signal?
 }
 
 function changed(): never {
-  throw new ApiError(409, 'Installation changed during setup', { error: { code: 'cas_conflict' } });
+  throw new ApiError(409, '配置期间安装状态已变化', { error: { code: 'cas_conflict' } });
 }
 
 export async function applyPluginLifecycle(

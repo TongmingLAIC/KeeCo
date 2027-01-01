@@ -267,7 +267,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
                   ...(parsed.nodes.length > 0
                     ? { fromRef: parsed.nodes[parsed.nodes.length - 1]!.ref }
                     : {}),
-                  remainingHint: 'snapshot exceeded the node budget'
+                  remainingHint: '快照超出节点预算'
                 }
               }
             : {})
@@ -306,7 +306,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       return refusedReceipt(
         envelope.operationId,
         'target_changed',
-        `no live MCP session for resource ${envelope.binding.resourceId}`
+        `资源 ${envelope.binding.resourceId} 没有实时 MCP 会话`
       );
     if (
       session.binding &&
@@ -316,7 +316,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       return refusedReceipt(
         envelope.operationId,
         'target_changed',
-        'binding belongs to a replaced activation; reobserve on the new one'
+        '绑定属于已被替换的激活；请在新的激活上重新观察'
       );
     if (
       envelope.expected !== undefined &&
@@ -325,7 +325,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       return refusedReceipt(
         envelope.operationId,
         'observation_stale',
-        'a newer observation exists; reobserve'
+        '存在更新的观察；请重新观察'
       );
     const action = validated.action;
     // Honest capability subset: the ref-based tool face cannot express these.
@@ -339,20 +339,16 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       return refusedReceipt(
         envelope.operationId,
         'capability_unavailable',
-        `${action.kind} is unavailable on this MCP provider; use the SDK provider for this action`
+        `${action.kind} 在此 MCP 提供方上不可用；请对此操作使用 SDK 提供方`
       );
     if (action.kind === 'set_text' && action.mode === 'append')
       return refusedReceipt(
         envelope.operationId,
         'capability_unavailable',
-        'append typing has no faithful MCP tool mapping; compose replace instead'
+        '追加输入没有忠实的 MCP 工具映射；请改用 replace 组合'
       );
     if (action.target.revision !== session.lastObservationRevision)
-      return refusedReceipt(
-        envelope.operationId,
-        'target_changed',
-        'target predates the current observation; reobserve'
-      );
+      return refusedReceipt(envelope.operationId, 'target_changed', '目标早于当前观察；请重新观察');
     if (
       session.lastObservationId !== null &&
       action.target.observationId !== session.lastObservationId
@@ -547,11 +543,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
     const session = this.requireSession(binding);
     this.checkBinding(session, envelope);
     if (input.observationRevision !== session.lastObservationRevision)
-      return interactionError(
-        'target_changed',
-        'upload target predates the current observation; reobserve',
-        false
-      );
+      return interactionError('target_changed', '上传目标早于当前观察；请重新观察', false);
     const opened = await this.options.attachments.open({
       attachmentId: input.attachmentId,
       asSubjectId: envelope.subjectId
@@ -559,7 +551,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
     if ('refused' in opened)
       return interactionError(
         'capability_unavailable',
-        `attachment ${input.attachmentId} ${opened.refused} for upload`,
+        `附件 ${input.attachmentId} ${opened.refused}，无法上传`,
         false
       );
     // Staged temp path for exactly one upload action — the only host path the
@@ -579,7 +571,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       if (clicked.execution !== 'completed')
         return interactionError(
           'target_changed',
-          `upload control activation failed (${clicked.errorCode ?? 'error'})`,
+          `上传控件激活失败（${clicked.errorCode ?? 'error'}）`,
           false
         );
       const uploaded = await this.callTool(
@@ -594,7 +586,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       if (uploaded.execution !== 'completed')
         return interactionError(
           'cleanup_failed',
-          `file upload failed (${uploaded.errorCode ?? 'error'})`,
+          `文件上传失败（${uploaded.errorCode ?? 'error'}）`,
           false
         );
     } finally {
@@ -656,7 +648,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
           {
             kind: 'process',
             ref: this.options.connection.id.slice(0, 256),
-            note: 'stateful MCP session close unconfirmed'
+            note: '有状态 MCP 会话关闭未确认'
           }
         ]
       };
@@ -933,7 +925,7 @@ function outcomeToReceipt(operationId: string, outcome: McpCallOutcome): ActionR
       effect: 'possible',
       verification: 'not_checked',
       errorCode: 'target_changed',
-      errorDetail: boundedDetail(textOf(record.result) || `tool error ${record.id}`)
+      errorDetail: boundedDetail(textOf(record.result) || `工具错误 ${record.id}`)
     };
   if (record.state === 'refused')
     return {
@@ -942,7 +934,7 @@ function outcomeToReceipt(operationId: string, outcome: McpCallOutcome): ActionR
       effect: 'none',
       verification: 'not_checked',
       errorCode: mapFailure(record.failure),
-      errorDetail: boundedDetail(`refused: ${record.failure ?? 'unknown'}`)
+      errorDetail: boundedDetail(`被拒绝：${record.failure ?? 'unknown'}`)
     };
   // 'unknown': sent but unconfirmed — the honest crash-window answer.
   return { ...base, execution: 'unknown', effect: 'possible', verification: 'not_checked' };

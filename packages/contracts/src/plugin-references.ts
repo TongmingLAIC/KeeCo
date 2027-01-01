@@ -53,7 +53,7 @@ export const pluginDocumentDeclarationSchema = z.strictObject({
     .max(1024)
     .refine(
       (path) => pluginPackagePathSchema.safeParse(path).success && /\.(?:md|json)$/i.test(path),
-      'Expected a contained Markdown or JSON document'
+      '期望包内受约束的 Markdown 或 JSON 文档'
     ),
   title: z.string().trim().min(1).max(256).optional(),
   i18n: assetI18nSchema.optional()

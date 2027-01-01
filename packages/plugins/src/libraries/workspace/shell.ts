@@ -12,8 +12,8 @@ export const shellRunSchema = z.strictObject({
     .string()
     .min(1)
     .max(32_768)
-    .regex(/\S/, 'Supply a nonblank shell script.')
-    .regex(/^[^\0]*$/, 'Shell scripts cannot contain NUL characters.'),
+    .regex(/\S/, '请提供非空的 shell 脚本。')
+    .regex(/^[^\0]*$/, 'shell 脚本不能包含 NUL 字符。'),
   cwd: projectFilePathSchema
     .optional()
     .describe('Directory relative to the root of the session scope. Omit for that root.'),

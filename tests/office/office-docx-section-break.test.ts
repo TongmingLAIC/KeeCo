@@ -210,7 +210,7 @@ describe('insertSectionBreak', () => {
           breakType: 'continuous'
         }
       ])
-    ).toThrow(/already ends a section/);
+    ).toThrow(/已结束一个节/);
   });
 
   it('refuses a paragraph inside a table cell', () => {
@@ -227,7 +227,7 @@ describe('insertSectionBreak', () => {
           breakType: 'continuous'
         }
       ])
-    ).toThrow(/body paragraph/);
+    ).toThrow(/正文段落/);
   });
 
   it('rejects a stale expectedText', () => {
@@ -242,7 +242,7 @@ describe('insertSectionBreak', () => {
           breakType: 'continuous'
         }
       ])
-    ).toThrow(/no longer matches/);
+    ).toThrow(/不再匹配/);
   });
 
   it('gives the last section its own page layout after a break', () => {
@@ -363,7 +363,7 @@ describe('insertSectionBreak', () => {
           breakType: 'continuous'
         }
       ])
-    ).toThrow(/body paragraph/);
+    ).toThrow(/正文段落/);
   });
 
   it('rejects invalid commands', () => {

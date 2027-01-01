@@ -831,7 +831,7 @@ describe('XLSX native formatting', () => {
   test.each(invalidStyles)('rejects invalid style patches: %j', ({ style }) => {
     expect(() =>
       engine.apply(fixture(), [{ type: 'setRangeStyle', sheetId: 's5', range: 'A1:B2', style }])
-    ).toThrow(/style property/);
+    ).toThrow(/样式属性无效/);
   });
 
   test('accepts an empty font name to clear the explicit typeface', () => {
@@ -859,7 +859,7 @@ describe('XLSX native formatting', () => {
       engine.apply(fixture(), [
         { type: 'setRangeStyle', sheetId: 's5', range: 'A1:B2', style: { fontName: 3 } }
       ])
-    ).toThrow(/style property/);
+    ).toThrow(/样式属性无效/);
   });
   test('accepts resource-bounded ranges and retains existing protection guards', () => {
     expect(() =>
@@ -872,7 +872,7 @@ describe('XLSX native formatting', () => {
     );
     expect(() =>
       engine.apply(source, [{ type: 'setCellStyle', sheetId: 's5', cell: 'A1', bold: true }])
-    ).toThrow(/Protected/);
+    ).toThrow(/受保护的工作表为只读/);
   });
 });
 
@@ -960,7 +960,7 @@ describe('XLSX read computation', () => {
       );
       expect(() =>
         engine.apply(locked, [{ type: 'setTableCell', sheetId: 's5', cell: 'A2', number: 14 }])
-      ).toThrow(/protected/);
+      ).toThrow(/受保护或结构化内容/);
     }
   );
 
@@ -1051,7 +1051,7 @@ describe('XLSX read computation', () => {
       metadata: { kind: 'xlsx', title: 'Q3 & <预算>' }
     });
     expect(engine.create('').metadata).toMatchObject({ title: '未命名工作簿' });
-    expect(() => engine.create('bad\u0000title')).toThrow(/invalid XML text/);
+    expect(() => engine.create('bad\u0000title')).toThrow(/无效的 XML 文本/);
     expect(engine.capabilities()).toMatchObject({
       available: true,
       commands: expect.arrayContaining(['setTableCell', 'setCellFormula', 'setRangeValues'])
@@ -1430,8 +1430,8 @@ describe('XLSX read computation', () => {
       ]
     });
     expect(() => engine.inspect(content, { sheetId: 's5', cell: 'A100001' })).not.toThrow();
-    expect(() => engine.inspect(content, { sheetId: 's99' })).toThrow(/not found/);
-    expect(() => engine.inspect(content, { sheetId: 's5', rowStart: 0 })).toThrow(/window/);
+    expect(() => engine.inspect(content, { sheetId: 's99' })).toThrow(/未找到工作表/);
+    expect(() => engine.inspect(content, { sheetId: 's5', rowStart: 0 })).toThrow(/窗口设置无效/);
   });
 
   test('rejects worksheet relationships that escape the package', () => {
@@ -1443,7 +1443,7 @@ describe('XLSX read computation', () => {
         `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="../../outside.xml"/></Relationships>`
       )
     });
-    expect(() => new XlsxFormatEngine().inspect(content)).toThrow(/escapes its package/);
+    expect(() => new XlsxFormatEngine().inspect(content)).toThrow(/越出其包范围/);
   });
 
   test('clears merged ranges without unmerging or deleting formatting and preserves values outside the clear', () => {
@@ -1476,7 +1476,7 @@ describe('XLSX read computation', () => {
       engine.apply(original, [
         { type: 'setRangeValues', sheetId: 's5', range: 'H2:H3', values: [[1], [2]] }
       ])
-    ).toThrow(/merged cell/);
+    ).toThrow(/合并单元格/);
   });
 
   test('clears a formula cell with null while preserving its style and dependent recalculation', () => {
@@ -1741,14 +1741,14 @@ describe('XLSX read computation', () => {
     });
     expect(() =>
       engine.apply(empty, [{ type: 'setColumnWidth', sheetId: 's5', column: 'XFE', width: 20 }])
-    ).toThrow(/column width/);
+    ).toThrow(/列宽无效/);
     expect(() =>
       engine.apply(empty, [{ type: 'setRowHeight', sheetId: 's5', row: 1, height: 410 }])
-    ).toThrow(/row height/);
+    ).toThrow(/行高无效/);
     const overlap = fixture(
       `<worksheet xmlns="${SHEET}"><cols><col min="1" max="3"/><col min="3" max="4"/></cols><sheetData/></worksheet>`
     );
-    expect(() => engine.inspect(overlap)).toThrow(/column range/);
+    expect(() => engine.inspect(overlap)).toThrow(/列范围无效/);
   });
 
   test('sets a width and hides every column in a contiguous range', () => {
@@ -1793,7 +1793,7 @@ describe('XLSX read computation', () => {
       engine.apply(original, [
         { type: 'setColumnHidden', sheetId: 's5', column: 'D:A', hidden: true }
       ])
-    ).toThrow(/column visibility/);
+    ).toThrow(/列可见性无效/);
   });
 
   test('merges, unmerges and freezes through the original sheet-tool command shapes', () => {
@@ -1903,7 +1903,7 @@ describe('XLSX read computation', () => {
     ).toThrow(/含有内容或公式/);
     expect(() =>
       engine.apply(original, [{ type: 'unmergeCells', sheetId: 's5', range: 'D1:D1' }])
-    ).toThrow(/overlaps/);
+    ).toThrow(/重叠/);
     expect(() =>
       engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'A1:A5001' }])
     ).toThrow(/含有内容或公式/);
@@ -1914,7 +1914,7 @@ describe('XLSX read computation', () => {
       engine.apply(complex, [
         { type: 'freezePanes', sheetId: 's5', frozenRows: 1, frozenColumns: 0 }
       ])
-    ).toThrow(/unsupported content/);
+    ).toThrow(/包含不支持的内容/);
   });
 
   test('inserts absent view and merge groups in worksheet schema order', () => {
@@ -2078,7 +2078,7 @@ describe('XLSX read computation', () => {
     );
     expect(() =>
       engine.apply(original, [{ type: 'setTableCell', sheetId: 's5', cell: 'A2', number: 4 }])
-    ).toThrow('Workbook calculation settings are complex.');
+    ).toThrow('工作簿的计算设置过于复杂。');
   });
 
   test('applies a rectangular paste with nulls, booleans and optional formulas in one sheet rewrite', () => {
@@ -2148,12 +2148,12 @@ describe('XLSX read computation', () => {
       engine.apply(empty, [
         { type: 'setRangeValues', sheetId: 's5', range: 'A1:B2', values: [[1, 2], [3]] }
       ])
-    ).toThrow(/range values/);
+    ).toThrow(/区域值无效/);
     expect(() =>
       engine.apply(empty, [
         { type: 'setRangeValues', sheetId: 's5', range: 'A1', values: [[{ invalid: true }]] }
       ])
-    ).toThrow(/range values/);
+    ).toThrow(/区域值无效/);
     expect(() =>
       engine.apply(empty, [
         {
@@ -2164,12 +2164,12 @@ describe('XLSX read computation', () => {
           values: [['= ']]
         }
       ])
-    ).toThrow(/range values/);
+    ).toThrow(/区域值无效/);
     expect(() =>
       engine.apply(fixture(), [
         { type: 'setRangeValues', sheetId: 's5', range: 'D1:E1', values: [[1, 2]] }
       ])
-    ).toThrow(/merged cell/);
+    ).toThrow(/合并单元格/);
   });
 
   test('preserves implicit cell coordinates when inserting into an existing row', () => {
@@ -2207,12 +2207,12 @@ describe('XLSX read computation', () => {
       engine.apply(content, [
         { type: 'setAutoFilter', sheetId: 's5', range: 'A1:C2', enabled: true }
       ])
-    ).toThrow(/criteria/);
+    ).toThrow(/筛选条件/);
     expect(() =>
       engine.apply(content, [
         { type: 'setAutoFilter', sheetId: 's5', range: 'A1:B2', enabled: 'true' }
       ])
-    ).toThrow(/range/);
+    ).toThrow(/区域/);
   });
 
   test('rejects invalid and protected cell edits before producing a revision', () => {
@@ -2222,16 +2222,16 @@ describe('XLSX read computation', () => {
       engine.apply(original, [
         { type: 'setTableCell', sheetId: 's5', cell: 'XFE1', value: 'overflow' }
       ])
-    ).toThrow(/cell target/);
+    ).toThrow(/单元格目标无效/);
     expect(() =>
       engine.apply(original, [{ type: 'setTableCell', sheetId: 's5', cell: 'A1', value: null }])
-    ).toThrow(/cell value/);
+    ).toThrow(/单元格值/);
     const protectedBook = fixture(
       `<worksheet xmlns="${SHEET}"><sheetProtection sheet="1"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`
     );
     expect(() =>
       engine.apply(protectedBook, [{ type: 'setTableCell', sheetId: 's5', cell: 'A1', number: 2 }])
-    ).toThrow(/read-only/);
+    ).toThrow(/只读/);
     expect(() =>
       engine.apply(original, [
         {
@@ -2242,7 +2242,7 @@ describe('XLSX read computation', () => {
           direction: 'ascending'
         }
       ])
-    ).toThrow(/not implemented/);
+    ).toThrow(/尚未实现/);
   });
 });
 
@@ -2887,7 +2887,7 @@ describe('XLSX worksheet structure edits', () => {
       engine.apply(hidden.document, [
         { type: 'setSheetVisibility', sheetId: 's6', visibility: 'hidden' }
       ])
-    ).toThrow(/one visible worksheet/);
+    ).toThrow(/至少保留一张可见工作表/);
     const restored = engine.apply(hidden.document, [
       { type: 'setSheetVisibility', sheetId: 's5', visibility: 'visible' }
     ]);
@@ -3492,9 +3492,9 @@ describe('XLSX worksheet structure edits', () => {
     }
     expect(() =>
       engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }])
-    ).toThrow(/protected/);
+    ).toThrow(/工作簿受保护且为只读/);
     expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
-      /protected/
+      /受保护且为只读/
     );
   });
 
@@ -3520,7 +3520,7 @@ describe('XLSX worksheet structure edits', () => {
     const deleted = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
     expectPackageConsistent(new OoxmlPackage(deleted.document));
     expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
-      /not removable yet/
+      /尚不可移除/
     );
   });
 
@@ -4527,7 +4527,7 @@ describe('XLSX worksheet structure edits', () => {
     expect(inspectedSheets[0]!.deleteBlocked).toBe(true);
     expect(String(inspectedSheets[0]!.deleteReason)).toContain('xl/tables/table1.xml');
     expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
-      /not removable yet/
+      /尚不可移除/
     );
   });
 
@@ -5607,9 +5607,7 @@ describe('XLSX worksheet structure edits', () => {
           ? 'xl/slicerCaches/slicerCache1.xml'
           : 'xl/timelineCaches/timelineCache1.xml'
       );
-      expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId }])).toThrow(
-        /not removable yet/
-      );
+      expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId }])).toThrow(/尚不可移除/);
     }
   );
 
@@ -5628,9 +5626,7 @@ describe('XLSX worksheet structure edits', () => {
       expect(String(sheet.deleteReason)).toContain(
         kind === 'slicer' ? 'xl/slicers/slicer1.xml' : 'xl/timelines/timeline1.xml'
       );
-      expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId }])).toThrow(
-        /not removable yet/
-      );
+      expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId }])).toThrow(/尚不可移除/);
     }
   );
 
@@ -5821,7 +5817,7 @@ describe('XLSX worksheet structure edits', () => {
     // refusal leaves the input package untouched.
     expect(() =>
       engine.apply(broken, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }])
-    ).toThrow(/unsupported content/);
+    ).toThrow(/包含不支持的内容/);
     expect(engine.inspect(broken).metadata).toMatchObject({
       sheets: [
         { sheetId: 's5', name: 'Data' },
@@ -6086,14 +6082,12 @@ describe('XLSX worksheet structure edits', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture(blank);
     expect(() => engine.apply(original, [{ type: 'addSheet', name: 'data' }])).toThrow(
-      /already exists/
+      /名称已存在/
     );
-    expect(() => engine.apply(original, [{ type: 'addSheet', name: 'Bad/Name' }])).toThrow(
-      /invalid/
-    );
+    expect(() => engine.apply(original, [{ type: 'addSheet', name: 'Bad/Name' }])).toThrow(/无效/);
     expect(() =>
       engine.apply(original, [{ type: 'renameSheet', sheetId: 's99', name: 'Other' }])
-    ).toThrow(/not found/);
+    ).toThrow(/未找到/);
     expect(
       engine.apply(original, [{ type: 'renameSheet', sheetId: 's5', name: 'Data' }]).document
     ).toBe(original);
@@ -6116,16 +6110,16 @@ describe('XLSX worksheet structure edits', () => {
       engine.apply(charted, [{ type: 'renameSheet', sheetId: 's5', name: 'Other' }]).metadata
     ).toMatchObject({ sheets: [{ name: 'Other' }] });
     expect(() => engine.apply(charted, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
-      /visible worksheet/
+      /可见工作表/
     );
     const protectedBook = fixture(
       `<worksheet xmlns="${SHEET}"><sheetProtection sheet="1"/><sheetData/></worksheet>`
     );
     expect(() =>
       engine.apply(protectedBook, [{ type: 'renameSheet', sheetId: 's5', name: 'Other' }])
-    ).toThrow(/protected/);
+    ).toThrow(/受保护且为只读/);
     expect(() => engine.apply(original, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
-      /visible worksheet/
+      /可见工作表/
     );
     const withHidden = new OoxmlPackage(
       engine.apply(original, [{ type: 'addSheet', name: 'Hidden' }]).document
@@ -6137,12 +6131,12 @@ describe('XLSX worksheet structure edits', () => {
       engine.apply(withHidden.replace('xl/workbook.xml', bytes(hiddenBook)), [
         { type: 'deleteSheet', sheetId: 's5' }
       ])
-    ).toThrow(/visible worksheet/);
+    ).toThrow(/可见工作表/);
     expect(() => engine.apply(original, [{ type: 'deleteSheet', sheetId: 's99' }])).toThrow(
-      /not found/
+      /未找到/
     );
     expect(() => engine.apply(fixture(), [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
-      /visible worksheet/
+      /可见工作表/
     );
     // A worksheet whose relationships are only external hyperlinks owns no
     // parts at all: the delete goes through and takes the relationship file
@@ -6168,7 +6162,7 @@ describe('XLSX worksheet structure edits', () => {
       )
     );
     expect(() => engine.apply(sharedPart, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
-      /shared/
+      /共享/
     );
   });
 
@@ -6224,21 +6218,21 @@ describe('XLSX worksheet structure edits', () => {
     ).toBe(added.document);
     expect(() =>
       engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's99', toIndex: 0 }])
-    ).toThrow(/not found/);
+    ).toThrow(/未找到工作表/);
     expect(() =>
       engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's5', toIndex: 3 }])
-    ).toThrow(/out of range/);
+    ).toThrow(/超出范围/);
     expect(() =>
       engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's5', toIndex: -1 }])
-    ).toThrow(/position is invalid/);
+    ).toThrow(/位置无效/);
     expect(() =>
       engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's5', toIndex: 1.5 }])
-    ).toThrow(/position is invalid/);
+    ).toThrow(/位置无效/);
     expect(() =>
       engine.apply(added.document, [
         { type: 'moveSheet', sheetId: 's5', toIndex: 1, extra: true } as never
       ])
-    ).toThrow(/position is invalid/);
+    ).toThrow(/位置无效/);
   });
 
   test('moves a worksheet in a formula workbook but refuses a protected one', () => {
@@ -6264,7 +6258,7 @@ describe('XLSX worksheet structure edits', () => {
     );
     expect(() =>
       engine.apply(protectedBook, [{ type: 'moveSheet', sheetId: 's5', toIndex: 0 }])
-    ).toThrow(/protected/);
+    ).toThrow(/工作簿受保护且为只读/);
   });
 
   test('turns a theme range into a table and still accepts a later value', () => {
@@ -6337,7 +6331,7 @@ describe('XLSX worksheet structure edits', () => {
     // guard in patchMergeCells for the same rule once that gate allows it).
     expect(() =>
       engine.apply(tableFirst, [{ type: 'mergeCells', sheetId: 's1', range: 'B2:C2' }])
-    ).toThrow(/structured content/);
+    ).toThrow(/包含受保护或结构化内容/);
     // Unmerging is never blocked: it only removes merges.
     expect(
       engine.apply(mergeFirst, [{ type: 'unmergeCells', sheetId: 's1', range: 'A2:B2' }]).metadata
@@ -6405,7 +6399,7 @@ describe('XLSX worksheet structure edits', () => {
         // showValues must be a boolean.
         { type: 'insertChart', sheetId: 's1', range: 'A1:B3', showValues: 'yes' }
       ])
-    ).toThrow(/Spreadsheet chart is invalid/);
+    ).toThrow(/工作表的图表无效/);
   });
 
   test('merges and unmerges cells in a chart workbook without changing chart parts', () => {
@@ -6447,7 +6441,7 @@ describe('XLSX worksheet structure edits', () => {
       for (const type of ['mergeCells', 'unmergeCells']) {
         expect(() =>
           engine.apply(constrained, [{ type, sheetId: 's1', range: 'D10:E10' }])
-        ).toThrow(/protected or structured content/);
+        ).toThrow(/包含受保护或结构化内容/);
       }
     }
     for (const result of [merged, unmerged]) {
@@ -6510,7 +6504,7 @@ describe('XLSX worksheet structure edits', () => {
         engine.apply(constrained, [
           { type: 'setAutoFilter', sheetId: 's1', range: 'C5:C8', enabled: true }
         ])
-      ).toThrow(/protected or structured content/);
+      ).toThrow(/包含受保护或结构化内容/);
     }
   });
 
@@ -6658,7 +6652,7 @@ describe('XLSX worksheet structure edits', () => {
         'xl/externalLinks/externalLink1.xml'
       ]) {
         const constrained = before.replaceParts({ [extra]: bytes('<unsupported/>') });
-        expect(() => engine.apply(constrained, reset)).toThrow(/protected or structured/);
+        expect(() => engine.apply(constrained, reset)).toThrow(/包含受保护或结构化内容/);
       }
       const protectedSheet = before.replace(
         'xl/worksheets/sheet1.xml',
@@ -6668,7 +6662,7 @@ describe('XLSX worksheet structure edits', () => {
             .replace('</worksheet>', '<sheetProtection sheet="1"/></worksheet>')
         )
       );
-      expect(() => engine.apply(protectedSheet, reset)).toThrow(/Protected worksheet/);
+      expect(() => engine.apply(protectedSheet, reset)).toThrow(/受保护的工作表为只读/);
     }
   );
 
@@ -6720,9 +6714,9 @@ describe('XLSX worksheet structure edits', () => {
     ).toEqual(['数据', '副本']);
     expect(() =>
       engine.apply(named, [{ type: 'duplicateSheet', sheetId: 's1', name: '副本' }])
-    ).toThrow(/name already exists/);
+    ).toThrow(/名称已存在/);
     expect(() => engine.apply(styled, [{ type: 'duplicateSheet', sheetId: 's9' }])).toThrow(
-      /Worksheet not found/
+      /未找到工作表/
     );
   });
 
@@ -6761,16 +6755,16 @@ describe('XLSX worksheet structure edits', () => {
       engine.apply(hidden.document, [
         { type: 'setSheetVisibility', sheetId: 's2', visibility: 'hidden' }
       ])
-    ).toThrow(/At least one visible worksheet must remain/);
+    ).toThrow(/必须至少保留一张可见工作表/);
     expect(() =>
       engine.apply(created, [{ type: 'setSheetVisibility', sheetId: 's1', visibility: 'hidden' }])
-    ).toThrow(/At least one visible worksheet must remain/);
+    ).toThrow(/必须至少保留一张可见工作表/);
     expect(() =>
       engine.apply(created, [{ type: 'setSheetVisibility', sheetId: 's1', visibility: 'visible' }])
     ).not.toThrow();
     expect(() =>
       engine.apply(twoSheets, [{ type: 'setSheetVisibility', sheetId: 's9', visibility: 'hidden' }])
-    ).toThrow(/Worksheet not found/);
+    ).toThrow(/未找到工作表/);
   });
 
   test('colors a worksheet tab and clears it again', () => {
@@ -6813,10 +6807,10 @@ describe('XLSX worksheet structure edits', () => {
 
     expect(() =>
       engine.apply(twoSheets, [{ type: 'setSheetTabColor', sheetId: 's1', color: 'red' }])
-    ).toThrow(/tab color/i);
+    ).toThrow(/标签颜色无效/i);
     expect(() =>
       engine.apply(twoSheets, [{ type: 'setSheetTabColor', sheetId: 's9', color: '#DE3C36' }])
-    ).toThrow(/Worksheet not found/);
+    ).toThrow(/未找到工作表/);
   });
 
   test('writes the tab color into an existing sheetPr and reports theme colors', () => {
@@ -6890,7 +6884,7 @@ describe('XLSX worksheet structure edits', () => {
     );
     expect(() =>
       engine.apply(locked, [{ type: 'setSheetTabColor', sheetId: 's1', color: '#DE3C36' }])
-    ).toThrow(/protected/i);
+    ).toThrow(/受保护且为只读/i);
   });
 
   test('hides and shows a run of rows while keeping their values and heights', () => {
@@ -6928,10 +6922,10 @@ describe('XLSX worksheet structure edits', () => {
 
     expect(() =>
       engine.apply(created, [{ type: 'setRowHidden', sheetId: 's1', row: '3:2', hidden: true }])
-    ).toThrow(/Spreadsheet row visibility/);
+    ).toThrow(/行可见性无效/);
     expect(() =>
       engine.apply(created, [{ type: 'setRowHidden', sheetId: 's1', row: 'A2', hidden: true }])
-    ).toThrow(/Spreadsheet row visibility/);
+    ).toThrow(/行可见性无效/);
   });
 
   test('hides a mixed range of present and missing rows without overlapping patches', () => {
@@ -7088,7 +7082,7 @@ describe('XLSX worksheet structure edits', () => {
       engine.apply(filled, [
         { type: 'insertChart', sheetId: 's1', range: 'A1:C3', chartType: 'pie' }
       ])
-    ).toThrow(/Spreadsheet chart is invalid/);
+    ).toThrow(/工作表的图表无效/);
   });
 
   test('allows a table or chart only inside the sealed range', () => {
@@ -7137,7 +7131,7 @@ describe('XLSX worksheet structure edits', () => {
       engine.apply(original, [
         { type: 'setCellStyle', sheetId: 's5', cell: 'A1', textRotation: 181 }
       ])
-    ).toThrow(/style property/);
+    ).toThrow(/样式属性无效/);
   });
 });
 
@@ -7190,7 +7184,7 @@ test.each(['table', 'chart', 'both'] as const)(
         engine.apply(original.replaceParts({ [part]: bytes('<constraint/>') }), [
           { type: 'setColumnHidden', sheetId: 's1', column: 'A', hidden: true }
         ])
-      ).toThrow(/protected or structured content/);
+      ).toThrow(/包含受保护或结构化内容/);
     }
   }
 );

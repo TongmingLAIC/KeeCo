@@ -56,8 +56,8 @@ export class ChannelBindingError extends Error {
   constructor(readonly code: ChannelBindingErrorCode) {
     super(
       code === 'channel_binding_invalid'
-        ? 'identity: channel binding request is invalid'
-        : 'identity: channel identity is not bound'
+        ? 'identity: 通道绑定请求无效'
+        : 'identity: 通道身份尚未绑定'
     );
     this.name = 'ChannelBindingError';
   }

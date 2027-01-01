@@ -109,11 +109,11 @@ describe('Sophnet Claude tool history compatibility', () => {
             }
           ]
         })
-      ).toThrow('Invalid function tool history');
+      ).toThrow('无效的函数工具历史');
     expect(() =>
       applyProviderRequestCompatibility(binding, {
         messages: [{ role: 'tool', content: 'lost id' }]
       })
-    ).toThrow('Invalid function tool result');
+    ).toThrow('无效的函数工具结果');
   });
 });

@@ -41,13 +41,13 @@ describe('approved image budgets and full decode', () => {
   });
 
   test('a side above 16384 is rejected before pixel allocation', () => {
-    expect(() => validateImage(tinyPng(MAX_IMAGE_SIDE + 1, 8))).toThrow(/side exceeds/);
+    expect(() => validateImage(tinyPng(MAX_IMAGE_SIDE + 1, 8))).toThrow(/边长超过/);
   });
 
   test('a pixel count above 16M is rejected', () => {
     expect(() =>
       validateImage(tinyPng(MAX_IMAGE_SIDE, Math.floor(MAX_IMAGE_PIXELS / MAX_IMAGE_SIDE) + 1))
-    ).toThrow(/pixel/);
+    ).toThrow(/像素/);
   });
 
   test('a PNG with a corrupt IDAT CRC fails the full decode', () => {

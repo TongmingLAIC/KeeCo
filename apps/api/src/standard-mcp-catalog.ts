@@ -151,10 +151,7 @@ export class StandardMcpPluginCatalog
     if (!definition)
       throw new AgentPlatformError('plugin_definition_mismatch', '插件定义已不再匹配所选包组件。');
     if (definition.view.projectionDigest !== selection.projectionDigest)
-      throw new AgentPlatformError(
-        'plugin_provider_conflict',
-        'Plugin package projection changed before it could be bound.'
-      );
+      throw new AgentPlatformError('plugin_provider_conflict', '插件包投影在绑定前发生了变化。');
     return structuredClone(definition.source);
   }
 
@@ -183,7 +180,7 @@ export class StandardMcpPluginCatalog
     if (!projection)
       throw new AgentPlatformError(
         'plugin_resolution_binding_conflict',
-        'Plugin package binding changed before it could be sealed.'
+        '插件包绑定在封存前发生了变化。'
       );
   }
 

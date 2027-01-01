@@ -705,7 +705,7 @@ export class GraphDriver {
         state,
         frame.parent,
         error instanceof GraphEvaluationError ? error.code : 'graph_node_failed',
-        error instanceof Error ? error.message : 'Loop failed'
+        error instanceof Error ? error.message : '循环执行失败'
       );
     }
   }
@@ -785,12 +785,6 @@ export class GraphDriver {
 
   private checkProgress(state: GraphDriverState, token: GraphToken): void {
     if (state.status === 'running' && !state.ready.length && !state.pending.length)
-      this.fail(
-        state,
-        token,
-        'graph_control_stalled',
-        'Graph has no executable node or pending receipt',
-        true
-      );
+      this.fail(state, token, 'graph_control_stalled', '图没有可执行节点或待处理回执', true);
   }
 }

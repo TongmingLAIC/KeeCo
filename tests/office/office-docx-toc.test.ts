@@ -49,9 +49,7 @@ it('refuses a second table of contents instead of appending a duplicate', () => 
   // Entries carry no marker of their own, so a second insert would just stack
   // another full copy that the user cannot remove as a unit.
   const once = engine.apply(headingsDoc(), [{ type: 'insertTableOfContents' }]).document;
-  expect(() => engine.apply(once, [{ type: 'insertTableOfContents' }])).toThrow(
-    /already has a table of contents/i
-  );
+  expect(() => engine.apply(once, [{ type: 'insertTableOfContents' }])).toThrow(/已有目录/i);
 });
 
 it('still inserts a table of contents when the body has ordinary internal links', () => {
@@ -90,7 +88,7 @@ it('rejects a document without headings', () => {
   const plain = engine.apply(engine.create('空白', 'blank').document, [
     { type: 'insertParagraph', text: '只有正文' }
   ]).document;
-  expect(() => engine.apply(plain, [{ type: 'insertTableOfContents' }])).toThrow(/no headings/i);
+  expect(() => engine.apply(plain, [{ type: 'insertTableOfContents' }])).toThrow(/没有标题/i);
 });
 
 it('reuses a heading that already carries a bookmark instead of adding a second', () => {
@@ -209,24 +207,24 @@ it('update drops an entry whose heading was removed', () => {
 
 it('rejects an update when no table of contents exists', () => {
   expect(() => engine.apply(headingsDoc(), [{ type: 'updateTableOfContents' }])).toThrow(
-    /no table of contents/i
+    /没有可更新的目录/i
   );
   const plain = engine.apply(engine.create('空白', 'blank').document, [
     { type: 'insertParagraph', text: '只有正文' }
   ]).document;
-  expect(() => engine.apply(plain, [{ type: 'updateTableOfContents' }])).toThrow(/no headings/i);
+  expect(() => engine.apply(plain, [{ type: 'updateTableOfContents' }])).toThrow(/没有标题/i);
 });
 
 it('validates the update command shape', () => {
   const document = engine.apply(headingsDoc(), [{ type: 'insertTableOfContents' }]).document;
   expect(() =>
     engine.apply(document, [{ type: 'updateTableOfContents', afterBlockId: 'p1' }])
-  ).toThrow(/only accepts maxLevel/i);
+  ).toThrow(/只接受 maxLevel/i);
   expect(() => engine.apply(document, [{ type: 'updateTableOfContents', maxLevel: 0 }])).toThrow(
-    /invalid/i
+    /无效/i
   );
   expect(() => engine.apply(document, [{ type: 'insertTableOfContents', maxLevel: 10 }])).toThrow(
-    /invalid/i
+    /无效/i
   );
 });
 

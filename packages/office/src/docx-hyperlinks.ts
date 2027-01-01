@@ -102,21 +102,21 @@ export function applyWordLink(
     chars = [...text],
     end = command.start + command.count;
   if (end > chars.length || chars.slice(command.start, end).join('') !== command.expectedText)
-    throw new OfficeError('operationInvalid', 'Word link selection no longer matches its text.');
+    throw new OfficeError('operationInvalid', 'Word 链接选择不再与其文本匹配。');
   const boundaries = new Set([
     0,
     text.length,
     ...[...new Intl.Segmenter('und', { granularity: 'grapheme' }).segment(text)].map((s) => s.index)
   ]);
   if (![command.start, end].every((n) => boundaries.has(chars.slice(0, n).join('').length)))
-    throw new OfficeError('unsupportedFeature', 'Word link range splits a grapheme.');
+    throw new OfficeError('unsupportedFeature', 'Word 链接范围分割了一个 grapheme。');
   let relations = archive.has(RELS) ? archive.part(RELS) : encode(`<Relationships xmlns="${PR}"/>`);
   let relationshipId: string | undefined;
   const parts: Record<string, Uint8Array> = {};
   if (command.url && !command.url.startsWith('#')) {
     const root = parseXml(relations);
     if (root.ns !== PR || root.localName !== 'Relationships')
-      throw new OfficeError('packageInvalid', 'Invalid Word relationships.');
+      throw new OfficeError('packageInvalid', '无效的 Word 关系。');
     const entries = directChildren(root, PR, 'Relationship');
     relationshipId = entries
       .find(
@@ -147,7 +147,7 @@ export function applyWordLink(
       const types = parseXml(contentTypes);
       const CT = 'http://schemas.openxmlformats.org/package/2006/content-types';
       if (types.ns !== CT || types.localName !== 'Types')
-        throw new OfficeError('packageInvalid', 'Invalid Word content types.');
+        throw new OfficeError('packageInvalid', '无效的 Word 内容类型。');
       if (
         !directChildren(types, CT, 'Default').some((node) => attr(node, 'Extension') === 'rels') &&
         !directChildren(types, CT, 'Override').some((node) => attr(node, 'PartName') === `/${RELS}`)
@@ -190,10 +190,7 @@ export function applyWordLink(
         offset += runChars.length;
         if (from >= to) return oldWrap(raw(run));
         if (!canSplit(run))
-          throw new OfficeError(
-            'unsupportedFeature',
-            'The link selection contains a picture or unsupported run content.'
-          );
+          throw new OfficeError('unsupportedFeature', '链接选择包含图片或不支持的 run 内容。');
         changed = true;
         const props = directChildren(run, W, 'rPr')[0];
         const runStyle = props && directChildren(props, W, 'rStyle')[0];
@@ -267,7 +264,7 @@ export function applyWordLink(
       if (oldId) displaced.add(oldId);
     }
   }
-  if (!patches.length) throw new OfficeError('operationInvalid', 'Word link selection is empty.');
+  if (!patches.length) throw new OfficeError('operationInvalid', 'Word 链接选择为空。');
   const document = applyBytePatches(bytes, patches);
   if (displaced.size) {
     const used = new Set<string>();

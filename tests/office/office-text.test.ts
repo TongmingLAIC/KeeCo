@@ -28,13 +28,13 @@ describe('source format computation', () => {
         { type: 'replaceSourceText', find: 'abc', replacement: 'A', expectedMatches: 1 },
         { type: 'replaceSourceText', find: 'bc', replacement: 'B', expectedMatches: 1 }
       ])
-    ).toThrow('overlap');
+    ).toThrow('重叠');
     expect(() =>
       markdown.apply(original, [
         { type: 'replaceSourceText', find: 'abc', replacement: 'A', expectedMatches: 1 },
         { type: 'replaceSourceText', find: 'missing', replacement: 'B', expectedMatches: 1 }
       ])
-    ).toThrow('match count');
+    ).toThrow('匹配数量');
     expect(original.toString()).toBe('abcdef');
     expect(
       Buffer.from(

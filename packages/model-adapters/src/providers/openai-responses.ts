@@ -127,12 +127,7 @@ function parseResponsesBody(
     (status === 'incomplete' && finishReason !== 'length' && finishReason !== 'refused') ||
     status === 'failed'
   )
-    throw providerError(
-      'provider_stream_interrupted',
-      200,
-      'model provider did not complete the response',
-      usage
-    );
+    throw providerError('provider_stream_interrupted', 200, '模型提供方未完成响应', usage);
   const reasoningSummary = summary.text;
   return settleTurn({
     content: content || null,
@@ -278,12 +273,7 @@ async function consumeResponsesSse(
     if (typeof incomplete?.['reason'] === 'string') finishRaw = incomplete['reason'] as string;
     else if (typeof response['status'] === 'string') finishRaw = response['status'] as string;
     if (type === 'error' || type === 'response.failed')
-      throw providerError(
-        'provider_stream_interrupted',
-        200,
-        'model provider did not complete the response',
-        usage
-      );
+      throw providerError('provider_stream_interrupted', 200, '模型提供方未完成响应', usage);
     if (type === 'response.completed' || type === 'response.incomplete') {
       const nested = parseResponsesBody(
         type === 'response.incomplete' ? { ...response, status: 'incomplete' } : response,

@@ -133,12 +133,12 @@ export function validateAgentSpec(spec: AgentSpec): ValidationIssue[] {
     issues.push({ severity: 'warning', code, path, message });
 
   if (spec.apiVersion !== AGENT_API_VERSION)
-    error('spec_api_version', 'apiVersion', `apiVersion must be ${AGENT_API_VERSION}`);
-  if (spec.kind !== AGENT_KIND) error('spec_kind', 'kind', `kind must be ${AGENT_KIND}`);
+    error('spec_api_version', 'apiVersion', `apiVersion 必须是 ${AGENT_API_VERSION}`);
+  if (spec.kind !== AGENT_KIND) error('spec_kind', 'kind', `kind 必须是 ${AGENT_KIND}`);
   if (spec.metadata.key.trim() === '')
-    error('metadata_key_required', 'metadata.key', 'metadata.key is required');
+    error('metadata_key_required', 'metadata.key', 'metadata.key 必填');
   if (localizedAsset(spec.metadata, 'zh-CN').name.trim() === '')
-    error('metadata_name_required', 'metadata.name', 'metadata.name is required');
+    error('metadata_name_required', 'metadata.name', 'metadata.name 必填');
   if (
     spec.capabilityPolicy === 'session' &&
     (spec.graph.nodes.length ||
@@ -151,16 +151,16 @@ export function validateAgentSpec(spec: AgentSpec): ValidationIssue[] {
     error(
       'capability_policy_conflict',
       'capabilityPolicy',
-      'Session capabilities require a platform conversation Agent without fixed dependencies or runtime overrides'
+      '会话能力要求平台对话 Agent 不含固定依赖或运行时覆盖'
     );
   if (spec.instructions.system.trim() === '')
-    warning('instructions_empty', 'instructions.system', 'system instruction is empty');
+    warning('instructions_empty', 'instructions.system', '系统指令为空');
 
   const seen = (kind: string) => {
     const ids = new Set<string>();
     return (id: string, path: string) => {
-      if (id.trim() === '') error(`${kind}_id_required`, path, `${kind} id is required`);
-      else if (ids.has(id)) error(`${kind}_id_duplicate`, path, `duplicate ${kind} id '${id}'`);
+      if (id.trim() === '') error(`${kind}_id_required`, path, `${kind} id 必填`);
+      else if (ids.has(id)) error(`${kind}_id_duplicate`, path, `重复的 ${kind} id '${id}'`);
       ids.add(id);
     };
   };
@@ -170,13 +170,13 @@ export function validateAgentSpec(spec: AgentSpec): ValidationIssue[] {
     nodeId(node.id, `graph.nodes[${i}].id`);
     nodeIds.add(node.id);
     if (node.kind.trim() === '')
-      error('node_kind_required', `graph.nodes[${i}].kind`, 'node kind is required');
+      error('node_kind_required', `graph.nodes[${i}].kind`, '节点 kind 必填');
   });
   spec.graph.controlEdges.forEach((edge, i) => {
     if (!nodeIds.has(edge.from))
-      error('edge_from_dangling', `graph.controlEdges[${i}].from`, `no node '${edge.from}'`);
+      error('edge_from_dangling', `graph.controlEdges[${i}].from`, `不存在节点 '${edge.from}'`);
     if (!nodeIds.has(edge.to))
-      error('edge_to_dangling', `graph.controlEdges[${i}].to`, `no node '${edge.to}'`);
+      error('edge_to_dangling', `graph.controlEdges[${i}].to`, `不存在节点 '${edge.to}'`);
   });
 
   const triggerId = seen('trigger');
@@ -194,7 +194,7 @@ export function validateAgentSpec(spec: AgentSpec): ValidationIssue[] {
       error(
         'trigger_payload_missing',
         `triggerContract.triggers[${i}].${trigger.kind}`,
-        `kind '${trigger.kind}' requires its ${trigger.kind} block`
+        `kind '${trigger.kind}' 需要其 ${trigger.kind} 块`
       );
   });
 
@@ -207,7 +207,7 @@ export function validateAgentSpec(spec: AgentSpec): ValidationIssue[] {
       error(
         'plugin_dependency_required',
         `pluginBindings[${i}].pluginDependencyId`,
-        'pluginDependencyId is required'
+        'pluginDependencyId 必填'
       );
   });
   const surfaceId = seen('experience_surface');
@@ -221,14 +221,14 @@ export function validateAgentSpec(spec: AgentSpec): ValidationIssue[] {
       error(
         'dependency_digest_invalid',
         `dependencyRequirements[${i}].revisionDigest`,
-        'revisionDigest must be sha256:<64 hex> or empty'
+        'revisionDigest 必须是 sha256:<64 位十六进制> 或为空'
       );
   });
   if (spec.conversation?.followUp?.enabled && spec.conversation.followUp.instruction.trim() === '')
     error(
       'follow_up_instruction_required',
       'conversation.followUp.instruction',
-      'enabled follow-up requires an instruction'
+      '启用追问时必须填写指令'
     );
   return issues;
 }

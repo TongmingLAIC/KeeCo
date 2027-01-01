@@ -252,6 +252,6 @@ try {
   process.stdout.write(`${JSON.stringify(result)}\n`);
 } catch (error) {
   const code = error instanceof WorkspaceAccessError ? error.code : 'path_denied';
-  const message = error instanceof Error ? error.message : 'file host failed';
+  const message = error instanceof Error ? error.message : '文件宿主执行失败';
   process.stdout.write(`${JSON.stringify({ ok: false, code, message })}\n`);
 }

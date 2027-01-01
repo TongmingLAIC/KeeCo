@@ -256,7 +256,7 @@ it.each(['docx', 'pptx', 'xlsx'] as const)(
           )
         ).rejects.toMatchObject({
           code: 'version_conflict',
-          message: expect.stringContaining('Inspect the same documentId')
+          message: expect.stringContaining('不带 targetVersion 检查同一 documentId')
         });
         await expect(model('transact', edit(human, append), otherRunId)).rejects.toMatchObject({
           code: 'document_write_locked'
@@ -308,7 +308,7 @@ it.each(['docx', 'pptx', 'xlsx'] as const)(
           model('transact', edit(first, [independent, ...commands]))
         ).rejects.toMatchObject({
           code: 'version_conflict',
-          message: expect.stringContaining('Inspect the same documentId')
+          message: expect.stringContaining('不带 targetVersion 检查同一 documentId')
         });
         next = (await model('transact', edit(first, [independent]))) as Version;
         expect(next).toMatchObject({

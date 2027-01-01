@@ -81,7 +81,7 @@ describe('Word distribute table columns', () => {
     const engine = new DocxFormatEngine();
     const source = document(`<w:p w14:paraId="00000001"><w:r><w:t>Body</w:t></w:r></w:p>`);
     expect(() => engine.apply(source, [{ type: 'distributeTableColumns', blockId: 'p1' }])).toThrow(
-      /inside a Word table/
+      /位于 Word 表格内的段落/
     );
   });
 
@@ -91,7 +91,7 @@ describe('Word distribute table columns', () => {
       `<w:tbl><w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid><w:tr><w:tc><w:p w14:paraId="00000002"><w:r><w:t>A</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
     );
     expect(() => engine.apply(source, [{ type: 'distributeTableColumns' }])).toThrow(
-      /column distribution needs blockId/
+      /列宽分配需要 blockId/
     );
   });
 });

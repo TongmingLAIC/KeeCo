@@ -1637,7 +1637,7 @@ export function themeSchemeForParts(
 
 function contextForSlide(model: DocumentModel, slideId: string, parts: PartMap): SlideContext {
   const slideMeta = model.slides.find((item) => item.slideId === slideId);
-  if (!slideMeta) throw new Error(`Slide ${slideId} was not found.`);
+  if (!slideMeta) throw new Error(`未找到幻灯片 ${slideId}。`);
   const slidePart = slideMeta.partName;
   const slide = parseXml(parts.get(slidePart)!);
   const layoutRel = relsFor(parts, slidePart).find(

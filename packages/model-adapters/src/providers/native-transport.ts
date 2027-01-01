@@ -251,11 +251,7 @@ export async function executeNativeModel(input: {
     (item) => item.name === (request.operation ?? 'inference')
   );
   if (!descriptor || !operation)
-    throw new ProviderHttpError(
-      'provider_unsupported_protocol',
-      400,
-      'Unsupported model operation'
-    );
+    throw new ProviderHttpError('provider_unsupported_protocol', 400, '不支持的模型操作');
   const form = request.body instanceof FormData;
   const body = form ? new FormData() : structuredClone(request.body);
   if (form)
@@ -318,11 +314,7 @@ export async function executeNativeModel(input: {
         // Even a refused poll follows a completed billable request.
         polling = true;
         if (!input.beforePoll)
-          throw new ProviderHttpError(
-            'provider_permission_denied',
-            403,
-            'Polling authorization unavailable'
-          );
+          throw new ProviderHttpError('provider_permission_denied', 403, '轮询授权不可用');
         await input.beforePoll();
       } else {
         deadline.signal.throwIfAborted();
@@ -340,11 +332,7 @@ export async function executeNativeModel(input: {
         adapterRoute.protocol !== binding.protocol ||
         !operation.billable
       )
-        throw new ProviderHttpError(
-          'provider_unsupported_protocol',
-          400,
-          'Unsupported adapter request'
-        );
+        throw new ProviderHttpError('provider_unsupported_protocol', 400, '不支持的适配器请求');
       response = await adapterExchange({
         route: adapterRoute,
         ...(input.clientId && { clientId: input.clientId }),
@@ -368,11 +356,7 @@ export async function executeNativeModel(input: {
       });
     } else {
       if (binding.protocol === 'model.extension')
-        throw new ProviderHttpError(
-          'provider_unsupported_protocol',
-          400,
-          'A registered adapter is required'
-        );
+        throw new ProviderHttpError('provider_unsupported_protocol', 400, '需要已注册的适配器');
       await authorize(false);
       response = await (input.fetchImpl ?? fetch)(url.toString(), {
         method: wire.method,
@@ -439,7 +423,7 @@ export async function executeNativeModel(input: {
     throw new ProviderHttpError(
       'provider_unreachable',
       502,
-      'Model provider request failed',
+      '模型提供方请求失败',
       undefined,
       !dispatched
     );
@@ -478,11 +462,7 @@ export async function executeNativeModel(input: {
       receivedBytes: 0,
       errorCode: 'provider_redirect'
     });
-    throw new ProviderHttpError(
-      'provider_redirect',
-      502,
-      'Model provider redirects are not followed'
-    );
+    throw new ProviderHttpError('provider_redirect', 502, '不跟随模型提供方重定向');
   }
   if (!response.ok) {
     const error = await classifyHttpFailure(response, url.href, binding.protocol);
@@ -584,7 +564,7 @@ export async function executeNativeModel(input: {
             throw new ProviderHttpError(
               'provider_response_too_large',
               502,
-              'Model provider response exceeded size limit'
+              '模型提供方响应超过大小上限'
             );
           }
           observer.feed(chunk.value);
@@ -601,7 +581,7 @@ export async function executeNativeModel(input: {
               : new ProviderHttpError(
                   'provider_stream_interrupted',
                   502,
-                  'Model provider stream interrupted',
+                  '模型提供方流已中断',
                   undefined,
                   false
                 )

@@ -74,9 +74,7 @@ export function openAiToolNameRestorer(
     const sanitized = sanitizeOpenAiToolName(name);
     const existing = wire.get(sanitized);
     if (existing !== undefined && existing !== name) {
-      throw new Error(
-        `tool names '${existing}' and '${name}' collide on the OpenAI wire ('${sanitized}')`
-      );
+      throw new Error(`工具名称 '${existing}' 与 '${name}' 在 OpenAI 线路上冲突（'${sanitized}'）`);
     }
     wire.set(sanitized, name);
   };

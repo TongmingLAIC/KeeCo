@@ -107,7 +107,7 @@ export function ensureParagraphNumbering(
   level: number,
   restart = false
 ): { content: Uint8Array; numId: number } {
-  if (!LIST_FORMATS.has(format)) throw new Error(`Unsupported list format ${format}.`);
+  if (!LIST_FORMATS.has(format)) throw new Error(`不支持的列表格式 ${format}。`);
   const archive = new OoxmlPackage(content);
   const part = numberingPart(archive) ?? 'word/numbering.xml';
   let numbering = archive.has(part)

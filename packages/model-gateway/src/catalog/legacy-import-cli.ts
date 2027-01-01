@@ -41,7 +41,7 @@ export function parseLegacyImportCliArgs(argv: string[]): LegacyImportCliArgs {
   if (apply && !planDigest) {
     throw new LegacyImportError(
       'plan_digest_required',
-      'apply requires --plan-digest from a reviewed dry-run'
+      'apply 需要已审核的 dry-run 提供的 --plan-digest'
     );
   }
   if (!apply && planDigest) {

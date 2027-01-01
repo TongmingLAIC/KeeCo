@@ -22,7 +22,7 @@ export const downloadPublisherSchema = z.strictObject({
     } catch {
       return false;
     }
-  }, 'Expected a canonical HTTPS origin without a path, credentials, query or fragment'),
+  }, '期望不带路径、凭据、查询或片段的规范 HTTPS 来源'),
   channel: z.enum(['stable', 'beta']),
   androidApkPath: z
     .string()

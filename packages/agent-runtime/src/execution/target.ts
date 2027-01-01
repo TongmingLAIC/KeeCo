@@ -373,7 +373,7 @@ export class LocalTrustedTarget implements ExecutionTarget {
             !receivedReasoning.length &&
             !receivedSummary.length &&
             isProviderHttpError(error) &&
-            error.message.includes('does not support streaming')
+            /(?:does not support streaming|不支持流式传输)/.test(error.message)
           )
             result = await generate(false);
           else throw error;

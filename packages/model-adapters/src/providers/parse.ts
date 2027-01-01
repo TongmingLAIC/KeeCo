@@ -314,22 +314,12 @@ export function settleTurn(
   const merged = mergeUsage(turn.usage, usage);
   if (merged) next.usage = merged;
   if (next.finishReason === 'length') {
-    const error = providerError(
-      'provider_truncated',
-      200,
-      'model provider truncated the completion',
-      next.usage
-    );
+    const error = providerError('provider_truncated', 200, '模型提供方截断了回复', next.usage);
     truncatedTurns.set(error, { ...next, termination: 'max-tokens' });
     throw error;
   }
   if (next.finishReason === 'refused')
-    throw providerError(
-      'provider_refused',
-      200,
-      'model provider refused the completion',
-      next.usage
-    );
+    throw providerError('provider_refused', 200, '模型提供方拒绝了该回复', next.usage);
   if (next.finishReason === 'cancelled')
     throw providerError('provider_cancelled', 0, '模型提供方调用已取消', next.usage);
   if (!streamFinished || next.finishReason === 'interrupted')
@@ -337,8 +327,8 @@ export function settleTurn(
       'provider_stream_interrupted',
       200,
       next.finishReason === 'interrupted' && finishRaw && /^[\w.-]{1,64}$/.test(finishRaw)
-        ? `model provider ended the completion abnormally (${finishRaw})`
-        : 'model provider stream ended before the completion finished',
+        ? `模型提供方异常结束回复（${finishRaw}）`
+        : '模型流在完成前结束',
       next.usage
     );
   if (
@@ -349,14 +339,14 @@ export function settleTurn(
     throw providerError(
       'provider_invalid_response',
       200,
-      'model provider returned missing or ambiguous tool call identity',
+      '模型提供方返回的工具调用标识缺失或不明确',
       next.usage
     );
   if (!next.content && !next.contentParts?.length && next.toolCalls.length === 0)
     throw providerError(
       'provider_empty_completion',
       200,
-      'model provider finished without an answer or tool call',
+      '模型提供方未返回回复或工具调用',
       next.usage
     );
   return next;

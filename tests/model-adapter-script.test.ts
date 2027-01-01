@@ -4,7 +4,7 @@ import {
   runModelAdapter
 } from '../packages/model-adapters/src/providers/adapter-sandbox.js';
 
-const invalid = { code: 'provider_invalid_response', message: 'Model adapter failed' };
+const invalid = { code: 'provider_invalid_response', message: '模型适配器失败' };
 
 it('runs only the chosen phase with detached JSON and a fresh realm on every event', async () => {
   const sandbox = createModelAdapterSandbox(`
@@ -84,7 +84,7 @@ it('cancels a running guest and rejects already cancelled work without exposing 
     await sandbox.run('request', {});
     const pending = sandbox.run('event', {});
     setTimeout(() => controller.abort(new Error('sensitive')), 15);
-    const cancelled = { code: 'provider_cancelled', message: 'Model adapter cancelled' };
+    const cancelled = { code: 'provider_cancelled', message: '模型适配器已取消' };
     await expect(pending).rejects.toMatchObject(cancelled);
     await expect(runModelAdapter('', 'request', {}, controller.signal)).rejects.toMatchObject(
       cancelled

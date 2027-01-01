@@ -27,7 +27,7 @@ function paragraphs(value: unknown): string[] {
     value.every((p): p is string => typeof p === 'string')
   )
     return value.flatMap((p) => p.split(/\r?\n/));
-  return invalid('A template text slot or card needs text or an array of paragraphs.');
+  return invalid('模板文本槽或卡片需要 text 或段落数组。');
 }
 
 function fillText(
@@ -89,7 +89,7 @@ function listCommands(
   values: unknown,
   elements: Map<string, TemplateElement>
 ): DocumentCommand[] {
-  if (!Array.isArray(values)) return invalid('A list slot needs an array of card contents.');
+  if (!Array.isArray(values)) return invalid('列表槽需要卡片内容数组。');
   const items = slot.items;
   if (!values.length)
     return items.flatMap((item) =>
@@ -225,10 +225,9 @@ function chartCommand(element: TemplateElement, data: unknown): DocumentCommand 
       (key) => !['chartType', 'title', 'categories', 'series', 'highlightCategory'].includes(key)
     )
   )
-    return invalid('A chart slot needs categories and series.');
+    return invalid('图表槽需要 categories 和 series。');
   const chartType = data['chartType'] ?? element.chart?.kind;
-  if (!OFFICE_CHART_KINDS.some((kind) => kind === chartType))
-    return invalid('Unsupported chart type.');
+  if (!OFFICE_CHART_KINDS.some((kind) => kind === chartType)) return invalid('不支持的图表类型。');
   // Kernel validation checks series values, category counts and mutable chart dependencies before saving.
   return {
     ...data,
@@ -245,8 +244,7 @@ export function adaptiveCommands(
   title: string,
   content: unknown
 ): DocumentCommand[] {
-  if (!record(content))
-    return invalid('slots must be an object keyed by the inspected slot names.');
+  if (!record(content)) return invalid('slots 必须是以已检查槽名为键的对象。');
   const slots = slotsOf(page);
   const offered = new Map(slots.map((slot) => [slot.key, slot]));
   const elements = new Map(page.elements.map((e) => [e.elementId, e]));

@@ -39,38 +39,29 @@ export async function decodeBoundedImage(
   base64: string
 ): Promise<BoundedImage | ReturnType<typeof interactionError>> {
   if (mimeType !== 'image/png' && mimeType !== 'image/jpeg' && mimeType !== 'image/webp')
-    return interactionError(
-      'capability_unavailable',
-      `unsupported screenshot mime ${mimeType}`,
-      false
-    );
+    return interactionError('capability_unavailable', `不支持的截图 MIME 类型 ${mimeType}`, false);
   const approxBytes = Math.floor((base64.length * 3) / 4);
   if (approxBytes > OBSERVATION_IMAGE_MAX_BYTES)
     return interactionError(
       'result_too_large',
-      `screenshot exceeds the ${OBSERVATION_IMAGE_MAX_BYTES}-byte observation budget`,
+      `截图超出 ${OBSERVATION_IMAGE_MAX_BYTES} 字节的观察预算`,
       false
     );
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(Buffer.from(base64, 'base64'));
   } catch {
-    return interactionError('capability_unavailable', 'screenshot base64 undecodable', false);
+    return interactionError('capability_unavailable', '截图 base64 无法解码', false);
   }
   if (bytes.byteLength === 0 || bytes.byteLength > OBSERVATION_IMAGE_MAX_BYTES)
-    return interactionError(
-      'result_too_large',
-      'screenshot payload outside the observation budget',
-      false
-    );
+    return interactionError('result_too_large', '截图载荷超出观察预算', false);
   const dimensions =
     mimeType === 'image/png'
       ? pngDimensions(bytes)
       : mimeType === 'image/jpeg'
         ? jpegDimensions(bytes)
         : webpDimensions(bytes);
-  if (!dimensions)
-    return interactionError('capability_unavailable', 'screenshot header unparsable', false);
+  if (!dimensions) return interactionError('capability_unavailable', '无法解析截图文件头', false);
   const [widthPx, heightPx] = dimensions;
   if (
     widthPx < 1 ||
@@ -81,7 +72,7 @@ export async function decodeBoundedImage(
   )
     return interactionError(
       'result_too_large',
-      `screenshot dimensions ${widthPx}x${heightPx} outside the observation bound`,
+      `截图尺寸 ${widthPx}x${heightPx} 超出观察上限`,
       false
     );
   const digest = await sha256Hex(bytes);

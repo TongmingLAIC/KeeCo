@@ -134,5 +134,5 @@ test('rejects insets that hide the whole image or target a non-picture', () => {
       ],
       host
     )
-  ).toThrow(/pictures/);
+  ).toThrow(/只有图片可以裁剪/);
 });

@@ -61,10 +61,10 @@ async function rejects(work: () => Promise<unknown>, code?: string): Promise<str
   } catch (error) {
     caught = error;
   }
-  if (caught === undefined) throw new Error(`driver resolved where a typed rejection was required`);
+  if (caught === undefined) throw new Error(`本应类型化拒绝，驱动却返回了结果`);
   const actual = expectErrorCode(caught);
   if (code && actual !== code) {
-    throw new Error(`expected code ${code}, driver rejected with ${actual}`);
+    throw new Error(`期望错误码 ${code}，驱动却以 ${actual} 拒绝`);
   }
   return actual;
 }
@@ -91,7 +91,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           await driver.query('SELECT id,n,blob FROM conf_values WHERE id=?', ['ünïcode'])
         ).rows[0];
         if (row?.['id'] !== 'ünïcode' || row?.['n'] !== 9007199254740991) {
-          throw new Error(`scalar round-trip damaged: ${JSON.stringify(row)}`);
+          throw new Error(`标量往返结果损坏：${JSON.stringify(row)}`);
         }
         const blob = row?.['blob'];
         if (
@@ -99,7 +99,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           blob.length !== payload.length ||
           blob.some((byte, index) => byte !== payload[index])
         ) {
-          throw new Error('blob round-trip damaged');
+          throw new Error('blob 往返结果损坏');
         }
         await driver.transaction([
           { sql: "INSERT INTO conf_values(id,n,blob) VALUES ('nullrow',NULL,NULL)" }
@@ -107,7 +107,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
         const nullRow = (await driver.query("SELECT n,blob FROM conf_values WHERE id='nullrow'"))
           .rows[0];
         if (nullRow?.['n'] !== null || nullRow?.['blob'] !== null) {
-          throw new Error('null round-trip damaged');
+          throw new Error('null 往返结果损坏');
         }
       }
     },
@@ -123,7 +123,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
             'missing'
           ])
         ).rows;
-        if (rows[0]?.['n'] !== 1) throw new Error('repeated placeholder binding damaged');
+        if (rows[0]?.['n'] !== 1) throw new Error('重复占位符绑定损坏');
       }
     },
     {
@@ -136,7 +136,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           { sql: "INSERT INTO conf_commit(id,n) VALUES ('b',2)" }
         ]);
         const count = (await driver.query('SELECT count(*) AS n FROM conf_commit')).rows[0]?.['n'];
-        if (count !== 2) throw new Error(`expected 2 committed rows, saw ${count}`);
+        if (count !== 2) throw new Error(`期望 2 行已提交，实际看到 ${count}`);
       }
     },
     {
@@ -150,12 +150,11 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
             { sql: 'INSERT INTO conf_rollback(id,n) VALUES (this is not sql' }
           ])
         );
-        if (code === 'sqlite_owner_closed')
-          throw new Error('misclassified failure as closed owner');
+        if (code === 'sqlite_owner_closed') throw new Error('将失败错误归类为已关闭的所有者');
         const after = (
           await driver.query("SELECT count(*) AS n FROM sqlite_master WHERE name='conf_rollback'")
         ).rows[0]?.['n'];
-        if (after !== 0) throw new Error('failed batch left committed statements behind');
+        if (after !== 0) throw new Error('失败批次留下了已提交的语句');
       }
     },
     {
@@ -173,7 +172,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
         const after = (
           await driver.query("SELECT count(*) AS n FROM sqlite_master WHERE name='conf_guard'")
         ).rows[0]?.['n'];
-        if (after !== 0) throw new Error('guard failure did not roll the batch back');
+        if (after !== 0) throw new Error('守卫失败未回滚整个批次');
       }
     },
     {
@@ -192,9 +191,9 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           ]);
           return read!.rows[0]?.['n'];
         });
-        if (seen !== 1) throw new Error('the transaction did not read its own write');
+        if (seen !== 1) throw new Error('事务未读到自身的写入');
         const stored = (await driver.query("SELECT n FROM conf_tx_commit WHERE id='a'")).rows[0];
-        if (stored?.['n'] !== 2) throw new Error('the transaction did not commit');
+        if (stored?.['n'] !== 2) throw new Error('事务未提交');
       }
     },
     {
@@ -202,7 +201,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
       name: 'rolls back when the work rejects and passes the rejection on unchanged',
       async run(driver) {
         await driver.transaction([table('conf_tx_rollback')]);
-        const failure = new Error('work failed');
+        const failure = new Error('工作失败');
         let caught: unknown;
         try {
           await driver.transact(async (tx) => {
@@ -212,14 +211,14 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
         } catch (error) {
           caught = error;
         }
-        if (caught !== failure) throw new Error('the rejection of the work was replaced');
+        if (caught !== failure) throw new Error('工作的拒绝错误被替换');
         const count = (await driver.query('SELECT count(*) AS n FROM conf_tx_rollback')).rows[0];
-        if (count?.['n'] !== 0) throw new Error('a rejected transaction left a write behind');
+        if (count?.['n'] !== 0) throw new Error('被拒绝的事务留下了写入');
       }
     },
     {
       group: 'interactive',
-      name: 'leaves the transaction open after a failed statement or guard',
+      name: '语句或守卫失败后事务仍保持打开',
       async run(driver) {
         await driver.transaction([table('conf_tx_guard')]);
         await driver.transact(async (tx) => {
@@ -235,7 +234,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           await tx.run([{ sql: "INSERT INTO conf_tx_guard(id,n) VALUES ('b',2)" }]);
         });
         const count = (await driver.query('SELECT count(*) AS n FROM conf_tx_guard')).rows[0];
-        if (count?.['n'] !== 2) throw new Error('statements before a failure were not kept');
+        if (count?.['n'] !== 2) throw new Error('失败前的语句未被保留');
       }
     },
     {
@@ -262,9 +261,9 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           .transaction([{ sql: "INSERT INTO conf_tx_hold(id,n) VALUES ('c',3)" }])
           .then(() => order.push('write'));
         await Promise.all([transaction, write]);
-        if ((await read) !== 2) throw new Error('an outside read ran inside the transaction');
+        if ((await read) !== 2) throw new Error('外部读取在事务内执行');
         if (order.join() !== 'transaction,read,write')
-          throw new Error(`outside commands did not wait in order: ${order.join()}`);
+          throw new Error(`外部命令未按顺序等待：${order.join()}`);
       }
     },
     {
@@ -287,7 +286,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           });
         await Promise.all(Array.from({ length: 8 }, increment));
         const stored = (await driver.query("SELECT n FROM conf_tx_counter WHERE id='a'")).rows[0];
-        if (stored?.['n'] !== 8) throw new Error(`lost updates: counted ${stored?.['n']} of 8`);
+        if (stored?.['n'] !== 8) throw new Error(`更新丢失：仅计数到 ${stored?.['n']} / 8`);
       }
     },
     {
@@ -302,9 +301,9 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           })
         );
         if (code !== 'sqlite_transaction_reentered' && code !== 'sqlite_transaction_idle')
-          throw new Error(`expected a transaction misuse code, driver rejected with ${code}`);
+          throw new Error(`期望事务误用错误码，驱动却以 ${code} 拒绝`);
         const count = (await driver.query('SELECT count(*) AS n FROM conf_tx_reentry')).rows[0];
-        if (count?.['n'] !== 0) throw new Error('the ended transaction left a write behind');
+        if (count?.['n'] !== 0) throw new Error('已结束的事务留下了写入');
       }
     },
     {
@@ -325,10 +324,10 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           'sqlite_transaction_idle'
         );
         const count = (await driver.query('SELECT count(*) AS n FROM conf_tx_idle')).rows[0];
-        if (count?.['n'] !== 0) throw new Error('the idle transaction left a write behind');
+        if (count?.['n'] !== 0) throw new Error('空闲事务留下了写入');
         resume();
         await new Promise((resolve) => setTimeout(resolve, 0));
-        if (!late) throw new Error('the stalled work never resumed');
+        if (!late) throw new Error('停滞的工作从未恢复');
         await late;
       }
     },
@@ -354,10 +353,9 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           });
         await begun;
         const closed = driver.close().then(() => order.push('closed'));
-        if ((await transaction) !== 1) throw new Error('the transaction lost its write');
+        if ((await transaction) !== 1) throw new Error('事务丢失了写入');
         await closed;
-        if (order.join() !== 'committed,closed')
-          throw new Error(`close did not wait for the transaction: ${order.join()}`);
+        if (order.join() !== 'committed,closed') throw new Error(`关闭未等待事务：${order.join()}`);
         await rejects(() => driver.transact(async () => undefined), 'sqlite_owner_closed');
       }
     },
@@ -379,9 +377,9 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           });
         };
         await Promise.all([worker('w1'), worker('w2'), worker('w3')]);
-        if (overlapped) throw new Error('coordinate key allowed overlapping work');
+        if (overlapped) throw new Error('coordinate 键允许了重叠工作');
         const count = (await driver.query('SELECT count(*) AS n FROM conf_coord')).rows[0]?.['n'];
-        if (count !== 3) throw new Error(`expected 3 coordinated rows, saw ${count}`);
+        if (count !== 3) throw new Error(`期望 3 行已协调，实际看到 ${count}`);
       }
     },
     {
@@ -392,13 +390,13 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
         await rejects(() =>
           driver.coordinate('conf-mutex', async () => {
             await driver.transaction([{ sql: "INSERT INTO conf_mutex(id,n) VALUES ('kept',1)" }]);
-            throw new SqliteOwnerError('sqlite_query_failed', 'post-commit work failed');
+            throw new SqliteOwnerError('sqlite_query_failed', '提交后工作失败');
           })
         );
         const kept = (await driver.query("SELECT count(*) AS n FROM conf_mutex WHERE id='kept'"))
           .rows[0]?.['n'];
         if (kept !== 1) {
-          throw new Error('coordinate rolled back committed work — it must not be a transaction');
+          throw new Error('coordinate 回滚了已提交的工作——它不能是事务');
         }
       }
     },
@@ -430,12 +428,12 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           release();
         }
         await holder;
-        if (attempt === 'waited') throw new Error('tryCoordinate waited for the holder');
+        if (attempt === 'waited') throw new Error('tryCoordinate 等待了持有者');
         if ((attempt as { held?: unknown }).held !== false || ran)
-          throw new Error('tryCoordinate ran work under a held key');
+          throw new Error('tryCoordinate 在已持有的键下执行了工作');
         const free = await driver.tryCoordinate('conf-try', async () => 'value');
         if (!free.held || free.value !== 'value')
-          throw new Error('tryCoordinate refused a key nobody holds');
+          throw new Error('tryCoordinate 拒绝了无人持有的键');
       }
     },
     {
@@ -450,7 +448,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
             "SELECT version FROM keeco_schema_versions WHERE domain='conf_migrations'"
           )
         ).rows[0]?.['version'];
-        if (version !== 1) throw new Error(`expected recorded version 1, saw ${version}`);
+        if (version !== 1) throw new Error(`期望记录版本 1，实际看到 ${version}`);
       }
     },
     {
@@ -532,10 +530,10 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           )
         ).rows[0];
         if (children?.['cascade'] !== 1 || children?.['nullable'] !== 'p')
-          throw new Error(`the rebuild changed child rows: ${JSON.stringify(children)}`);
+          throw new Error(`重建改变了子行：${JSON.stringify(children)}`);
         await driver.transaction([{ sql: "INSERT INTO conf_rb_events(id) VALUES ('e')" }]);
         const fired = (await driver.query("SELECT label FROM conf_rb_parent WHERE id='e'")).rows[0];
-        if (fired?.['label'] !== '') throw new Error('a trigger lost the rebuilt table');
+        if (fired?.['label'] !== '') throw new Error('触发器丢失了重建后的表');
         await rejects(() =>
           driver.transaction([
             { sql: "INSERT INTO conf_rb_cascade(id, parent) VALUES ('orphan', 'missing')" }
@@ -548,7 +546,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           )
         ).rows[0];
         if (after?.['cascade'] !== 0 || after?.['nullable'] !== null)
-          throw new Error('children no longer follow the rebuilt parent');
+          throw new Error('子行不再跟随重建后的父行');
       }
     },
     {
@@ -594,7 +592,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           state?.['columns'] !== 1 ||
           state?.['leftovers'] !== 0
         )
-          throw new Error(`the failed rebuild changed the database: ${JSON.stringify(state)}`);
+          throw new Error(`失败的重建改变了数据库：${JSON.stringify(state)}`);
         await rejects(() =>
           driver.transaction([{ sql: "DELETE FROM conf_rbv_parent WHERE id='lost'" }])
         );
@@ -618,7 +616,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
             "SELECT count(*) AS n FROM keeco_schema_versions WHERE domain='conf_enforced'"
           )
         ).rows[0]?.['n'];
-        if (recorded !== 0) throw new Error('a violating step was recorded');
+        if (recorded !== 0) throw new Error('违规步骤被记录');
       }
     },
     {
@@ -631,7 +629,7 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           drained = true;
         });
         await driver.close();
-        if (!drained) throw new Error('close resolved without draining the barrier');
+        if (!drained) throw new Error('关闭在排空屏障前就完成');
         await driver.close(); // idempotent
         await rejects(() => driver.query('SELECT 1 AS n'), 'sqlite_owner_closed');
         await rejects(() => driver.transaction([{ sql: 'SELECT 1 AS n' }]), 'sqlite_owner_closed');
@@ -642,11 +640,11 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
       name: 'a failing barrier rejects close and leaves the driver usable',
       async run(driver) {
         const remove = driver.beforeClose(async () => {
-          throw new Error('dependent not drained');
+          throw new Error('依赖项未排空');
         });
         await rejects(() => driver.close(), 'sqlite_dependents_not_drained');
         const alive = (await driver.query('SELECT 41+1 AS n')).rows[0]?.['n'];
-        if (alive !== 42) throw new Error('driver unusable after a failed close');
+        if (alive !== 42) throw new Error('关闭失败后驱动不可用');
         remove(); // the remover must drop the barrier so close converges
         await driver.close();
       }

@@ -282,7 +282,7 @@ async function captureImagePart(
   newId: () => string,
   revision: number
 ): Promise<{ part: ImageObservationPart } | { refused: string }> {
-  if (revision !== input.registry.revision) return { refused: 'surface changed before capture' };
+  if (revision !== input.registry.revision) return { refused: '捕获前界面已变化' };
   const transformRevision = input.registry.transformRevision;
   const viewport = input.page.viewportSize() ?? { width: 1280, height: 800 };
   let bytes = await input.page.screenshot({ type: 'png' });
@@ -291,7 +291,7 @@ async function captureImagePart(
     bytes = await input.page.screenshot({ type: 'jpeg', quality: 70 });
     mimeType = 'image/jpeg';
   }
-  if (revision !== input.registry.revision) return { refused: 'surface changed during capture' };
+  if (revision !== input.registry.revision) return { refused: '捕获期间界面已变化' };
   const admitted = await admitMedia({
     ownerSubjectId: input.envelope.subjectId,
     runId: input.envelope.runId,

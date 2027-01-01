@@ -198,7 +198,7 @@ const normalizedAcquisition = (value: OciImageAcquisition | ''): OciImageAcquisi
 function validateConstructionSpec(spec: AgentSpec): void {
   const issues = validateAgentSpec(spec).filter((issue) => issue.severity === 'error');
   if (issues.length > 0) {
-    invalid(`construction AgentSpec is invalid: ${issues.map((issue) => issue.code).join(', ')}`);
+    invalid(`构建的 AgentSpec 无效：${issues.map((issue) => issue.code).join(', ')}`);
   }
 }
 
@@ -273,7 +273,7 @@ function validateOciSource(source: Extract<ConstructionSource, { kind: 'oci' }>[
       hasControl(inputReference) ||
       containsSensitiveMaterial(inputReference)
     ) {
-      invalid('unsafe OCI input reference');
+      invalid('不安全的 OCI 输入引用');
     }
   }
   switch (normalizedAcquisition(source.acquisition)) {
@@ -484,7 +484,7 @@ export function marshalConstructionSource(source: ConstructionSource): string {
   validateConstructionSource(source);
   const body = JSON.stringify(sourceToWire(source));
   if (body.length > MAX_CONSTRUCTION_INPUT_BYTES || containsSensitiveMaterial(body)) {
-    invalid('unsafe construction source wire');
+    invalid('不安全的构建源数据');
   }
   return body;
 }
@@ -498,7 +498,7 @@ export function unmarshalConstructionSource(body: string): ConstructionSource {
   try {
     parsed = JSON.parse(body);
   } catch {
-    invalid('decode construction source');
+    invalid('无法解码构建源');
   }
   const wire = sourceWireSchema.parse(parsed);
   const payloads = [wire.native, wire.git, wire.oci, wire.template].filter(

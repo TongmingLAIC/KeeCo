@@ -406,7 +406,7 @@ export class HostControlSession {
       this.closed = true;
       this.log('handshake_mismatch');
       return {
-        reply: this.error(envelope.id, 'control_handshake_failed', 'Handshake nonce mismatch.'),
+        reply: this.error(envelope.id, 'control_handshake_failed', '握手随机数不匹配。'),
         close: true
       };
     }

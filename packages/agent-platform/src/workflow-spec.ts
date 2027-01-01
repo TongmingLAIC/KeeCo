@@ -240,18 +240,18 @@ export function validateWorkflowSpec(spec: WorkflowSpec): ValidationIssue[] {
     issues.push({ severity: 'error', code, path, message });
 
   if (spec.apiVersion !== WORKFLOW_API_VERSION)
-    error('spec_api_version', 'apiVersion', `apiVersion must be ${WORKFLOW_API_VERSION}`);
-  if (spec.kind !== WORKFLOW_KIND) error('spec_kind', 'kind', `kind must be ${WORKFLOW_KIND}`);
+    error('spec_api_version', 'apiVersion', `apiVersion 必须是 ${WORKFLOW_API_VERSION}`);
+  if (spec.kind !== WORKFLOW_KIND) error('spec_kind', 'kind', `kind 必须是 ${WORKFLOW_KIND}`);
   if (spec.metadata.key.trim() === '')
-    error('metadata_key_required', 'metadata.key', 'metadata.key is required');
+    error('metadata_key_required', 'metadata.key', 'metadata.key 必填');
   if (localizedAsset(spec.metadata, 'zh-CN').name.trim() === '')
-    error('metadata_name_required', 'metadata.name', 'metadata.name is required');
+    error('metadata_name_required', 'metadata.name', 'metadata.name 必填');
 
   const seen = (kind: string) => {
     const ids = new Set<string>();
     return (id: string, path: string) => {
-      if (id.trim() === '') error(`${kind}_id_required`, path, `${kind} id is required`);
-      else if (ids.has(id)) error(`${kind}_id_duplicate`, path, `duplicate ${kind} id '${id}'`);
+      if (id.trim() === '') error(`${kind}_id_required`, path, `${kind} id 必填`);
+      else if (ids.has(id)) error(`${kind}_id_duplicate`, path, `重复的 ${kind} id '${id}'`);
       ids.add(id);
     };
   };
@@ -261,13 +261,13 @@ export function validateWorkflowSpec(spec: WorkflowSpec): ValidationIssue[] {
     nodeId(node.id, `graph.nodes[${i}].id`);
     nodeIds.add(node.id);
     if (node.kind.trim() === '')
-      error('node_kind_required', `graph.nodes[${i}].kind`, 'node kind is required');
+      error('node_kind_required', `graph.nodes[${i}].kind`, '节点 kind 必填');
   });
   spec.graph.controlEdges.forEach((edge, i) => {
     if (!nodeIds.has(edge.from))
-      error('edge_from_dangling', `graph.controlEdges[${i}].from`, `no node '${edge.from}'`);
+      error('edge_from_dangling', `graph.controlEdges[${i}].from`, `不存在节点 '${edge.from}'`);
     if (!nodeIds.has(edge.to))
-      error('edge_to_dangling', `graph.controlEdges[${i}].to`, `no node '${edge.to}'`);
+      error('edge_to_dangling', `graph.controlEdges[${i}].to`, `不存在节点 '${edge.to}'`);
   });
   const triggerId = seen('trigger');
   spec.triggerContract.triggers.forEach((trigger, i) => {
@@ -283,7 +283,7 @@ export function validateWorkflowSpec(spec: WorkflowSpec): ValidationIssue[] {
       error(
         'trigger_payload_missing',
         `triggerContract.triggers[${i}].${trigger.kind}`,
-        `kind '${trigger.kind}' requires its ${trigger.kind} block`
+        `kind '${trigger.kind}' 需要其 ${trigger.kind} 块`
       );
   });
   const slotId = seen('state_slot');
@@ -295,7 +295,7 @@ export function validateWorkflowSpec(spec: WorkflowSpec): ValidationIssue[] {
       error(
         'plugin_dependency_required',
         `pluginBindings[${i}].pluginDependencyId`,
-        'pluginDependencyId is required'
+        'pluginDependencyId 必填'
       );
   });
   const dependencyId = seen('dependency');
@@ -305,7 +305,7 @@ export function validateWorkflowSpec(spec: WorkflowSpec): ValidationIssue[] {
       error(
         'dependency_digest_invalid',
         `dependencyRequirements[${i}].revisionDigest`,
-        'revisionDigest must be sha256:<64 hex> or empty'
+        'revisionDigest 必须是 sha256:<64 位十六进制> 或为空'
       );
   });
   return issues;

@@ -29,12 +29,12 @@ export function buildPluginTarget(input: HostTargetInput): HostTargetResult {
   const refuse = (path: string, code: string, message: string) =>
     findings.push({ path, code, message, severity: 'error' });
   if (client.platform !== 'web')
-    refuse('package.json', 'client-platform-unsupported', 'Client adapter 1 supports web');
+    refuse('package.json', 'client-platform-unsupported', '客户端适配器 1 仅支持 web');
   if (metadata.format === 'keeco' && manifest.keecoTarget?.clientFormat !== 'dsh-client-v1')
     refuse(
       'package.json',
       'client-contract-needs-port',
-      'Native UI service contracts need an explicit DSH export adapter'
+      '原生 UI 服务契约需要显式的 DSH 导出适配器'
     );
   const entry = pluginPackagePathSchema.parse(manifest.exports?.['./client']);
   const clientFiles = input.files.filter(
@@ -43,15 +43,11 @@ export function buildPluginTarget(input: HostTargetInput): HostTargetResult {
       (file.path === entry || file.path.startsWith(entry.replace(/\.[cm]?js$/, '.')))
   );
   if (!clientFiles.some((file) => file.path === entry))
-    refuse(entry, 'missing-client-entry', 'Declared Client export is absent');
+    refuse(entry, 'missing-client-entry', '缺少声明的 Client 导出');
   const dependencies = (client.inject ?? []).filter((name) => !suppliedModules.has(name));
   for (const name of [...dependencies, ...(client.external ?? [])])
     if (name.startsWith('@deepseek-ai/') || name.startsWith('@keeco/'))
-      refuse(
-        'package.json',
-        'client-dependency-needs-port',
-        `No tested Client module contract for ${name}`
-      );
+      refuse('package.json', 'client-dependency-needs-port', `没有已测试的 ${name} 客户端模块契约`);
   const rewritten = clientFiles.map((file) => {
     const code = new TextDecoder('utf-8', { fatal: true }).decode(file.content);
     const ast = ts.createSourceFile(
@@ -79,11 +75,7 @@ export function buildPluginTarget(input: HostTargetInput): HostTargetResult {
         ts.isExportDeclaration(node) ||
         (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)
       )
-        refuse(
-          file.path,
-          'client-build-required',
-          'Client entry must use the declared factory envelope'
-        );
+        refuse(file.path, 'client-build-required', '客户端入口必须使用声明的工厂封装');
       if (
         ts.isCallExpression(node) &&
         ts.isIdentifier(node.expression) &&
@@ -102,7 +94,7 @@ export function buildPluginTarget(input: HostTargetInput): HostTargetResult {
           refuse(
             file.path,
             'client-module-unsupported',
-            'Client require must name a supported declared module'
+            '客户端 require 必须引用受支持的已声明模块'
           );
       }
       ts.forEachChild(node, visit);

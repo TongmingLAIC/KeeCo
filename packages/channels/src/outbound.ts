@@ -309,11 +309,7 @@ export class OutboundDispatcher {
       }
     }
     if (errors.length === 1) throw errors[0];
-    if (errors.length > 1)
-      throw new AggregateError(
-        errors,
-        'Outbound dispatch encountered delivery persistence failures'
-      );
+    if (errors.length > 1) throw new AggregateError(errors, '出站派发遇到投递持久化失败');
   }
 
   private async deliver(message: OutboundMessage): Promise<void> {

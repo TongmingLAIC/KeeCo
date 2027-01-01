@@ -126,7 +126,7 @@ export function parseWordImageCommand(raw: Record<string, unknown>): WordImageCo
   )
     throw new OfficeError(
       'operationInvalid',
-      'Word image command requires blockId and the exact imageId/imageIndex from inspect; insertImage requires segmentIndex, start and authorized assetId. Dimensions are 1–1440 points; alt is at most 1000 characters.'
+      'Word 图片命令需要 blockId 和 inspect 返回的确切 imageId/imageIndex；insertImage 需要 segmentIndex、start 和已授权的 assetId。尺寸为 1–1440 磅；alt 最多 1000 个字符。'
     );
   return raw as unknown as WordImageCommand;
 }
@@ -217,7 +217,7 @@ function dimensions(properties: ImageProperties, width: number, height: number) 
     properties.heightPt ??
     (properties.widthPt === undefined ? height : (properties.widthPt * height) / width);
   if (![w, h].every((value) => Number.isFinite(value) && value >= 1 && value <= 1440))
-    throw new OfficeError('operationInvalid', 'Word image dimensions exceed 1–1440 points.');
+    throw new OfficeError('operationInvalid', 'Word 图片尺寸超出 1–1440 磅。');
   return { cx: String(Math.round(w * 12700)), cy: String(Math.round(h * 12700)) };
 }
 function assetParts(
@@ -227,10 +227,7 @@ function assetParts(
 ) {
   const bytes = assets.get(assetId);
   if (!bytes?.length || bytes.length > 8 * 1024 * 1024)
-    throw new OfficeError(
-      'operationInvalid',
-      'Choose an authorized PNG/JPEG attachment up to 8 MiB.'
-    );
+    throw new OfficeError('operationInvalid', '请选择不超过 8 MiB 的已授权 PNG/JPEG 附件。');
   const image = validateImage(bytes);
   let relations = archive.has('word/_rels/document.xml.rels')
     ? archive.part('word/_rels/document.xml.rels')
@@ -253,8 +250,7 @@ function assetParts(
   );
   let types = archive.part('[Content_Types].xml');
   const typesRoot = parseXml(types);
-  if (typesRoot.ns !== CT)
-    throw new OfficeError('packageInvalid', 'Word content types are invalid.');
+  if (typesRoot.ns !== CT) throw new OfficeError('packageInvalid', 'Word 内容类型无效。');
   types = append(
     types,
     typesRoot,
@@ -302,10 +298,7 @@ function insertPicture(
     start > [...region.map((item) => item.value).join('')].length ||
     pictures.length >= 200
   )
-    throw new OfficeError(
-      'targetMissing',
-      'Word image insertion position is missing. Inspect current textSegments.'
-    );
+    throw new OfficeError('targetMissing', '缺少 Word 图片插入位置。请检查当前的 textSegments。');
   const value = region.map((item) => item.value).join(''),
     units = [...value].slice(0, start).join('').length;
   const boundaries = new Set([
@@ -316,7 +309,7 @@ function insertPicture(
     )
   ]);
   if (!boundaries.has(units))
-    throw new OfficeError('unsupportedFeature', 'Word image insertion splits a grapheme.');
+    throw new OfficeError('unsupportedFeature', 'Word 图片插入分割了一个 grapheme。');
   let offset = 0,
     run: XmlElement | undefined,
     at = 0,
@@ -348,7 +341,7 @@ function insertPicture(
     right: string;
   if (split && local > 0 && local < [...text(split)].length) {
     if (split.localName !== 't' || split.attrs.some((item) => item.rawName !== 'xml:space'))
-      throw new OfficeError('unsupportedFeature', 'Word text node cannot be split safely.');
+      throw new OfficeError('unsupportedFeature', 'Word 文本节点无法安全拆分。');
     const chars = [...text(split)];
     left += `<${split.rawName} xml:space="preserve">${escapeXmlText(chars.slice(0, local).join(''))}</${split.rawName}>`;
     right =
@@ -388,7 +381,7 @@ export function applyWordImageCommand(
         docPr = Math.max(docPr, Number(attr(node, 'id')) || 0);
     });
     if (!Number.isSafeInteger(docPr) || docPr >= 4294967295)
-      throw new OfficeError('operationInvalid', 'Word drawing identifier limit reached.');
+      throw new OfficeError('operationInvalid', '已达到 Word 绘图标识符上限。');
     const picture = `<${name(paragraph, 'drawing')} xmlns:wp="${WP}" xmlns:a="${A}" xmlns:pic="${PIC}" xmlns:r="${R}"><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${size.cx}" cy="${size.cy}"/><wp:docPr id="${docPr + 1}" name="Picture ${docPr + 1}" descr="${esc(command.alt ?? '')}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="${PIC}"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="Picture"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${asset.id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${size.cx}" cy="${size.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></${name(paragraph, 'drawing')}>`;
     return {
       document: insertPicture(part, paragraph, command.segmentIndex, command.start, picture),
@@ -413,12 +406,12 @@ export function applyWordImageCommand(
   if (!target || !matches.includes(target))
     throw new OfficeError(
       'targetMissing',
-      'Word image target is missing or ambiguous. Use imageId and imageIndex from inspect.'
+      'Word 图片目标缺失或不明确。请使用 inspect 返回的 imageId 和 imageIndex。'
     );
   if (!editableWordImage(target))
     throw new OfficeError(
       'unsupportedFeature',
-      'Only simple inline DrawingML pictures support image edits. Original object preserved.'
+      '只有简单的内联 DrawingML 图片支持图片编辑。原对象已保留。'
     );
   const relations = archive.has('word/_rels/document.xml.rels')
     ? directChildren(parseXml(archive.part('word/_rels/document.xml.rels')), PR, 'Relationship')
@@ -429,10 +422,7 @@ export function applyWordImageCommand(
     attr(relation, 'TargetMode') === 'External' ||
     attr(relation, 'Type') !== `${R}/image`
   )
-    throw new OfficeError(
-      'unsupportedFeature',
-      'External or invalid Word image relationship is protected.'
-    );
+    throw new OfficeError('unsupportedFeature', '外部或无效的 Word 图片关系受保护。');
   if (command.type === 'deleteImage')
     return {
       document: applyBytePatches(part, [

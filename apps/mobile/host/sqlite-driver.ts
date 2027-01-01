@@ -151,16 +151,10 @@ export class MobileSqliteDriver implements SqliteDriverPort {
     options: MobileSqliteDriverOptions = {}
   ): MobileSqliteDriver {
     if (typeof binding.path !== 'string' || binding.path.length === 0) {
-      throw new SqliteOwnerError(
-        'sqlite_open_failed',
-        'mobile binding must report the database path'
-      );
+      throw new SqliteOwnerError('sqlite_open_failed', '移动端绑定必须报告数据库路径');
     }
     if (binding.exclusive !== true) {
-      throw new SqliteOwnerError(
-        'sqlite_owner_locked',
-        `${binding.path} is not claimed as exclusively owned by this host`
-      );
+      throw new SqliteOwnerError('sqlite_owner_locked', `${binding.path} 未被声明为此宿主独占所有`);
     }
     const driver = new MobileSqliteDriver(binding, options);
     try {
@@ -575,7 +569,7 @@ export class MobileSqliteDriver implements SqliteDriverPort {
 
   private executeStatement(statement: SqliteDriverStatement): SqliteDriverResult {
     if (typeof statement.sql !== 'string' || statement.sql.trim().length === 0) {
-      throw new SqliteOwnerError('sqlite_query_failed', 'statement sql must be a non-empty string');
+      throw new SqliteOwnerError('sqlite_query_failed', '语句 sql 必须是非空字符串');
     }
     if (statement.script === true) {
       if ((statement.params?.length ?? 0) > 0 || statement.expectRows !== undefined) {

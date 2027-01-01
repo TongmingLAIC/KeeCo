@@ -49,7 +49,7 @@ const parameterSchema = z.strictObject({
     .string()
     .min(1)
     .max(64)
-    .regex(/^[a-zA-Z][a-zA-Z0-9_-]*$/, 'parameter name must be an identifier'),
+    .regex(/^[a-zA-Z][a-zA-Z0-9_-]*$/, '参数名必须是标识符'),
   description: z.string().max(500).default(''),
   required: z.boolean(),
   defaultValue: z.string().max(500).optional()

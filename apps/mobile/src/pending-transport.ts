@@ -105,15 +105,15 @@ const parseRouteUrl = (route: MobilePendingTargetRoute): URL => {
   try {
     url = new URL(route.url);
   } catch {
-    throw invalidTarget(`target route is not an absolute URL: ${route.url}`);
+    throw invalidTarget(`目标路由不是绝对 URL：${route.url}`);
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw invalidTarget(`target route must be http(s), got ${url.protocol}`);
+    throw invalidTarget(`目标路由必须是 http(s)，实际为 ${url.protocol}`);
   }
   if (url.username !== '' || url.password !== '') {
     // Embedding credentials in a route would put a secret in configuration and
     // defeat per-request authorization; the host must use `authorization`.
-    throw invalidTarget('target route must not carry userinfo; use the authorization callback');
+    throw invalidTarget('目标路由不能包含用户信息，请使用授权回调');
   }
   return url;
 };
@@ -220,7 +220,7 @@ export function createMobileHttpPendingWriter(
       throw new MobileSendFailure(
         'terminal',
         'mobile_send_target_unresolved',
-        `no route is configured for queue target ${entry.target}`
+        `队列目标 ${entry.target} 未配置路由`
       );
     }
     const url = parseRouteUrl(route);
@@ -236,14 +236,14 @@ export function createMobileHttpPendingWriter(
         throw new MobileSendFailure(
           'transient',
           'mobile_auth_unavailable',
-          `authorization lookup failed: ${error instanceof Error ? error.message : String(error)}`
+          `授权查询失败：${error instanceof Error ? error.message : String(error)}`
         );
       }
       if (outcome.kind !== 'ok') {
         throw new MobileSendFailure(
           'transient',
           'mobile_auth_unavailable',
-          `no usable mobile credential: ${outcome.reason}`
+          `没有可用的移动端凭据：${outcome.reason}`
         );
       }
       headers.set('authorization', `Bearer ${outcome.value}`);
@@ -276,8 +276,8 @@ export function createMobileHttpPendingWriter(
         'transient',
         aborted ? 'mobile_send_timeout' : 'mobile_send_unreachable',
         aborted
-          ? `send timed out after ${timeoutMs} ms`
-          : `send failed: ${error instanceof Error ? error.message : String(error)}`
+          ? `发送在 ${timeoutMs} ms 后超时`
+          : `发送失败：${error instanceof Error ? error.message : String(error)}`
       );
     } finally {
       clearTimeout(timer);
@@ -312,7 +312,7 @@ export function createMobileHttpPendingWriter(
     throw new MobileSendFailure(
       classified.kind,
       classified.code,
-      `target answered ${response.status} for ${entry.target}`
+      `目标对 ${entry.target} 返回 ${response.status}`
     );
   };
 

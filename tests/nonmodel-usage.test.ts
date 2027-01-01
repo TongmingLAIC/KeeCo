@@ -322,7 +322,7 @@ describe('typed non-model recovery using the existing outbox flusher', () => {
     expect(await flusher.flushOnce()).toBe(0);
     expect(await outbox.pendingCount()).toBe(1);
     expect(await flusher.flushOnce()).toBe(0);
-    expect(errors.join(' ')).toContain('parked');
+    expect(errors.join(' ')).toContain('搁置');
     expect(errors.join(' ')).not.toContain('secret');
     await flusher.close();
     expect(

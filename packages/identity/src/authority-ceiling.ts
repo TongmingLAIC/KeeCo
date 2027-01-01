@@ -132,8 +132,8 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
           code: 'authority_workspace_out_of_scope',
           message:
             scope === null
-              ? `service account workspace_scope is malformed; refusing workspace ${workspaceId}`
-              : `workspace ${workspaceId} is outside the service account's workspace_scope`
+              ? `服务账号的 workspace_scope 格式无效，拒绝工作区 ${workspaceId}`
+              : `工作区 ${workspaceId} 不在该服务账号的 workspace_scope 范围内`
         };
         await this.audit('authority.ceiling.refused', input.subject, { code: refusal.code });
         return refusal;
@@ -173,11 +173,11 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
             JOIN identity_tenants t ON t.id=h.tenant_id WHERE h.owner_id=?`,
         [subject.ownerId]
       );
-      if (!owner) return this.refusal('authority_subject_unknown', 'local owner not found');
+      if (!owner) return this.refusal('authority_subject_unknown', '未找到本地所有者');
       if (owner.user_status !== 'active')
-        return this.refusal('authority_subject_inactive', 'local owner is inactive');
+        return this.refusal('authority_subject_inactive', '本地所有者已停用');
       if (owner.tenant_status !== 'active')
-        return this.refusal('authority_tenant_inactive', 'local scope is inactive');
+        return this.refusal('authority_tenant_inactive', '本地范围已停用');
       return {
         ok: true,
         tenantId: String(owner.tenant_id),
@@ -202,11 +202,11 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
         subject.accountId
       ]);
       if (!account)
-        return this.refusal('authority_subject_unknown', `account ${subject.accountId} not found`);
+        return this.refusal('authority_subject_unknown', `未找到账号 ${subject.accountId}`);
       if (String(account['status']) !== 'active')
         return this.refusal(
           'authority_subject_inactive',
-          `account ${subject.accountId} is ${String(account['status'])}`
+          `账号 ${subject.accountId} 状态为 ${String(account['status'])}`
         );
       return this.accountFacts(subject.accountId);
     }
@@ -216,9 +216,9 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
         [subject.deviceId]
       );
       if (!device)
-        return this.refusal('authority_subject_unknown', `device ${subject.deviceId} not found`);
+        return this.refusal('authority_subject_unknown', `未找到设备 ${subject.deviceId}`);
       if (device['blocked_at'] !== null && device['blocked_at'] !== undefined)
-        return this.refusal('authority_subject_inactive', `device ${subject.deviceId} is blocked`);
+        return this.refusal('authority_subject_inactive', `设备 ${subject.deviceId} 已被阻止`);
       const accountId = String(device['account_id']);
       const account = await this.first('SELECT id, status FROM identity_accounts WHERE id=?', [
         accountId
@@ -226,12 +226,12 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
       if (!account)
         return this.refusal(
           'authority_subject_unknown',
-          `device ${subject.deviceId} has no account ${accountId}`
+          `设备 ${subject.deviceId} 没有关联账号 ${accountId}`
         );
       if (String(account['status']) !== 'active')
         return this.refusal(
           'authority_subject_inactive',
-          `device ${subject.deviceId} account ${accountId} is ${String(account['status'])}`
+          `设备 ${subject.deviceId} 的账号 ${accountId} 状态为 ${String(account['status'])}`
         );
       const expiry = await this.first(
         'SELECT MAX(expires_at) AS latest FROM identity_device_authorization_cache WHERE device_id=? AND allowed=1',
@@ -246,7 +246,7 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
       ) {
         return this.refusal(
           'authority_cache_expired',
-          `device ${subject.deviceId} offline authorization cache expired at ${authorityExpiresAt}`
+          `设备 ${subject.deviceId} 的离线授权缓存已于 ${authorityExpiresAt} 过期`
         );
       }
       const facts = await this.accountFacts(accountId);
@@ -264,12 +264,12 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
     if (!serviceAccount || Number(serviceAccount['deleted']) === 1)
       return this.refusal(
         'authority_subject_unknown',
-        `service account ${subject.serviceAccountId} not found`
+        `未找到服务账号 ${subject.serviceAccountId}`
       );
     if (String(serviceAccount['status']) !== 'active')
       return this.refusal(
         'authority_subject_inactive',
-        `service account ${subject.serviceAccountId} is ${String(serviceAccount['status'])}`
+        `服务账号 ${subject.serviceAccountId} 状态为 ${String(serviceAccount['status'])}`
       );
     const tenant = await this.first('SELECT id, status FROM identity_tenants WHERE id=?', [
       String(serviceAccount['tenant_id'])
@@ -277,7 +277,7 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
     if (!tenant || String(tenant['status']) !== 'active')
       return this.refusal(
         'authority_tenant_inactive',
-        `service account tenant ${String(serviceAccount['tenant_id'])} is not active`
+        `服务账号所属租户 ${String(serviceAccount['tenant_id'])} 未启用`
       );
     let scope: string[] | null;
     try {
@@ -321,7 +321,7 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
     if (!owner)
       return this.refusal(
         'authority_tenant_inactive',
-        `account ${accountId} has no active owner user/tenant`
+        `账号 ${accountId} 没有活跃的所有者用户或租户`
       );
     return {
       ok: true,

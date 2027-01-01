@@ -252,14 +252,14 @@ export function registerAsrStreamRouteAt(
       .split(',')
       .map((entry) => entry.trim());
     if (!offered.includes(ASR_STREAM_PROTOCOL)) {
-      socket.close(1002, 'asr stream subprotocol required');
+      socket.close(1002, '需要 asr 流子协议');
       return;
     }
     let actor: AsrActor;
     try {
       actor = await resolveActor(request);
     } catch {
-      socket.close(1008, 'speech authorization required');
+      socket.close(1008, '需要语音授权');
       return;
     }
 
@@ -271,12 +271,12 @@ export function registerAsrStreamRouteAt(
       clearTimeout(ageTimer);
     });
     let idleTimer: NodeJS.Timeout | null = null;
-    const ageTimer = setTimeout(() => finish(1000, 'asr stream closed'), ASR_MAX_CONNECTION_AGE_MS);
+    const ageTimer = setTimeout(() => finish(1000, 'asr 流已关闭'), ASR_MAX_CONNECTION_AGE_MS);
     ageTimer.unref?.();
 
     const resetIdle = (): void => {
       if (idleTimer) clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => finish(1000, 'asr stream idle'), ASR_IDLE_TIMEOUT_MS);
+      idleTimer = setTimeout(() => finish(1000, 'asr 流空闲超时'), ASR_IDLE_TIMEOUT_MS);
       idleTimer.unref?.();
     };
 
@@ -347,7 +347,7 @@ export function registerAsrStreamRouteAt(
                 ? '转写模型不可用或授权已失效，请重新选择。'
                 : ASR_UPSTREAM_ERROR_MESSAGE;
         await writeFrame({ type: 'error', message }).catch(() => undefined);
-        finish(1000, 'asr unavailable');
+        finish(1000, 'asr 不可用');
         return;
       }
       settled = true;
@@ -384,8 +384,8 @@ export function registerAsrStreamRouteAt(
         );
       })();
       void pump.then(
-        () => finish(1000, 'asr stream closed'),
-        () => finish(1011, 'asr stream failure')
+        () => finish(1000, 'asr 流已关闭'),
+        () => finish(1011, 'asr 流失败')
       );
 
       try {
@@ -400,7 +400,7 @@ export function registerAsrStreamRouteAt(
       const enqueue = (work: () => Promise<void>, bytes = 0) => {
         queuedBytes += bytes;
         if (queuedBytes > 1 << 20) {
-          finish(1009, 'audio backlog too large');
+          finish(1009, '音频积压过大');
           return;
         }
         writes = writes
@@ -412,7 +412,7 @@ export function registerAsrStreamRouteAt(
               ...(cause instanceof AsrTransportError ? { retryable: true } : {})
             }).catch(() => undefined);
             await client.close();
-            finish(1000, 'asr stream closed');
+            finish(1000, 'asr 流已关闭');
           })
           .finally(() => {
             queuedBytes -= bytes;
@@ -421,7 +421,7 @@ export function registerAsrStreamRouteAt(
       socket.on('message', (data: Buffer, isBinary: boolean) => {
         // Legacy SetReadLimit(64<<10): oversized frames kill the connection.
         if (data.byteLength > ASR_STREAM_READ_LIMIT) {
-          socket.close(1009, 'message too big');
+          socket.close(1009, '消息过大');
           return;
         }
         resetIdle();
@@ -441,7 +441,7 @@ export function registerAsrStreamRouteAt(
         }
       });
     })().catch(() => {
-      if (!settled) finish(1011, 'asr stream failure');
+      if (!settled) finish(1011, 'asr 流失败');
     });
   });
 }

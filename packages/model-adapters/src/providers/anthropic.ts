@@ -54,11 +54,7 @@ function parseAnthropicBody(
 ): ProviderTurn {
   const content = asArray(body['content']);
   if (!content)
-    throw new ProviderHttpError(
-      'provider_invalid_response',
-      200,
-      'model provider response carried no content blocks'
-    );
+    throw new ProviderHttpError('provider_invalid_response', 200, '模型提供方响应不含内容块');
   const text = content
     .map((raw) => asRecord(raw))
     .filter((block) => block?.['type'] === 'text' && typeof block['text'] === 'string')
@@ -156,7 +152,7 @@ async function consumeAnthropicSse(
       throw new ProviderHttpError(
         'provider_stream_interrupted',
         200,
-        'model provider did not complete the message',
+        '模型提供方未完成消息',
         usage
       );
     if (type === 'message_start') {
@@ -387,7 +383,7 @@ export async function fetchAnthropicOutputCapacity(
         throw new ProviderHttpError(
           'provider_output_capacity_unknown',
           0,
-          'Configure the model maximum output tokens for this Messages route.'
+          '请为此 Messages 路由配置模型最大输出 token 数。'
         );
       }
       throw await classifyHttpFailure(response, url);
@@ -398,16 +394,12 @@ export async function fetchAnthropicOutputCapacity(
       throw new ProviderHttpError(
         'provider_output_capacity_unknown',
         0,
-        'Provider did not advertise a model output capacity.'
+        '提供方未公布模型输出容量。'
       );
     return capacity;
   } catch (error) {
     if (error instanceof ProviderHttpError) throw error;
     if (active.aborted) throw classifyAbort(active, binding.timeoutMs);
-    throw new ProviderHttpError(
-      'provider_unreachable',
-      0,
-      'Cannot retrieve model output capacity.'
-    );
+    throw new ProviderHttpError('provider_unreachable', 0, '无法获取模型输出容量。');
   }
 }

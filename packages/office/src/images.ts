@@ -22,13 +22,9 @@ export class ImageValidationError extends Error {
 
 function precheckDimensions(width: number, height: number): void {
   if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE)
-    throw new ImageValidationError(
-      `image side exceeds the ${MAX_IMAGE_SIDE}px limit (${width}x${height})`
-    );
+    throw new ImageValidationError(`图像边长超过 ${MAX_IMAGE_SIDE}px 上限（${width}x${height}）`);
   if (width * height > MAX_IMAGE_PIXELS)
-    throw new ImageValidationError(
-      `image exceeds the ${MAX_IMAGE_PIXELS}-pixel limit (${width}x${height})`
-    );
+    throw new ImageValidationError(`图像超过 ${MAX_IMAGE_PIXELS} 像素上限（${width}x${height}）`);
 }
 
 export function isPng(bytes: Uint8Array): boolean {

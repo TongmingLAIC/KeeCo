@@ -97,7 +97,7 @@ export async function upgradePluginInstallation(row: ManagedPluginSnapshot, targ
     current.installation.observedState !== 'installed_disabled' ||
     current.control?.phase !== 'idle'
   )
-    throw new ApiError(409, 'Installation changed during upgrade', {
+    throw new ApiError(409, '升级期间安装状态已变化', {
       error: { code: 'cas_conflict' }
     });
   await setPluginEnabled(current, true);

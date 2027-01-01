@@ -21,8 +21,7 @@ import type { ProviderUsage } from './types.js';
 
 type Json = Record<string, unknown>;
 type Sandbox = ReturnType<typeof createModelAdapterSandbox>;
-const invalid = () =>
-  new ProviderHttpError('provider_invalid_response', 502, 'Invalid model adapter output');
+const invalid = () => new ProviderHttpError('provider_invalid_response', 502, '模型适配器输出无效');
 
 async function adapterForm(form: FormData, signal: AbortSignal): Promise<Json> {
   const body: Json = Object.create(null);
@@ -32,11 +31,7 @@ async function adapterForm(form: FormData, signal: AbortSignal): Promise<Json> {
     remaining -=
       key.length + (typeof entry === 'string' ? entry.length : Math.ceil(entry.size / 3) * 4);
     if (remaining < 0)
-      throw new ProviderHttpError(
-        'provider_request_too_large',
-        413,
-        'Model adapter input exceeds size limit'
-      );
+      throw new ProviderHttpError('provider_request_too_large', 413, '模型适配器输入超过大小上限');
     let value: string | Json;
     if (typeof entry === 'string') value = entry;
     else {
@@ -232,7 +227,7 @@ export function extensionContract(route: RegisteredModelServiceRoute, body: Json
   throw new ProviderHttpError(
     'provider_unsupported_protocol',
     400,
-    'Unknown model operation, version or invalid input'
+    '未知的模型操作、版本或无效输入'
   );
 }
 
@@ -260,11 +255,7 @@ export async function adapterExchange(input: AdapterExchange): Promise<Response>
   const source = modelAdapterSource(route);
   const base = normalizedProviderEndpoint(input.baseUrl);
   if (!adapter || !source || !base?.startsWith('https://'))
-    throw new ProviderHttpError(
-      'provider_unsupported_protocol',
-      400,
-      'Missing model adapter or invalid endpoint'
-    );
+    throw new ProviderHttpError('provider_unsupported_protocol', 400, '缺少模型适配器或端点无效');
   const body = input.body instanceof FormData ? await adapterForm(input.body, signal) : input.body;
   const spec = route.protocol === 'model.extension' ? extensionContract(route, body) : undefined;
   const context = {
@@ -357,11 +348,7 @@ export async function adapterExchange(input: AdapterExchange): Promise<Response>
         const poll = adapter.poll;
         if (!poll || !asRecord(result.pending) || result.body !== undefined) throw invalid();
         if (attempt >= poll.maxAttempts)
-          throw new ProviderHttpError(
-            'provider_timeout',
-            504,
-            'Model adapter polling limit reached'
-          );
+          throw new ProviderHttpError('provider_timeout', 504, '模型适配器轮询次数达到上限');
         input.touch();
         await waitForPoll(poll.intervalMs, signal);
         const next = await sandbox.run('poll', {

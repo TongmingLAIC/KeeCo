@@ -503,7 +503,7 @@ export function themedSlideXml(
   headline?: CanvasHeadline
 ): Uint8Array {
   if (!isDeckTheme(theme) || !isSlideLayout(layout))
-    throw new OfficeError('operationInvalid', 'Unknown presentation theme or layout.');
+    throw new OfficeError('operationInvalid', '未知的演示文稿主题或布局。');
   if (layout === 'exhibit')
     throw new OfficeError(
       'operationInvalid',

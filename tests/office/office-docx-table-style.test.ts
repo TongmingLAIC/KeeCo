@@ -54,25 +54,25 @@ describe('Word table style', () => {
     const engine = new DocxFormatEngine();
     expect(() =>
       engine.apply(fixture(), [{ type: 'setTableStyle', blockId: 'p2', styleId: 'Missing' }])
-    ).toThrow(/not declared/);
+    ).toThrow(/未声明/);
   });
 
   test('refuses a paragraph that is not inside a table', () => {
     const engine = new DocxFormatEngine();
     expect(() =>
       engine.apply(fixture(), [{ type: 'setTableStyle', blockId: 'p1', styleId: 'ThemeTable' }])
-    ).toThrow(/inside a Word table/);
+    ).toThrow(/位于 Word 表格内的段落/);
   });
 
   test('validates the command shape', () => {
     const engine = new DocxFormatEngine();
     expect(() => engine.apply(fixture(), [{ type: 'setTableStyle', blockId: 'p2' }])).toThrow(
-      /Word table style needs blockId/
+      /Word 表格样式需要 blockId/
     );
     expect(() =>
       engine.apply(fixture(), [
         { type: 'setTableStyle', blockId: 'p2', styleId: 'ThemeTable', extra: 1 }
       ])
-    ).toThrow(/Word table style needs blockId/);
+    ).toThrow(/Word 表格样式需要 blockId/);
   });
 });

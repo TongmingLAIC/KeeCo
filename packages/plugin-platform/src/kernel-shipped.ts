@@ -60,7 +60,7 @@ export class Installations {
   async enter(plugin: string): Promise<KernelInstallation> {
     if (!this.mounted.has(plugin)) await this.prepare?.(plugin);
     const installation = this.mounted.get(plugin);
-    if (!installation) throw new KernelRefusal('unavailable', 'The plugin is not running.');
+    if (!installation) throw new KernelRefusal('unavailable', '插件未在运行。');
     return installation;
   }
 

@@ -107,12 +107,9 @@ export function createInMemoryTestConnector(): TestConnectorHandle {
 
   const requireLiveToken = (credential: unknown): void => {
     if (!isCredential(credential))
-      throw new ConnectorInvokeError(
-        'test_bad_credential',
-        'credential is not a test-service token'
-      );
+      throw new ConnectorInvokeError('test_bad_credential', '凭据不是测试服务令牌');
     if (!validTokens.has(credential.token))
-      throw new ConnectorInvokeError('test_token_expired', 'token was rotated out', true);
+      throw new ConnectorInvokeError('test_token_expired', '令牌已轮换失效', true);
   };
 
   const adapter: PersonalConnectorDefinition = {
@@ -129,7 +126,7 @@ export function createInMemoryTestConnector(): TestConnectorHandle {
         // The "consent" handshake: a pairing code stands in for a real OAuth
         // redirect; refusal is testable with code 'deny'.
         if (input['consentCode'] === 'deny')
-          throw new ConnectorInvokeError('test_consent_denied', 'the test account refused consent');
+          throw new ConnectorInvokeError('test_consent_denied', '测试账号拒绝了授权');
         return mint();
       },
       async refresh(credential): Promise<ConnectorRefreshResult> {
@@ -139,10 +136,7 @@ export function createInMemoryTestConnector(): TestConnectorHandle {
           return { kind: 'expired' };
         }
         if (!isCredential(credential))
-          throw new ConnectorInvokeError(
-            'test_bad_credential',
-            'credential is not a test-service token'
-          );
+          throw new ConnectorInvokeError('test_bad_credential', '凭据不是测试服务令牌');
         return { kind: 'refreshed', credential: mint(), expiresAt: null };
       },
       async invoke(
@@ -169,7 +163,7 @@ export function createInMemoryTestConnector(): TestConnectorHandle {
             if (signal) {
               const onAbort = () => {
                 clearTimeout(timer);
-                reject(new ConnectorInvokeError('test_aborted', 'wait was aborted'));
+                reject(new ConnectorInvokeError('test_aborted', '等待已中止'));
               };
               if (signal.aborted) onAbort();
               else signal.addEventListener('abort', onAbort, { once: true });
@@ -177,10 +171,7 @@ export function createInMemoryTestConnector(): TestConnectorHandle {
           });
           return { waited: true };
         }
-        throw new ConnectorInvokeError(
-          'test_unknown_operation',
-          `unknown test operation ${operation}`
-        );
+        throw new ConnectorInvokeError('test_unknown_operation', `未知测试操作 ${operation}`);
       }
     }
   };

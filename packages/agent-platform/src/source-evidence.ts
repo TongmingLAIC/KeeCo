@@ -12,7 +12,7 @@ import {
 } from './construction.js';
 import { AgentPlatformError, type AgentDraftRecord } from './types.js';
 
-const entity = z.string().refine(isEntityId, 'Expected a canonical UUID v7');
+const entity = z.string().refine(isEntityId, '期望规范的 UUID v7');
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 export const agentDerivationSourceSchema = z.strictObject({ id: entity, digest });
 export type AgentDerivationSource = z.infer<typeof agentDerivationSourceSchema>;

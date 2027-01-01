@@ -517,8 +517,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             throw new TrustedEntryFailure(
               'trusted_facility_invalid',
               released
-                ? 'initialization failed and every acquired resource was released'
-                : 'initialization failed; resource release failed and the native binding is retained for the host to retry'
+                ? '初始化失败，所有已获取的资源均已释放'
+                : '初始化失败；资源释放失败，原生绑定已保留，供宿主重试'
             );
           }
           let initializeStep = 'identity';
@@ -1343,8 +1343,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             throw new TrustedEntryFailure(
               'trusted_facility_invalid',
               released
-                ? `initialization failed at ${initializeStep} and every acquired resource was released`
-                : 'initialization failed; resource release failed and the handle is retained for the close retry'
+                ? `在 ${initializeStep} 阶段初始化失败，所有已获取的资源均已释放`
+                : '初始化失败；资源释放失败，句柄已保留以便关闭时重试'
             );
           }
         },
@@ -1376,10 +1376,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             await resumeOwnerServices();
             for (const task of background) await task.start();
           } catch {
-            throw new TrustedEntryFailure(
-              'trusted_entry_failed',
-              'the session could not be revalidated on resume'
-            );
+            throw new TrustedEntryFailure('trusted_entry_failed', '恢复时无法重新验证会话');
           }
         },
         async onClose(): Promise<void> {
@@ -1389,7 +1386,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           } catch {
             throw new TrustedEntryFailure(
               'trusted_facility_invalid',
-              'execution or resource release failed during close; remaining owners are retained and close may be retried'
+              '关闭时执行或资源释放失败；剩余持有者已保留，可重试关闭'
             );
           }
           // Only drop identity and persistence ownership after all effects drain.
@@ -1407,7 +1404,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               // ABI; the handle is kept so an explicit close can retry it.
               throw new TrustedEntryFailure(
                 'trusted_facility_invalid',
-                'the native resource release failed; the handle is retained and close may be retried'
+                '原生资源释放失败；句柄已保留，可重试关闭'
               );
             }
             if (driver === closing) driver = undefined;

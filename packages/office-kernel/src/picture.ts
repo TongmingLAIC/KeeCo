@@ -70,8 +70,7 @@ export function placePicture(
   placement: PicturePlacement
 ) {
   const size = pngDimensions(bytes) ?? jpegDimensions(bytes);
-  if (!size?.width || !size.height)
-    throw new OfficeError('unsupportedFeature', 'Image dimensions are unavailable.');
+  if (!size?.width || !size.height) throw new OfficeError('unsupportedFeature', '图像尺寸不可用。');
   const ratio = size.width / size.height;
   if (placement.fit === 'contain') {
     const cx = Math.max(1, Math.round(Math.min(frame.cx, frame.cy * ratio)));

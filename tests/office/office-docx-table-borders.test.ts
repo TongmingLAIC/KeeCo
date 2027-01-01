@@ -87,26 +87,26 @@ describe('Word table borders', () => {
     const engine = new DocxFormatEngine();
     expect(() =>
       engine.apply(fixture(), [{ type: 'setTableBorders', blockId: 'p1', border: 'box' }])
-    ).toThrow(/inside a Word table/);
+    ).toThrow(/位于 Word 表格内的段落/);
   });
 
   test('validates the command shape', () => {
     const engine = new DocxFormatEngine();
     expect(() => engine.apply(fixture(), [{ type: 'setTableBorders', blockId: 'p2' }])).toThrow(
-      /Word table borders need blockId/
+      /Word 表格边框需要 blockId/
     );
     expect(() =>
       engine.apply(fixture(), [{ type: 'setTableBorders', blockId: 'p2', border: 'dotted' }])
-    ).toThrow(/Word table borders need blockId/);
+    ).toThrow(/Word 表格边框需要 blockId/);
     // A colour on a cleared table has nothing to recolour.
     expect(() =>
       engine.apply(fixture(), [
         { type: 'setTableBorders', blockId: 'p2', border: 'none', color: '#000000' }
       ])
-    ).toThrow(/Word table borders need blockId/);
+    ).toThrow(/Word 表格边框需要 blockId/);
     expect(() =>
       engine.apply(fixture(), [{ type: 'setTableBorders', blockId: 'p2', border: 'box', extra: 1 }])
-    ).toThrow(/Word table borders need blockId/);
+    ).toThrow(/Word 表格边框需要 blockId/);
   });
 
   test('reports the applied border on the inspected table', () => {

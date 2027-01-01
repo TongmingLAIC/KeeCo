@@ -112,12 +112,12 @@ function decodeMasterKey(crypto: SecretsCrypto, encoded: string, label: string):
     // Strict decode throws on invalid characters and non-canonical tails.
     raw = crypto.base64Decode(encoded);
   } catch {
-    throw new SecretsError('secret_invalid_master_key', `${label} is not valid base64`);
+    throw new SecretsError('secret_invalid_master_key', `${label} 不是有效的 base64`);
   }
   if (raw.length !== KEY_SIZE) {
     throw new SecretsError(
       'secret_invalid_master_key',
-      `${label} must be standard base64 of exactly ${KEY_SIZE} bytes`
+      `${label} 必须是恰好 ${KEY_SIZE} 字节的标准 base64`
     );
   }
   return raw;
@@ -249,7 +249,7 @@ export class SecretsBox {
     // Message carries slot ids only — never key material or plaintext.
     throw new SecretsError(
       'secret_decrypt_failed',
-      `Ciphertext did not authenticate under any keyring slot (tried ${this.keys.map((k) => k.id).join(', ')}). Tampered row or missing retired key.`
+      `密文在任何密钥环槽位下均未通过认证（已尝试 ${this.keys.map((k) => k.id).join(', ')}）。记录可能已被篡改，或缺少已退役的密钥。`
     );
   }
 
@@ -288,7 +288,7 @@ export function prepareRotation(
     if (!record.storage.trim() || !record.locator.trim() || !record.ciphertext.trim()) {
       throw new SecretsError(
         'secret_ciphertext_malformed',
-        'Rotation record metadata is incomplete (storage/locator/ciphertext required)'
+        '轮换记录元数据不完整（必须提供 storage/locator/ciphertext）'
       );
     }
     const info = box.decryptWithKeyInfo(record.ciphertext, record.aad);
@@ -296,7 +296,7 @@ export function prepareRotation(
     if (box.decrypt(rotated, record.aad) !== info.plaintext) {
       throw new SecretsError(
         'secret_decrypt_failed',
-        `Rotated ciphertext did not round-trip at ${record.storage}/${record.locator}`
+        `轮换后的密文在 ${record.storage}/${record.locator} 未能往返一致`
       );
     }
     prepared.push({

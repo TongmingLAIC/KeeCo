@@ -561,7 +561,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       return refusedReceipt(
         envelope.operationId,
         'target_changed',
-        'binding belongs to a replaced activation; reobserve on the new one'
+        '绑定属于已被替换的激活；请在新的激活上重新观察'
       );
     if (envelope.initiator !== 'human') await driver.session.native?.suspendInput();
     await driver.humanDrag?.cancel();
@@ -587,14 +587,14 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       return refusedReceipt(
         envelope.operationId,
         'target_changed',
-        'Page or dialog changed; refresh browser.tabs'
+        '页面或对话框已变化；请刷新 browser.tabs'
       );
     }
     if (driver.pages.blocked)
       return refusedReceipt(
         envelope.operationId,
         'target_changed',
-        'Native dialog pending; inspect browser.tabs'
+        '原生对话框待处理；请查看 browser.tabs'
       );
     const coordinate =
       action.kind === 'pointer' ||
@@ -609,7 +609,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       return refusedReceipt(
         envelope.operationId,
         'observation_stale',
-        'Coordinates belong to another page or transform; reobserve'
+        '坐标属于另一个页面或变换；请重新观察'
       );
     if (
       !coordinate &&
@@ -619,7 +619,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       return refusedReceipt(
         envelope.operationId,
         'observation_stale',
-        'a newer observation exists; reobserve'
+        '存在更新的观察；请重新观察'
       );
     }
     const activity = envelope.initiator
@@ -646,13 +646,13 @@ export class PlaywrightProvider implements BrowserDriverProvider {
           await capture?.ready;
           if (modal.signal.aborted) {
             return {
-              error: interactionError('target_changed', 'native dialog opened before input', false),
+              error: interactionError('target_changed', '输入前打开了原生对话框', false),
               effectHappened: false
             };
           }
           if (!signal.aborted && (selectionSignal.aborted || driver.registry.page !== page)) {
             return {
-              error: interactionError('target_changed', 'page switched before input', false),
+              error: interactionError('target_changed', '输入前页面已切换', false),
               effectHappened: false
             };
           }
@@ -1022,17 +1022,13 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     const located = await locateElement(resolution);
     if ('error' in located) return located.error;
     if (!('locator' in located))
-      return interactionError('target_changed', 'upload target no longer resolves uniquely', false);
+      return interactionError('target_changed', '上传目标不再唯一解析', false);
     const locator = located.locator;
     if (
       (await locator.getAttribute('type'))?.toLowerCase() !== 'file' ||
       !(await locator.isEnabled())
     )
-      return interactionError(
-        'capability_unavailable',
-        'target is not an enabled file input',
-        false
-      );
+      return interactionError('capability_unavailable', '目标不是已启用的文件输入框', false);
     return stageUpload(
       {
         attachmentId: input.attachmentId,
@@ -1076,7 +1072,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       leftovers: disposal.leftovers.map((leftover) => ({
         kind: leftover.kind === 'process' ? 'process' : 'profile',
         ref: leftover.ref.slice(0, 256),
-        note: 'close leftover; resource stays quarantined until cleaned'
+        note: '关闭遗留物；资源将保持隔离直至清理完成'
       }))
     };
   }

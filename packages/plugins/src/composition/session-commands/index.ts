@@ -45,7 +45,7 @@ export async function mountSessionCommands(
     try {
       await dispose();
     } catch (cleanup) {
-      throw new AggregateError([cause, cleanup], 'session command mount and cleanup failed', {
+      throw new AggregateError([cause, cleanup], '会话命令挂载与清理失败', {
         cause: cleanup
       });
     }

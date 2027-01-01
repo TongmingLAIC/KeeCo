@@ -466,11 +466,11 @@ type CellValueEdit = Extract<CellEdit, { type: 'setTableCell' | 'setCellFormula'
 function parseCellEdits(raw: unknown): CellEdit[] {
   assertOfficeControlBudget(raw);
   if (!Array.isArray(raw) || raw.length < 1)
-    throw new OfficeError('operationInvalid', 'Spreadsheet commands must be a bounded array.');
+    throw new OfficeError('operationInvalid', '工作表命令必须是有界的数组。');
   let rangeCells = 0;
   return raw.map((item: unknown) => {
     if (typeof item !== 'object' || item === null || Array.isArray(item))
-      throw new OfficeError('operationInvalid', 'Spreadsheet command is invalid.');
+      throw new OfficeError('operationInvalid', '工作表命令无效。');
     const command = item as Record<string, unknown>;
     if (
       ![
@@ -560,7 +560,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setCalcMode'
       ].includes(String(command['type']))
     )
-      throw new OfficeError('operationUnsupported', 'Spreadsheet command is not implemented yet.');
+      throw new OfficeError('operationUnsupported', '工作表命令尚未实现。');
     if (command['type'] === 'addSheet' || command['type'] === 'renameSheet') {
       if (
         Object.keys(command).some(
@@ -573,7 +573,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         (command['type'] === 'renameSheet' &&
           (typeof command['sheetId'] !== 'string' || !/^s[1-9][0-9]*$/.test(command['sheetId'])))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet sheet name or target is invalid.');
+        throw new OfficeError('operationInvalid', '工作表名称或目标无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'deleteSheet') {
@@ -582,7 +582,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         typeof command['sheetId'] !== 'string' ||
         !/^s[1-9][0-9]*$/.test(command['sheetId'])
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet sheet target is invalid.');
+        throw new OfficeError('operationInvalid', '工作表目标无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'moveSheet') {
@@ -593,7 +593,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
         boundedInteger(command['toIndex'], 0, 16_383) === null
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet sheet position is invalid.');
+        throw new OfficeError('operationInvalid', '工作表位置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'duplicateSheet') {
@@ -603,7 +603,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
         (command['name'] !== undefined && !validSheetName(command['name']))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet sheet copy is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的复制工作表设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetVisibility') {
@@ -613,7 +613,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
         !['visible', 'hidden'].includes(String(command['visibility']))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet sheet visibility is invalid.');
+        throw new OfficeError('operationInvalid', '工作表可见性无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetTabColor') {
@@ -624,7 +624,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
         (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet tab color is invalid.');
+        throw new OfficeError('operationInvalid', '工作表标签颜色无效。');
       return command as CellEdit;
     }
     // Defined names are workbook-global, so these two commands carry no sheetId.
@@ -635,7 +635,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         typeof command['refersTo'] !== 'string' ||
         !validDefinedNameFormula(command['refersTo'])
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet defined name is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的定义名称无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'deleteDefinedName') {
@@ -643,7 +643,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'name'].includes(key)) ||
         !validDefinedName(command['name'])
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet defined name is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的定义名称无效。');
       return command as CellEdit;
     }
     // Calculation mode is workbook-global, so it carries no sheetId.
@@ -652,17 +652,17 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'mode'].includes(key)) ||
         (command['mode'] !== 'auto' && command['mode'] !== 'manual')
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet calculation mode is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的计算模式无效。');
       return command as CellEdit;
     }
     if (typeof command['sheetId'] !== 'string' || !/^s[1-9][0-9]*$/.test(command['sheetId']))
-      throw new OfficeError('operationInvalid', 'Spreadsheet sheet target is invalid.');
+      throw new OfficeError('operationInvalid', '工作表目标无效。');
     if (command['type'] === 'duplicateSheet') {
       if (
         Object.keys(command).some((key) => !['type', 'sheetId', 'name'].includes(key)) ||
         (command['name'] !== undefined && !validSheetName(command['name']))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet sheet name is invalid.');
+        throw new OfficeError('operationInvalid', '工作表名称无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetVisibility') {
@@ -670,7 +670,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'visibility'].includes(key)) ||
         (command['visibility'] !== 'visible' && command['visibility'] !== 'hidden')
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet sheet visibility is invalid.');
+        throw new OfficeError('operationInvalid', '工作表可见性无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setCellStyle' || command['type'] === 'setRangeStyle') {
@@ -682,14 +682,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
           range !== undefined ||
           style !== undefined
         )
-          throw new OfficeError('operationInvalid', 'Spreadsheet style target is invalid.');
+          throw new OfficeError('operationInvalid', '工作表的样式目标无效。');
         rangeCells++;
         assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
         return { type, sheetId, cell, ...parseXlsxStylePatch(properties) } as CellEdit;
       }
       const bounds = typeof range === 'string' ? rangeBounds(range) : null;
       if (!bounds || cell !== undefined || Object.keys(properties).length)
-        throw new OfficeError('operationInvalid', 'Spreadsheet style range is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的样式区域无效。');
       rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
       assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
       return { type, sheetId, range, style: parseXlsxStylePatch(style) } as CellEdit;
@@ -711,7 +711,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         (name !== undefined && (typeof name !== 'string' || !validTableName(name))) ||
         (styleName !== undefined && (typeof styleName !== 'string' || !validTableName(styleName)))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet table is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的表格无效。');
       rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
       assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
       return command as CellEdit;
@@ -736,7 +736,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
               typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1_000_000
           ))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet chart position is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的图表位置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setTableStyle' || command['type'] === 'removeTable') {
@@ -756,7 +756,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         (command['type'] === 'setTableStyle' &&
           (typeof command['styleName'] !== 'string' || !validTableName(command['styleName'])))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet table style is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的表格样式无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'insertChart') {
@@ -782,7 +782,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
             [...title].length > 80 ||
             !validCellText(title)))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet chart is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的图表无效。');
       rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
       assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
       return { ...command, chartType } as CellEdit;
@@ -795,7 +795,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         boundedInteger(command['frozenRows'], 0, 1_048_575) === null ||
         boundedInteger(command['frozenColumns'], 0, 16_383) === null
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet frozen panes are invalid.');
+        throw new OfficeError('operationInvalid', '工作表的冻结窗格无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setFilterColumn') {
@@ -809,7 +809,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
           (item) => typeof item === 'string' && [...item].length <= 255 && validCellText(item)
         )
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet filter column is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的筛选列无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPrintTitles') {
@@ -831,7 +831,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !columnRange(columns) ||
         (rows === undefined && columns === undefined)
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet print titles are invalid.');
+        throw new OfficeError('operationInvalid', '工作表的打印标题无效。');
       return command as CellEdit;
     }
     if (
@@ -914,7 +914,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
           )) ||
         (!bounds && !(command['type'] === 'setPrintArea' && command['range'] === ''))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet range is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的区域无效。');
       if (command['type'] === 'reorderRangeRows') {
         const rows = command['sourceRows'];
         if (
@@ -924,10 +924,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
           rows.some((row) => !Number.isInteger(row) || row < bounds.top || row > bounds.bottom) ||
           new Set(rows).size !== rows.length
         )
-          throw new OfficeError(
-            'operationInvalid',
-            'Source rows must be a permutation of the selected rows.'
-          );
+          throw new OfficeError('operationInvalid', '源行必须是所选行的一个排列。');
       }
       if (command['type'] === 'setRangeValues') {
         const values = command['values'];
@@ -954,7 +951,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
               })
           )
         )
-          throw new OfficeError('operationInvalid', 'Spreadsheet range values are invalid.');
+          throw new OfficeError('operationInvalid', '工作表的区域值无效。');
       }
       if (bounds) {
         rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
@@ -972,7 +969,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['width'] < 0 ||
         command['width'] > 255
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet column width is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的列宽无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setDefaultColumnWidth') {
@@ -983,7 +980,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['width'] < 0 ||
         command['width'] > 255
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet default column width is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的默认列宽无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageOrientation') {
@@ -991,7 +988,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'orientation'].includes(key)) ||
         (command['orientation'] !== 'portrait' && command['orientation'] !== 'landscape')
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet page orientation is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的页面方向无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPaperSize') {
@@ -999,7 +996,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'paperSize'].includes(key)) ||
         !['A4', 'A3', 'A5', 'Letter', 'Legal'].includes(command['paperSize'] as string)
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet paper size is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的纸张大小无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageMargins') {
@@ -1007,7 +1004,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'preset'].includes(key)) ||
         !['normal', 'narrow', 'wide'].includes(String(command['preset']))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet page margins are invalid.');
+        throw new OfficeError('operationInvalid', '工作表的页边距无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageMarginsHeaderFooter') {
@@ -1020,7 +1017,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !inches(command['header']) ||
         !inches(command['footer'])
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet header/footer margins are invalid.');
+        throw new OfficeError('operationInvalid', '工作表的页眉/页脚边距无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPrintOptions') {
@@ -1036,7 +1033,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         flags.every((flag) => command[flag] === undefined) ||
         flags.some((flag) => command[flag] !== undefined && typeof command[flag] !== 'boolean')
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet print options are invalid.');
+        throw new OfficeError('operationInvalid', '工作表的打印选项无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageScale') {
@@ -1047,7 +1044,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] < 10 ||
         command['scale'] > 400
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的打印缩放无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageBlackAndWhite') {
@@ -1055,7 +1052,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'blackAndWhite'].includes(key)) ||
         typeof command['blackAndWhite'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet black-and-white flag is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的黑白标志无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageCopies') {
@@ -1067,7 +1064,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         copies < 1 ||
         copies > 32767
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet print copies are invalid.');
+        throw new OfficeError('operationInvalid', '工作表的打印份数无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageDraft') {
@@ -1075,7 +1072,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'draft'].includes(key)) ||
         typeof command['draft'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet draft quality flag is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的草稿质量标志无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageCellComments') {
@@ -1083,7 +1080,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'cellComments'].includes(key)) ||
         !['none', 'asDisplayed', 'atEnd'].includes(String(command['cellComments']))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet cell-comment printing is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的批注打印设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageErrors') {
@@ -1091,7 +1088,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'errors'].includes(key)) ||
         !['displayed', 'blank', 'dash'].includes(String(command['errors']))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet error printing is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的错误值打印设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setHeaderFooterOddEven') {
@@ -1101,10 +1098,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         ) ||
         typeof command['differentOddEven'] !== 'boolean'
       )
-        throw new OfficeError(
-          'operationInvalid',
-          'Spreadsheet odd/even header setting is invalid.'
-        );
+        throw new OfficeError('operationInvalid', '工作表的奇偶页页眉设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetPageBreakZoom') {
@@ -1115,7 +1109,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['zoom'] < 10 ||
         command['zoom'] > 400
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet page-break zoom is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的分页符缩放无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetPageLayoutZoom') {
@@ -1126,7 +1120,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['zoomScale'] < 10 ||
         command['zoomScale'] > 400
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet page-layout zoom is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的页面布局缩放无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetNormalZoom') {
@@ -1137,7 +1131,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['zoomScale'] < 10 ||
         command['zoomScale'] > 400
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet view zoom is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的视图缩放无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetRuler') {
@@ -1145,7 +1139,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'show'].includes(key)) ||
         typeof command['show'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet ruler display is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的标尺显示设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetZoomToFit') {
@@ -1153,7 +1147,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'fit'].includes(key)) ||
         typeof command['fit'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet zoom-to-fit is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的缩放到页设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetWhitespace') {
@@ -1161,7 +1155,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'hide'].includes(key)) ||
         typeof command['hide'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet page whitespace is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的页边空白设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetViewMode') {
@@ -1169,7 +1163,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'mode'].includes(key)) ||
         !['normal', 'pageLayout', 'pageBreakPreview'].includes(String(command['mode']))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet view mode is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的视图模式无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetOutlineSymbols') {
@@ -1177,7 +1171,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'show'].includes(key)) ||
         typeof command['show'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet outline symbols are invalid.');
+        throw new OfficeError('operationInvalid', '工作表的分级显示符号设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetRightToLeft') {
@@ -1185,7 +1179,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'rightToLeft'].includes(key)) ||
         typeof command['rightToLeft'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet right-to-left layout is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的从右到左布局无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setShowFormulas') {
@@ -1193,7 +1187,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'show'].includes(key)) ||
         typeof command['show'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet formula display is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的公式显示设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetHeaders') {
@@ -1201,7 +1195,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'show'].includes(key)) ||
         typeof command['show'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet header visibility is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的行列标题可见性无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setShowZeros') {
@@ -1209,7 +1203,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'show'].includes(key)) ||
         typeof command['show'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet zero display is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的零值显示设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetZoom') {
@@ -1220,7 +1214,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['zoomScale'] < 10 ||
         command['zoomScale'] > 400
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet zoom scale is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的缩放比例无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetGridlines') {
@@ -1228,7 +1222,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'show'].includes(key)) ||
         typeof command['show'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet gridline visibility is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的网格线可见性无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setFirstPageNumber') {
@@ -1238,7 +1232,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         (value !== undefined &&
           (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 9999))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet first page number is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的第一页码无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageOrder') {
@@ -1246,7 +1240,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'order'].includes(key)) ||
         (command['order'] !== 'downThenOver' && command['order'] !== 'overThenDown')
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet page order is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的页面顺序无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageFit') {
@@ -1264,7 +1258,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         height > 99 ||
         (width === 0 && height === 0)
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet fit-to-page values are invalid.');
+        throw new OfficeError('operationInvalid', '工作表的缩放到页值无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnPageBreak') {
@@ -1280,7 +1274,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         ) ||
         typeof command['enabled'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet column page break is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的列分页符无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setRowPageBreak') {
@@ -1293,7 +1287,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         ) ||
         typeof command['enabled'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet row page break is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的行分页符无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setPrintHeaderFooter') {
@@ -1307,7 +1301,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         (command['footer'] !== undefined &&
           (typeof command['footer'] !== 'string' || command['footer'].length > 255))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet print header/footer is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的打印页眉/页脚无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setHeaderFooterFirstPage') {
@@ -1315,10 +1309,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'differentFirst'].includes(key)) ||
         typeof command['differentFirst'] !== 'boolean'
       )
-        throw new OfficeError(
-          'operationInvalid',
-          'Spreadsheet first-page header/footer is invalid.'
-        );
+        throw new OfficeError('operationInvalid', '工作表首页的页眉/页脚设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setHeaderFooterScaleWithDoc') {
@@ -1326,7 +1317,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'scaleWithDoc'].includes(key)) ||
         typeof command['scaleWithDoc'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet header/footer scaling is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的页眉/页脚缩放无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setHeaderFooterAlignWithMargins') {
@@ -1336,10 +1327,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         ) ||
         typeof command['alignWithMargins'] !== 'boolean'
       )
-        throw new OfficeError(
-          'operationInvalid',
-          'Spreadsheet header/footer alignment is invalid.'
-        );
+        throw new OfficeError('operationInvalid', '工作表的页眉/页脚对齐方式无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetAutoPageBreaks') {
@@ -1347,7 +1335,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'autoPageBreaks'].includes(key)) ||
         typeof command['autoPageBreaks'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet automatic page breaks are invalid.');
+        throw new OfficeError('operationInvalid', '工作表的自动分页符设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setOutlineSummaryBelow') {
@@ -1355,7 +1343,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'summaryBelow'].includes(key)) ||
         typeof command['summaryBelow'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet outline summary is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的分级汇总设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setOutlineSummaryRight') {
@@ -1363,7 +1351,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'summaryRight'].includes(key)) ||
         typeof command['summaryRight'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet outline summary is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的分级汇总设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1375,7 +1363,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         columnBounds(command['column']) === null ||
         typeof command['hidden'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet column visibility is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的列可见性无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setRowHidden') {
@@ -1385,7 +1373,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         rowBounds(command['row']) === null ||
         typeof command['hidden'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet row visibility is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的行可见性无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setRowHeight') {
@@ -1397,7 +1385,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['height'] < 0 ||
         command['height'] > 409
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet row height is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的行高无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'insertRows') {
@@ -1406,7 +1394,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         boundedInteger(command['atRow'], 1, 1_048_576) === null ||
         boundedInteger(command['count'], 1, 1_048_576) === null
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet row insertion is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的插入行操作无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'insertColumns') {
@@ -1415,7 +1403,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         boundedInteger(command['atCol'], 1, 16_384) === null ||
         boundedInteger(command['count'], 1, 16_384) === null
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet column insertion is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的插入列操作无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setHyperlink') {
@@ -1426,7 +1414,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !cellPosition(command['cell']) ||
         (url !== null && (typeof url !== 'string' || !validHyperlinkTarget(url)))
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet hyperlink is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的超链接无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'deleteRows') {
@@ -1435,7 +1423,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         boundedInteger(command['atRow'], 1, 1_048_576) === null ||
         boundedInteger(command['count'], 1, 1_048_576) === null
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet row deletion is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的删除行操作无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'deleteColumns') {
@@ -1444,7 +1432,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         boundedInteger(command['atCol'], 1, 16_384) === null ||
         boundedInteger(command['count'], 1, 16_384) === null
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet column deletion is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的删除列操作无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setDefaultRowHeight') {
@@ -1455,7 +1443,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['height'] < 0 ||
         command['height'] > 409
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet default row height is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的默认行高无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetZeroHeight') {
@@ -1463,7 +1451,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         Object.keys(command).some((key) => !['type', 'sheetId', 'zeroHeight'].includes(key)) ||
         typeof command['zeroHeight'] !== 'boolean'
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet zero-height rows are invalid.');
+        throw new OfficeError('operationInvalid', '工作表的零高度行设置无效。');
       return command as CellEdit;
     }
     if (command['type'] === 'setRowOutline' || command['type'] === 'setColumnOutline') {
@@ -1479,11 +1467,11 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !boundsOk ||
         boundedInteger(command['level'], 0, 7) === null
       )
-        throw new OfficeError('operationInvalid', 'Spreadsheet outline level is invalid.');
+        throw new OfficeError('operationInvalid', '工作表的分级显示级别无效。');
       return command as CellEdit;
     }
     if (typeof command['cell'] !== 'string' || !cellPosition(command['cell']))
-      throw new OfficeError('operationInvalid', 'Spreadsheet cell target is invalid.');
+      throw new OfficeError('operationInvalid', '工作表的单元格目标无效。');
     if (command['type'] === 'setTableCell') {
       if (
         Object.keys(command).some(
@@ -1496,7 +1484,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Spreadsheet setTableCell requires exactly one cell value (text value or numeric number), with type, sheetId and cell only. Example: {type:"setTableCell",sheetId:"s1",cell:"B2",number:120}; omit valueType.'
+          'setTableCell 需要恰好一个单元格值（文本 value 或数字 number），且只能提供 type、sheetId 和 cell。示例：{type:"setTableCell",sheetId:"s1",cell:"B2",number:120}；不要提供 valueType。'
         );
     } else if (
       Object.keys(command).some((key) => !['type', 'sheetId', 'cell', 'formula'].includes(key)) ||
@@ -1505,7 +1493,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       command['formula'].length > 8_192 ||
       !validCellText(command['formula'])
     )
-      throw new OfficeError('operationInvalid', 'Spreadsheet formula is invalid.');
+      throw new OfficeError('operationInvalid', '工作表的公式无效。');
     return command as CellEdit;
   });
 }
@@ -1944,7 +1932,7 @@ function shrinkSqref(
 function parseTarget(raw: unknown): XlsxInspectTarget | null {
   if (raw === undefined || raw === null) return null;
   if (typeof raw !== 'object' || Array.isArray(raw))
-    throw new OfficeError('operationInvalid', 'Spreadsheet target must be an object.');
+    throw new OfficeError('operationInvalid', '工作表目标必须是对象。');
   const target = raw as Record<string, unknown>;
   if (
     Object.keys(target).some(
@@ -1956,7 +1944,7 @@ function parseTarget(raw: unknown): XlsxInspectTarget | null {
     (target['cell'] !== undefined &&
       (typeof target['cell'] !== 'string' || !cellPosition(target['cell'])))
   )
-    throw new OfficeError('operationInvalid', 'Spreadsheet target is invalid.');
+    throw new OfficeError('operationInvalid', '工作表目标无效。');
   for (const [key, max] of [
     ['rowStart', 1_048_576],
     ['columnStart', 16_384],
@@ -1964,20 +1952,20 @@ function parseTarget(raw: unknown): XlsxInspectTarget | null {
     ['columnCount', 16_384]
   ] as const) {
     if (target[key] !== undefined && boundedInteger(target[key], 1, max) === null)
-      throw new OfficeError('operationInvalid', 'Spreadsheet window is invalid.');
+      throw new OfficeError('operationInvalid', '工作表的窗口设置无效。');
   }
   if (
     target['cell'] !== undefined &&
     ['rowStart', 'columnStart', 'rowCount', 'columnCount'].some((key) => target[key] !== undefined)
   )
-    throw new OfficeError('operationInvalid', 'Spreadsheet cell and window selectors conflict.');
+    throw new OfficeError('operationInvalid', '工作表的单元格与窗口选择器冲突。');
   return target as unknown as XlsxInspectTarget;
 }
 
 function sheetVisibility(sheet: XmlElement): SheetVisibility {
   const state = attr(sheet, 'state') ?? 'visible';
   if (state === 'visible' || state === 'hidden' || state === 'veryHidden') return state;
-  throw new OfficeError('operationUnsupported', 'Workbook sheet visibility is unsupported.');
+  throw new OfficeError('operationUnsupported', '不支持的工作簿工作表可见性。');
 }
 
 function workbookSheets(archive: OoxmlPackage): SheetEntry[] {
@@ -1989,7 +1977,7 @@ function workbookSheets(archive: OoxmlPackage): SheetEntry[] {
     relations.ns !== PACKAGE_REL ||
     relations.localName !== 'Relationships'
   )
-    throw new OfficeError('packageInvalid', 'Workbook package roots are invalid.');
+    throw new OfficeError('packageInvalid', '工作簿包根元素无效。');
   const rels = new Map<string, string>();
   for (const relationship of directChildren(relations, PACKAGE_REL, 'Relationship')) {
     const id = attr(relationship, 'Id');
@@ -1997,19 +1985,18 @@ function workbookSheets(archive: OoxmlPackage): SheetEntry[] {
     const target = attr(relationship, 'Target');
     if (!type?.endsWith('/worksheet')) continue;
     if (!id || !target || attr(relationship, 'TargetMode') === 'External' || /[\\:?#]/.test(target))
-      throw new OfficeError('packageInvalid', 'Worksheet relationship is invalid.');
+      throw new OfficeError('packageInvalid', '工作表关系无效。');
     const part = target.startsWith('/')
       ? posix.normalize(target).slice(1)
       : posix.normalize(posix.join('xl', target));
     if (!part.startsWith('xl/worksheets/') || rels.has(id) || !archive.has(part))
-      throw new OfficeError('packageInvalid', 'Worksheet relationship escapes its package.');
+      throw new OfficeError('packageInvalid', '工作表关系越出其包范围。');
     rels.set(id, part);
   }
   const sheets = child(workbook, 'sheets');
-  if (!sheets) throw new OfficeError('packageInvalid', 'Workbook has no sheets list.');
+  if (!sheets) throw new OfficeError('packageInvalid', '工作簿缺少 sheets 列表。');
   const entries = directChildren(sheets, SHEET, 'sheet');
-  if (entries.length < 1)
-    throw new OfficeError('packageInvalid', 'Workbook must contain a worksheet.');
+  if (entries.length < 1) throw new OfficeError('packageInvalid', '工作簿必须包含一张工作表。');
   const used = new Set<string>();
   return entries.map((sheet) => {
     const numeric = attr(sheet, 'sheetId');
@@ -2017,7 +2004,7 @@ function workbookSheets(archive: OoxmlPackage): SheetEntry[] {
     const relation = attr(sheet, 'id', REL);
     const part = relation ? rels.get(relation) : undefined;
     if (!numeric || !/^[1-9][0-9]*$/.test(numeric) || !name || !part || used.has(numeric))
-      throw new OfficeError('unsupportedFeature', 'Workbook contains an unsupported worksheet.');
+      throw new OfficeError('unsupportedFeature', '工作簿包含不支持的工作表。');
     used.add(numeric);
     return { id: `s${numeric}`, name, part, visibility: sheetVisibility(sheet) };
   });
@@ -2027,7 +2014,7 @@ function sharedStrings(archive: OoxmlPackage): string[] {
   if (!archive.has('xl/sharedStrings.xml')) return [];
   const root = parseXml(archive.part('xl/sharedStrings.xml'));
   if (root.ns !== SHEET || root.localName !== 'sst')
-    throw new OfficeError('packageInvalid', 'Shared strings root is invalid.');
+    throw new OfficeError('packageInvalid', 'sharedStrings 根元素无效。');
   const items = directChildren(root, SHEET, 'si');
   assertDocumentResources(items.length * 128, 'Excel 索引读取');
   return items.map(cellStringText);
@@ -2126,7 +2113,7 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
   if (!part) return [{}];
   const root = parseXml(archive.part(part));
   if (root.ns !== SHEET || root.localName !== 'styleSheet')
-    throw new OfficeError('packageInvalid', 'Workbook styles root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿 styles 根元素无效。');
   const fonts = child(root, 'fonts') ? directChildren(child(root, 'fonts')!, SHEET, 'font') : [];
   const fills = child(root, 'fills') ? directChildren(child(root, 'fills')!, SHEET, 'fill') : [];
   const borders = child(root, 'borders')
@@ -2329,7 +2316,7 @@ function applyCellHyperlinks(
 function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]): ParsedSheet {
   const root = parseXml(archive.part(entry.part));
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const data = child(root, 'sheetData');
   const cells: SheetCell[] = [];
   const columns = columnRanges(root).ranges;
@@ -2342,7 +2329,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   for (const row of data ? directChildren(data, SHEET, 'row') : []) {
     const rowNumber = attr(row, 'r') === undefined ? implicitRow + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(rowNumber) || rowNumber <= implicitRow || rowNumber > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行索引无效。');
     implicitRow = rowNumber;
     rowCount = Math.max(rowCount, rowNumber);
     let implicitColumn = 0;
@@ -2353,7 +2340,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
         ? cellPosition(reference)
         : { row: rowNumber, column: implicitColumn + 1 };
       if (!position || position.row !== rowNumber || position.column <= implicitColumn)
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
       implicitColumn = position.column;
       rowColumns = Math.max(rowColumns, position.column);
       columnCount = Math.max(columnCount, position.column);
@@ -2365,7 +2352,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       if (type === 's') {
         const index = Number(rawValue);
         if (!Number.isInteger(index) || index < 0 || index >= strings.length)
-          throw new OfficeError('packageInvalid', 'Shared string index is invalid.');
+          throw new OfficeError('packageInvalid', '共享字符串索引无效。');
         value = strings[index]!;
       } else if (type === 'inlineStr') {
         const inline = child(cell, 'is');
@@ -2373,7 +2360,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       } else if (type === 'b')
         value = rawValue === '1' ? 'TRUE' : rawValue === '0' ? 'FALSE' : rawValue;
       else if (!['n', 'str', 'e', 'd'].includes(type))
-        throw new OfficeError('unsupportedFeature', 'Worksheet uses an unsupported cell type.');
+        throw new OfficeError('unsupportedFeature', '工作表使用了不支持的单元格类型。');
       const rowStyle = !['0', 'false'].includes(attr(row, 'customFormat') ?? '1')
         ? attr(row, 's')
         : undefined;
@@ -2384,7 +2371,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
         attr(cell, 's') ?? rowStyle ?? (column ? attr(column.element, 'style') : undefined) ?? 0
       );
       if (!Number.isInteger(style) || style < 0)
-        throw new OfficeError('packageInvalid', 'Worksheet cell style index is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格样式索引无效。');
       const formulaText = formulaNode ? text(formulaNode).replace(/^=/, '') : '';
       if (formulaNode) formula = true;
       if (value === '' && formulaText === '' && style === 0) continue;
@@ -2901,8 +2888,7 @@ interface ColumnRange {
 
 function columnRanges(root: XmlElement): { container?: XmlElement; ranges: ColumnRange[] } {
   const containers = directChildren(root, SHEET, 'cols');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple column groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个列分组。');
   const container = containers[0];
   if (!container) return { ranges: [] };
   const ranges: ColumnRange[] = [];
@@ -2910,10 +2896,10 @@ function columnRanges(root: XmlElement): { container?: XmlElement; ranges: Colum
   for (const node of container.children) {
     if (node.kind !== 'element') {
       if (node.kind === 'text' && node.text.trim() === '') continue;
-      throw new OfficeError('operationUnsupported', 'Column group has unsupported content.');
+      throw new OfficeError('operationUnsupported', '列分组包含不支持的内容。');
     }
     if (node.ns !== SHEET || node.localName !== 'col' || node.children.length > 0)
-      throw new OfficeError('operationUnsupported', 'Column group has unsupported content.');
+      throw new OfficeError('operationUnsupported', '列分组包含不支持的内容。');
     const min = Number(attr(node, 'min'));
     const max = Number(attr(node, 'max'));
     if (
@@ -2923,7 +2909,7 @@ function columnRanges(root: XmlElement): { container?: XmlElement; ranges: Colum
       max < min ||
       max > 16_384
     )
-      throw new OfficeError('packageInvalid', 'Worksheet column range is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的列范围无效。');
     ranges.push({ min, max, element: node });
     previous = max;
   }
@@ -2947,7 +2933,7 @@ function dimensionView(
   const defaultColumn = Number(attr(defaults ?? root, 'defaultColWidth') ?? 8.43);
   const defaultRow = Number(attr(defaults ?? root, 'defaultRowHeight') ?? 15);
   if (!Number.isFinite(defaultColumn) || !Number.isFinite(defaultRow))
-    throw new OfficeError('packageInvalid', 'Worksheet default dimensions are invalid.');
+    throw new OfficeError('packageInvalid', '工作表的默认尺寸无效。');
   const zeroHeightFlag = defaults ? attr(defaults, 'zeroHeight') : undefined;
   const zeroHeight =
     zeroHeightFlag === undefined ? undefined : ['1', 'true'].includes(zeroHeightFlag);
@@ -2964,7 +2950,7 @@ function dimensionView(
     const setting = columns.find((range) => column >= range.min && column <= range.max);
     const width = setting ? Number(attr(setting.element, 'width') ?? defaultColumn) : defaultColumn;
     if (!Number.isFinite(width) || width < 0 || width > 255)
-      throw new OfficeError('packageInvalid', 'Worksheet column width is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的列宽无效。');
     const key = cellName(1, column).replace(/[0-9]+$/, '');
     columnWidths[key] = width;
     if (setting && ['1', 'true'].includes(attr(setting.element, 'hidden') ?? ''))
@@ -2976,12 +2962,12 @@ function dimensionView(
   for (const row of data ? directChildren(data, SHEET, 'row') : []) {
     const number = attr(row, 'r') === undefined ? implicit + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(number) || number <= implicit || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行索引无效。');
     implicit = number;
     if (number < window.rowStart || number >= window.rowStart + window.rowCount) continue;
     const height = Number(attr(row, 'ht') ?? defaultRow);
     if (!Number.isFinite(height) || height < 0 || height > 409)
-      throw new OfficeError('packageInvalid', 'Worksheet row height is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行高无效。');
     heights.set(number, height);
     if (['1', 'true'].includes(attr(row, 'hidden') ?? '')) hiddenRows.push(number);
   }
@@ -3015,7 +3001,7 @@ function patchColumnWidth(
 function patchSingleColumnWidth(source: Uint8Array, column: number, width: number): Uint8Array {
   const root = parseXml(source);
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   const { container, ranges } = columnRanges(root);
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const target = ranges.find((range) => column >= range.min && column <= range.max);
@@ -3075,7 +3061,7 @@ function patchColumnHidden(
 ): Uint8Array {
   const root = parseXml(source);
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const { container, ranges } = columnRanges(root);
   const name = container?.prefix
@@ -3146,7 +3132,7 @@ function patchColumnHidden(
 function patchRowHeight(source: Uint8Array, rowNumber: number, height: number): Uint8Array {
   const root = parseXml(source);
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   let previous = 0;
   let selected: XmlElement | undefined;
@@ -3154,7 +3140,7 @@ function patchRowHeight(source: Uint8Array, rowNumber: number, height: number): 
   for (const row of directChildren(data, SHEET, 'row')) {
     const number = attr(row, 'r') === undefined ? previous + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(number) || number <= previous || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行索引无效。');
     previous = number;
     if (number === rowNumber) selected = row;
     if (number > rowNumber && !next) next = row;
@@ -3193,7 +3179,7 @@ function patchRowHidden(
 ): Uint8Array {
   const root = parseXml(source);
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const name = data.prefix ? `${data.prefix}:row` : 'row';
   const existing = new Map<number, XmlElement>();
@@ -3201,7 +3187,7 @@ function patchRowHidden(
   for (const row of directChildren(data, SHEET, 'row')) {
     const number = attr(row, 'r') === undefined ? previous + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(number) || number <= previous || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行索引无效。');
     previous = number;
     existing.set(number, row);
   }
@@ -3265,7 +3251,7 @@ function patchRowOutline(
 ): Uint8Array {
   const root = parseXml(source);
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const name = data.prefix ? `${data.prefix}:row` : 'row';
   const existing = new Map<number, XmlElement>();
@@ -3273,7 +3259,7 @@ function patchRowOutline(
   for (const row of directChildren(data, SHEET, 'row')) {
     const number = attr(row, 'r') === undefined ? previous + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(number) || number <= previous || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行索引无效。');
     previous = number;
     existing.set(number, row);
   }
@@ -3341,7 +3327,7 @@ function patchColumnOutline(
 ): Uint8Array {
   const root = parseXml(source);
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const { container, ranges } = columnRanges(root);
   const name = container?.prefix
@@ -3457,7 +3443,7 @@ function patchOutlineSummary(
 function patchOutlineSummaryBelow(source: Uint8Array, summaryBelow: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const sheetProperties = child(root, 'sheetPr');
   const outlineProperties = sheetProperties ? child(sheetProperties, 'outlinePr') : undefined;
   const flag = summaryBelow ? '1' : '0';
@@ -3492,7 +3478,7 @@ function patchOutlineSummaryBelow(source: Uint8Array, summaryBelow: boolean): Ui
 function patchOutlineSummaryRight(source: Uint8Array, summaryRight: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const sheetProperties = child(root, 'sheetPr');
   const outlineProperties = sheetProperties ? child(sheetProperties, 'outlinePr') : undefined;
   const flag = summaryRight ? '1' : '0';
@@ -3537,7 +3523,7 @@ function patchDefaultRowHeight(source: Uint8Array, height: number): Uint8Array {
       }
     ]);
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   const cols = child(root, 'cols');
   const offset = cols?.start ?? data.start;
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
@@ -3561,7 +3547,7 @@ function patchDefaultColumnWidth(source: Uint8Array, width: number): Uint8Array 
       }
     ]);
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   const cols = child(root, 'cols');
   const offset = cols?.start ?? data.start;
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
@@ -3591,7 +3577,7 @@ function patchSheetZeroHeight(source: Uint8Array, zeroHeight: boolean): Uint8Arr
       }
     ]);
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   const cols = child(root, 'cols');
   const offset = cols?.start ?? data.start;
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
@@ -3649,14 +3635,12 @@ const WORKSHEET_CHILD_ORDER = [
 function patchSheetTabColor(source: Uint8Array, color: string | undefined): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const props = directChildren(root, SHEET, 'sheetPr');
-  if (props.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple sheet properties.');
+  if (props.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组工作表属性。');
   const existing = props[0];
   const tabColors = existing ? directChildren(existing, SHEET, 'tabColor') : [];
-  if (tabColors.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple tab colors.');
+  if (tabColors.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个标签颜色。');
   const tabColor = tabColors[0];
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   if (color === undefined) {
@@ -3698,10 +3682,9 @@ function patchPageOrientation(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const setups = directChildren(root, SHEET, 'pageSetup');
-  if (setups.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  if (setups.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页面设置。');
   const existing = setups[0];
   if (existing)
     return applyBytePatches(source, [
@@ -3739,10 +3722,9 @@ function patchPaperSize(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const setups = directChildren(root, SHEET, 'pageSetup');
-  if (setups.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  if (setups.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页面设置。');
   const existing = setups[0];
   const value = PAPER_SIZE_TO_CODE[paperSize];
   if (existing)
@@ -3776,10 +3758,9 @@ const PAGE_MARGIN_PRESETS: Record<
 function patchPageMargins(source: Uint8Array, preset: 'normal' | 'narrow' | 'wide'): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const margins = directChildren(root, SHEET, 'pageMargins');
-  if (margins.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page margins.');
+  if (margins.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页边距。');
   const values = PAGE_MARGIN_PRESETS[preset];
   const existing = margins[0];
   if (existing) {
@@ -3814,10 +3795,9 @@ function patchPageMarginsHeaderFooter(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const margins = directChildren(root, SHEET, 'pageMargins');
-  if (margins.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page margins.');
+  if (margins.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页边距。');
   const existing = margins[0];
   const values = { header: String(header), footer: String(footer) };
   if (existing)
@@ -3857,10 +3837,9 @@ function patchPrintOptions(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const nodes = directChildren(root, SHEET, 'printOptions');
-  if (nodes.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple print option sets.');
+  if (nodes.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组打印选项。');
   const values: Record<string, string> = {};
   if (options.gridLines !== undefined) values['gridLines'] = options.gridLines ? '1' : '0';
   if (options.headings !== undefined) values['headings'] = options.headings ? '1' : '0';
@@ -3891,10 +3870,9 @@ function patchPrintOptions(
 function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const setups = directChildren(root, SHEET, 'pageSetup');
-  if (setups.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  if (setups.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页面设置。');
   const existing = setups[0];
   let updated: Uint8Array;
   if (existing) {
@@ -3937,10 +3915,9 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
 function patchPageBlackAndWhite(source: Uint8Array, blackAndWhite: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const setups = directChildren(root, SHEET, 'pageSetup');
-  if (setups.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  if (setups.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页面设置。');
   const existing = setups[0];
   const flag = blackAndWhite ? '1' : '0';
   if (existing)
@@ -3964,10 +3941,9 @@ function patchPageBlackAndWhite(source: Uint8Array, blackAndWhite: boolean): Uin
 function patchPageCopies(source: Uint8Array, copies: number): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const setups = directChildren(root, SHEET, 'pageSetup');
-  if (setups.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  if (setups.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页面设置。');
   const existing = setups[0];
   const value = String(copies);
   if (existing)
@@ -3991,10 +3967,9 @@ function patchPageCopies(source: Uint8Array, copies: number): Uint8Array {
 function patchPageDraft(source: Uint8Array, draft: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const setups = directChildren(root, SHEET, 'pageSetup');
-  if (setups.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  if (setups.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页面设置。');
   const existing = setups[0];
   const flag = draft ? '1' : '0';
   if (existing)
@@ -4021,10 +3996,9 @@ function patchPageCellComments(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const setups = directChildren(root, SHEET, 'pageSetup');
-  if (setups.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  if (setups.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页面设置。');
   const existing = setups[0];
   if (existing)
     return applyBytePatches(source, [
@@ -4047,10 +4021,9 @@ function patchPageCellComments(
 function patchPageErrors(source: Uint8Array, errors: 'displayed' | 'blank' | 'dash'): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const setups = directChildren(root, SHEET, 'pageSetup');
-  if (setups.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  if (setups.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页面设置。');
   const existing = setups[0];
   if (existing)
     return applyBytePatches(source, [
@@ -4073,10 +4046,9 @@ function patchPageErrors(source: Uint8Array, errors: 'displayed' | 'blank' | 'da
 function patchHeaderFooterOddEven(source: Uint8Array, differentOddEven: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const nodes = directChildren(root, SHEET, 'headerFooter');
-  if (nodes.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple header/footer sets.');
+  if (nodes.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页眉/页脚。');
   const flag = differentOddEven ? '1' : '0';
   const existing = nodes[0];
   if (existing)
@@ -4101,13 +4073,12 @@ function patchHeaderFooterOddEven(source: Uint8Array, differentOddEven: boolean)
 function patchSheetPageLayoutZoom(source: Uint8Array, zoomScale: number): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const value = String(zoomScale);
   const view = views[0];
   if (view)
@@ -4151,13 +4122,12 @@ function patchSheetPageLayoutZoom(source: Uint8Array, zoomScale: number): Uint8A
 function patchSheetNormalZoom(source: Uint8Array, zoomScale: number): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const value = String(zoomScale);
   const view = views[0];
   if (view)
@@ -4200,13 +4170,12 @@ function patchSheetNormalZoom(source: Uint8Array, zoomScale: number): Uint8Array
 function patchSheetRuler(source: Uint8Array, show: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const value = show ? '1' : '0';
   const view = views[0];
   if (view)
@@ -4246,13 +4215,12 @@ function patchSheetRuler(source: Uint8Array, show: boolean): Uint8Array {
 function patchSheetZoomToFit(source: Uint8Array, fit: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const value = fit ? '1' : '0';
   const view = views[0];
   if (view)
@@ -4293,13 +4261,12 @@ function patchSheetZoomToFit(source: Uint8Array, fit: boolean): Uint8Array {
 function patchSheetWhitespace(source: Uint8Array, hide: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const value = hide ? '0' : '1';
   const view = views[0];
   if (view)
@@ -4343,13 +4310,12 @@ function patchSheetViewMode(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const view = views[0];
   if (view)
     return applyBytePatches(source, [
@@ -4388,13 +4354,12 @@ function patchSheetViewMode(
 function patchSheetOutlineSymbols(source: Uint8Array, show: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const value = show ? '1' : '0';
   const view = views[0];
   if (view)
@@ -4437,13 +4402,12 @@ function patchSheetOutlineSymbols(source: Uint8Array, show: boolean): Uint8Array
 function patchSheetRightToLeft(source: Uint8Array, rightToLeft: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const value = rightToLeft ? '1' : '0';
   const view = views[0];
   if (view)
@@ -4483,13 +4447,12 @@ function patchSheetRightToLeft(source: Uint8Array, rightToLeft: boolean): Uint8A
 function patchShowFormulas(source: Uint8Array, show: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const value = show ? '1' : '0';
   const view = views[0];
   if (view)
@@ -4529,13 +4492,12 @@ function patchShowFormulas(source: Uint8Array, show: boolean): Uint8Array {
 function patchSheetHeaders(source: Uint8Array, show: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const value = show ? '1' : '0';
   const view = views[0];
   if (view)
@@ -4578,13 +4540,12 @@ function patchSheetHeaders(source: Uint8Array, show: boolean): Uint8Array {
 function patchShowZeros(source: Uint8Array, show: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const value = show ? '1' : '0';
   const view = views[0];
   if (view)
@@ -4624,13 +4585,12 @@ function patchShowZeros(source: Uint8Array, show: boolean): Uint8Array {
 function patchSheetZoom(source: Uint8Array, zoomScale: number): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const view = views[0];
   if (view)
     return applyBytePatches(source, [
@@ -4672,13 +4632,12 @@ function patchSheetZoom(source: Uint8Array, zoomScale: number): Uint8Array {
 function patchSheetGridlines(source: Uint8Array, show: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  if (views.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图。');
   const value = show ? '1' : '0';
   const view = views[0];
   if (view)
@@ -4719,10 +4678,9 @@ function patchSheetGridlines(source: Uint8Array, show: boolean): Uint8Array {
 function patchFirstPageNumber(source: Uint8Array, value: number | undefined): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const setups = directChildren(root, SHEET, 'pageSetup');
-  if (setups.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  if (setups.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页面设置。');
   const existing = setups[0];
   if (existing) {
     const attributes = new Map(existing.attrs.map((item) => [item.rawName, item.value]));
@@ -4759,10 +4717,9 @@ function patchFirstPageNumber(source: Uint8Array, value: number | undefined): Ui
 function patchPageOrder(source: Uint8Array, order: 'downThenOver' | 'overThenDown'): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const setups = directChildren(root, SHEET, 'pageSetup');
-  if (setups.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  if (setups.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页面设置。');
   const existing = setups[0];
   if (existing)
     return applyBytePatches(source, [
@@ -4788,10 +4745,9 @@ function patchPageFit(source: Uint8Array, width: number, height: number): Uint8A
   let updated = source;
   const root = parseXml(updated);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const setups = directChildren(root, SHEET, 'pageSetup');
-  if (setups.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  if (setups.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页面设置。');
   const existing = setups[0];
   const fitAttributes = { fitToWidth: String(width), fitToHeight: String(height) };
   if (existing) {
@@ -4850,7 +4806,7 @@ function patchPageFit(source: Uint8Array, width: number, height: number): Uint8A
 function patchSheetAutoPageBreaks(source: Uint8Array, autoPageBreaks: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const sheetProperties = child(root, 'sheetPr');
   const setupProperties = sheetProperties ? child(sheetProperties, 'pageSetUpPr') : undefined;
   const flag = autoPageBreaks ? '1' : '0';
@@ -4885,10 +4841,9 @@ function patchSheetAutoPageBreaks(source: Uint8Array, autoPageBreaks: boolean): 
 function patchColumnPageBreak(source: Uint8Array, columns: number[], enabled: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const nodes = directChildren(root, SHEET, 'colBreaks');
-  if (nodes.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple column break sets.');
+  if (nodes.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组列分页符。');
   const name = (local: string): string => (root.prefix ? `${root.prefix}:${local}` : local);
   const existing = nodes[0];
   const current = new Map<number, XmlElement>();
@@ -4966,10 +4921,9 @@ function patchColumnPageBreak(source: Uint8Array, columns: number[], enabled: bo
 function patchRowPageBreak(source: Uint8Array, rows: number[], enabled: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const nodes = directChildren(root, SHEET, 'rowBreaks');
-  if (nodes.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple row break sets.');
+  if (nodes.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组行分页符。');
   const name = (local: string): string => (root.prefix ? `${root.prefix}:${local}` : local);
   const existing = nodes[0];
   const current = new Map<number, XmlElement>();
@@ -5050,10 +5004,9 @@ function patchPrintHeaderFooter(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const nodes = directChildren(root, SHEET, 'headerFooter');
-  if (nodes.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple header/footer sets.');
+  if (nodes.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页眉/页脚。');
   const element = (prefix: string, local: string, value: string): string => {
     const name = prefix ? `${prefix}:${local}` : local;
     return `<${name}>${escapeXmlText(value)}</${name}>`;
@@ -5157,10 +5110,9 @@ function patchPrintHeaderFooter(
 function patchHeaderFooterFirstPage(source: Uint8Array, differentFirst: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const nodes = directChildren(root, SHEET, 'headerFooter');
-  if (nodes.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple header/footer sets.');
+  if (nodes.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页眉/页脚。');
   const existing = nodes[0];
   const flag = differentFirst ? '1' : '0';
   if (existing)
@@ -5184,10 +5136,9 @@ function patchHeaderFooterFirstPage(source: Uint8Array, differentFirst: boolean)
 function patchHeaderFooterScaleWithDoc(source: Uint8Array, scaleWithDoc: boolean): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const nodes = directChildren(root, SHEET, 'headerFooter');
-  if (nodes.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple header/footer sets.');
+  if (nodes.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页眉/页脚。');
   const existing = nodes[0];
   const flag = scaleWithDoc ? '1' : '0';
   if (existing)
@@ -5214,10 +5165,9 @@ function patchHeaderFooterAlignWithMargins(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const nodes = directChildren(root, SHEET, 'headerFooter');
-  if (nodes.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple header/footer sets.');
+  if (nodes.length > 1) throw new OfficeError('packageInvalid', '工作表存在多组页眉/页脚。');
   const existing = nodes[0];
   const flag = alignWithMargins ? '1' : '0';
   if (existing)
@@ -5243,13 +5193,12 @@ function insertWorksheetChild(
 ): Uint8Array {
   const position = WORKSHEET_CHILD_ORDER.indexOf(local);
   if (position < 0 || root.end === root.openEnd)
-    throw new OfficeError('operationUnsupported', 'Worksheet structure cannot be safely extended.');
+    throw new OfficeError('operationUnsupported', '无法安全扩展工作表结构。');
   let offset = root.closeStart;
   for (const node of root.children) {
     if (node.kind !== 'element') continue;
     const index = node.ns === SHEET ? WORKSHEET_CHILD_ORDER.indexOf(node.localName) : -1;
-    if (index < 0)
-      throw new OfficeError('operationUnsupported', 'Worksheet has an unknown direct extension.');
+    if (index < 0) throw new OfficeError('operationUnsupported', '工作表包含未知的直接扩展。');
     if (index > position) {
       offset = node.start;
       break;
@@ -5272,16 +5221,12 @@ function insertSheetPrChild(
   const order = ['tabColor', 'outlinePr', 'pageSetUpPr'];
   const position = order.indexOf(local);
   if (position < 0 || sheetPr.end === sheetPr.openEnd)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Worksheet properties cannot be safely extended.'
-    );
+    throw new OfficeError('operationUnsupported', '无法安全扩展工作表属性。');
   let offset = sheetPr.closeStart;
   for (const node of sheetPr.children) {
     if (node.kind !== 'element') continue;
     const index = node.ns === SHEET ? order.indexOf(node.localName) : -1;
-    if (index < 0)
-      throw new OfficeError('operationUnsupported', 'Worksheet properties carry an unknown child.');
+    if (index < 0) throw new OfficeError('operationUnsupported', '工作表属性包含未知的子元素。');
     if (index > position) {
       offset = node.start;
       break;
@@ -5348,8 +5293,7 @@ function patchMergeCells(
     );
   const root = parseXml(source);
   const containers = directChildren(root, SHEET, 'mergeCells');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple merge groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个合并分组。');
   const container = containers[0];
   const existing = container ? directChildren(container, SHEET, 'mergeCell') : [];
   if (
@@ -5360,7 +5304,7 @@ function patchMergeCells(
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError('operationUnsupported', 'Merge group has unsupported content.');
+    throw new OfficeError('operationUnsupported', '合并分组包含不支持的内容。');
   const entries = existing.map((merge) => {
     const current = attr(merge, 'ref');
     const other = current ? rangeBounds(current) : null;
@@ -5370,7 +5314,7 @@ function patchMergeCells(
         '现有合并区域的地址无效或超出 XLSX 行列坐标范围，原文件未修改。'
       );
     if (merge.children.length > 0)
-      throw new OfficeError('operationUnsupported', 'Merge entry has unsupported content.');
+      throw new OfficeError('operationUnsupported', '合并条目包含不支持的内容。');
     return { merge, other };
   });
   const intersects = (other: { top: number; bottom: number; left: number; right: number }) =>
@@ -5401,7 +5345,7 @@ function patchMergeCells(
         bounds.bottom === other.bottom
     );
     if (entries.some(({ other }) => intersects(other) && other !== exact?.other))
-      throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
+      throw new OfficeError('operationInvalid', '区域与已有合并单元格重叠。');
     if (!exact || !container) return source;
     if (existing.length === 1)
       return applyBytePatches(source, [
@@ -5479,8 +5423,7 @@ function patchFrozenPanes(
 ): Uint8Array {
   const root = parseXml(source);
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
   if (
@@ -5492,7 +5435,7 @@ function patchFrozenPanes(
           : node.kind !== 'text' || node.text.trim() !== ''
       ))
   )
-    throw new OfficeError('operationUnsupported', 'Worksheet has complex view structures.');
+    throw new OfficeError('operationUnsupported', '工作表包含复杂的视图结构。');
   const view = views[0];
   if (
     view &&
@@ -5502,7 +5445,7 @@ function patchFrozenPanes(
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError('operationUnsupported', 'Worksheet view has unsupported content.');
+    throw new OfficeError('operationUnsupported', '工作表视图包含不支持的内容。');
   const panes = view ? directChildren(view, SHEET, 'pane') : [];
   const current = panes[0];
   if (!current && frozenRows === 0 && frozenColumns === 0) return source;
@@ -5558,14 +5501,12 @@ function patchFrozenPanes(
 function patchSheetPageBreakZoom(source: Uint8Array, zoom: number): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'sheetViews');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个视图分组。');
   const container = containers[0];
   const views = container ? directChildren(container, SHEET, 'sheetView') : [];
-  if (views.length > 1)
-    throw new OfficeError('operationUnsupported', 'Worksheet has complex view structures.');
+  if (views.length > 1) throw new OfficeError('operationUnsupported', '工作表包含复杂的视图结构。');
   const view = views[0];
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const value = String(zoom);
@@ -5601,8 +5542,7 @@ function patchSheetPageBreakZoom(source: Uint8Array, zoom: number): Uint8Array {
 function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolean): Uint8Array {
   const root = parseXml(source);
   const filters = directChildren(root, SHEET, 'autoFilter');
-  if (filters.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple auto filters.');
+  if (filters.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个自动筛选。');
   const existing = filters[0];
   if (!enabled) {
     if (!existing) return source;
@@ -5613,10 +5553,7 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
   const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
   if (existing && attr(existing, 'ref') === ref) return source;
   if (existing && existing.children.length > 0)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Existing filter criteria cannot be silently replaced.'
-    );
+    throw new OfficeError('operationUnsupported', '不能静默替换已有的筛选条件。');
   const markup = childMarkup(existing?.prefix ?? root.prefix, 'autoFilter', { ref });
   if (existing)
     return applyBytePatches(source, [
@@ -5635,10 +5572,7 @@ function patchFilterColumn(source: Uint8Array, colId: number, values: string[]):
   const root = parseXml(source);
   const autoFilter = directChildren(root, SHEET, 'autoFilter')[0];
   if (!autoFilter)
-    throw new OfficeError(
-      'operationUnsupported',
-      'A filter column needs an auto filter over the range first.'
-    );
+    throw new OfficeError('operationUnsupported', '筛选列需要先在该区域上存在自动筛选。');
   const prefix = autoFilter.prefix;
   const name = (local: string) => (prefix ? `${prefix}:${local}` : local);
   const columns = directChildren(autoFilter, SHEET, 'filterColumn');
@@ -5697,7 +5631,7 @@ function patchDataValidation(
   const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
   const containers = directChildren(root, SHEET, 'dataValidations');
   if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple data validation groups.');
+    throw new OfficeError('packageInvalid', '工作表存在多个数据验证分组。');
   const container = containers[0];
   const prefix = container?.prefix ?? root.prefix;
   const name = (local: string) => (prefix ? `${prefix}:${local}` : local);
@@ -5850,8 +5784,7 @@ function ensureDxfFill(
     `</${name('patternFill')}></${name('fill')}></${name('dxf')}>`;
   const containers = directChildren(root, SHEET, 'dxfs');
   const container = containers[0];
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has multiple dxf groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作簿存在多个 dxf 分组。');
   if (container) {
     const dxfs = directChildren(container, SHEET, 'dxf');
     for (let index = 0; index < dxfs.length; index += 1) {
@@ -5892,7 +5825,7 @@ function ensureDxfFill(
   // last of cellXfs/cellStyles and before any later sibling.
   const cellXfs = child(root, 'cellXfs');
   if (!cellXfs || root.end === root.openEnd)
-    throw new OfficeError('operationUnsupported', 'Workbook styles cannot be safely extended.');
+    throw new OfficeError('operationUnsupported', '无法安全扩展工作簿样式。');
   const cellStyles = child(root, 'cellStyles');
   const markup = `<${name('dxfs')} count="1">${dxfMarkup}</${name('dxfs')}>`;
   const after = cellStyles && cellStyles.start > cellXfs.start ? cellStyles : cellXfs;
@@ -6023,13 +5956,12 @@ function insertWorkbookChild(
 ): Uint8Array {
   const position = WORKBOOK_CHILD_ORDER.indexOf(local);
   if (position < 0 || root.end === root.openEnd)
-    throw new OfficeError('operationUnsupported', 'Workbook structure cannot be safely extended.');
+    throw new OfficeError('operationUnsupported', '无法安全扩展工作簿结构。');
   let offset = root.closeStart;
   for (const node of root.children) {
     if (node.kind !== 'element') continue;
     const index = node.ns === SHEET ? WORKBOOK_CHILD_ORDER.indexOf(node.localName) : -1;
-    if (index < 0)
-      throw new OfficeError('operationUnsupported', 'Workbook has an unknown direct extension.');
+    if (index < 0) throw new OfficeError('operationUnsupported', '工作簿包含未知的直接扩展。');
     if (index > position) {
       offset = node.start;
       break;
@@ -6083,28 +6015,28 @@ const SHEET_DELETE_BLOCKERS: Record<
 > = {
   protected: {
     reason: () => '工作簿或工作表受保护，不能删除工作表',
-    message: () => 'Workbook is protected and read-only.'
+    message: () => '工作簿受保护且为只读。'
   },
   last_visible_sheet: {
     reason: () => '至少保留一张可见工作表',
-    message: () => 'At least one visible worksheet must remain.'
+    message: () => '必须至少保留一张可见工作表。'
   },
   shared_part: {
     reason: () => '该工作表与另一张工作表共享同一个部件，不能安全删除',
-    message: () => 'Worksheet package part is shared.'
+    message: () => '工作表的包部件被共享。'
   },
   unsupported_owned_part: {
     reason: (part) => `该工作表拥有的对象（${part ?? ''}）暂不支持随删清理`,
-    message: (part) => `An object this worksheet owns (${part ?? ''}) is not removable yet.`
+    message: (part) => `该工作表拥有的对象（${part ?? ''}）尚不可移除。`
   },
   referenced_by_unsupported_part: {
     reason: (label) => `${label ?? ''}仍引用该工作表，暂不支持删除`,
-    message: (label) => `${label ?? ''} still references this worksheet.`
+    message: (label) => `${label ?? ''}仍引用该工作表。`
   },
   referenced_by_structured_reference: {
     reason: (table) =>
       `其他工作表的结构化引用使用了该工作表拥有的表格（${table ?? ''}），暂不支持删除`,
-    message: (table) => `Another worksheet still references table ${table ?? ''} on this worksheet.`
+    message: (table) => `另一张工作表仍引用该工作表上的表格 ${table ?? ''}。`
   }
 };
 
@@ -6412,7 +6344,7 @@ function removeWorkbookPivotCaches(
   if (relationshipIds.size === 0) return source;
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿根元素无效。');
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   for (const group of directChildren(root, SHEET, 'pivotCaches')) {
     const entries = directChildren(group, SHEET, 'pivotCache');
@@ -6477,7 +6409,7 @@ function removeWorkbookConnections(source: Uint8Array, ids: ReadonlySet<string>)
   if (ids.size === 0) return source;
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'connections')
-    throw new OfficeError('packageInvalid', 'Connections root is invalid.');
+    throw new OfficeError('packageInvalid', 'connections 根元素无效。');
   const patches = directChildren(root, SHEET, 'connection')
     .filter((connection) => ids.has(attr(connection, 'id') ?? ''))
     .map((connection) => ({
@@ -6647,7 +6579,7 @@ function removeWorkbookExtensionCaches(
   if (relationshipIds.size === 0) return source;
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿根元素无效。');
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   for (const extLst of directChildren(root, SHEET, 'extLst')) {
     const exts = directChildren(extLst, SHEET, 'ext');
@@ -7005,7 +6937,7 @@ function removeRelationshipEntries(source: Uint8Array, ids: ReadonlySet<string>)
   if (ids.size === 0) return source;
   const root = parseXml(source);
   if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships')
-    throw new OfficeError('packageInvalid', 'Relationships root is invalid.');
+    throw new OfficeError('packageInvalid', 'relationships 根元素无效。');
   const patches = directChildren(root, PACKAGE_REL, 'Relationship')
     .filter((item) => ids.has(attr(item, 'Id') ?? ''))
     .map((item) => ({ start: item.start, end: item.end, bytes: new Uint8Array() }));
@@ -7527,10 +7459,7 @@ function rewriteWorksheetSheetReferences(
       const location = attr(element, 'location');
       if (location === undefined) return;
       if (location.length > 2048)
-        throw new OfficeError(
-          'operationUnsupported',
-          'Worksheet hyperlink location exceeds the safe edit limit.'
-        );
+        throw new OfficeError('operationUnsupported', '工作表的超链接位置超出安全编辑上限。');
       const hash = location.startsWith('#');
       const body = hash ? location.slice(1) : location;
       const rewritten = rewriteFormulaSheetReferences(body, resolve);
@@ -7563,13 +7492,10 @@ function rewriteWorksheetSheetReferences(
     )
       return;
     if (element.children.some((node) => node.kind === 'element' || node.kind === 'other'))
-      throw new OfficeError('operationUnsupported', 'Worksheet formula has unsupported content.');
+      throw new OfficeError('operationUnsupported', '工作表的公式包含不支持的内容。');
     const formula = text(element);
     if (formula.length > 8192)
-      throw new OfficeError(
-        'operationUnsupported',
-        'Worksheet formula exceeds the safe edit limit.'
-      );
+      throw new OfficeError('operationUnsupported', '工作表的公式超出安全编辑上限。');
     const rewritten = rewriteFormulaSheetReferences(formula, resolve);
     if (rewritten !== formula)
       patches.push({
@@ -7656,10 +7582,10 @@ function rewriteChartSheetReferences(
     if (element.ns !== CHART || element.localName !== 'f') return;
     if (element.end === element.openEnd) return;
     if (element.children.some((node) => node.kind === 'element' || node.kind === 'other'))
-      throw new OfficeError('operationUnsupported', 'Chart formula has unsupported content.');
+      throw new OfficeError('operationUnsupported', '图表公式包含不支持的内容。');
     const formula = text(element);
     if (formula.length > 8192)
-      throw new OfficeError('operationUnsupported', 'Chart formula exceeds the safe edit limit.');
+      throw new OfficeError('operationUnsupported', '图表公式超出安全编辑上限。');
     const rewritten = rewriteFormulaSheetReferences(formula, resolve);
     if (rewritten !== formula)
       patches.push({
@@ -7690,10 +7616,10 @@ function rewriteTableSheetReferences(
       return;
     if (element.end === element.openEnd) return;
     if (element.children.some((node) => node.kind === 'element' || node.kind === 'other'))
-      throw new OfficeError('operationUnsupported', 'Table formula has unsupported content.');
+      throw new OfficeError('operationUnsupported', '表格公式包含不支持的内容。');
     const formula = text(element);
     if (formula.length > 8192)
-      throw new OfficeError('operationUnsupported', 'Table formula exceeds the safe edit limit.');
+      throw new OfficeError('operationUnsupported', '表格公式超出安全编辑上限。');
     const rewritten = rewriteFormulaSheetReferences(formula, resolve);
     if (rewritten !== formula)
       patches.push({
@@ -7747,16 +7673,10 @@ function rewriteChartExtensionSheetReferences(
     if (element.ns !== CHART_EX || element.localName !== 'f') return;
     if (element.end === element.openEnd) return;
     if (element.children.some((node) => node.kind === 'element' || node.kind === 'other'))
-      throw new OfficeError(
-        'operationUnsupported',
-        'Chart extension formula has unsupported content.'
-      );
+      throw new OfficeError('operationUnsupported', '图表扩展公式包含不支持的内容。');
     const formula = text(element);
     if (formula.length > 8192)
-      throw new OfficeError(
-        'operationUnsupported',
-        'Chart extension formula exceeds the safe edit limit.'
-      );
+      throw new OfficeError('operationUnsupported', '图表扩展公式超出安全编辑上限。');
     const rewritten = rewriteFormulaSheetReferences(formula, resolve);
     if (rewritten !== formula)
       patches.push({
@@ -7789,10 +7709,7 @@ function rewriteControlPropertySheetReferences(
       const formula = attribute.value;
       if (formula === '') continue;
       if (formula.length > 8192)
-        throw new OfficeError(
-          'operationUnsupported',
-          'Form control formula exceeds the safe edit limit.'
-        );
+        throw new OfficeError('operationUnsupported', '窗体控件公式超出安全编辑上限。');
       const rewritten = rewriteFormulaSheetReferences(formula, resolve);
       if (rewritten === formula) continue;
       patches.push({
@@ -7827,10 +7744,7 @@ function rewriteDrawingSheetReferences(
     if (!link || link.value === '') return;
     if (link.localName === 'location' && attr(element, 'id', REL) !== undefined) return;
     if (link.value.length > 2048)
-      throw new OfficeError(
-        'operationUnsupported',
-        'Drawing hyperlink location exceeds the safe edit limit.'
-      );
+      throw new OfficeError('operationUnsupported', '绘图超链接位置超出安全编辑上限。');
     const hash = link.value.startsWith('#');
     const body = hash ? link.value.slice(1) : link.value;
     const rewritten = rewriteFormulaSheetReferences(body, resolve);
@@ -7936,10 +7850,7 @@ function rewriteRelationshipFragmentSheetReferences(
     const body = target.value.slice(1);
     if (body === '') continue;
     if (body.length > 2048)
-      throw new OfficeError(
-        'operationUnsupported',
-        'Relationship hyperlink target exceeds the safe edit limit.'
-      );
+      throw new OfficeError('operationUnsupported', '关系中的超链接目标超出安全编辑上限。');
     const rewritten = rewriteFormulaSheetReferences(body, resolve);
     if (rewritten !== body) {
       patches.push({
@@ -8276,12 +8187,12 @@ function nextWorksheetIdentity(
     return id > value ? id : value;
   }, 0n);
   if (max >= 2_147_483_647n)
-    throw new OfficeError('operationUnsupported', 'Workbook sheet IDs exceed the safe range.');
+    throw new OfficeError('operationUnsupported', '工作簿的工作表 ID 超出安全范围。');
   for (let index = 1; index <= 10_000; index += 1) {
     const part = `xl/worksheets/sheet${index}.xml`;
     if (!archive.has(part)) return { sheetId: String(max + 1n), part };
   }
-  throw new OfficeError('operationUnsupported', 'Workbook worksheet parts exceed the safe range.');
+  throw new OfficeError('operationUnsupported', '工作簿的工作表部件数量超出安全范围。');
 }
 
 function nextCopyName(source: string, catalog: SheetEntry[]): string {
@@ -8297,7 +8208,7 @@ function nextCopyName(source: string, catalog: SheetEntry[]): string {
     if (!used.has(candidate.toLocaleLowerCase('en-US')) && validSheetName(candidate))
       return candidate;
   }
-  throw new OfficeError('operationUnsupported', 'Worksheet copy names are exhausted.');
+  throw new OfficeError('operationUnsupported', '工作表的复制名称已耗尽。');
 }
 
 function workbookViewPatches(root: XmlElement, count: number, remap: (index: number) => number) {
@@ -8308,7 +8219,7 @@ function workbookViewPatches(root: XmlElement, count: number, remap: (index: num
     for (const field of ['activeTab', 'firstSheet'] as const) {
       const index = Number(attr(view, field) ?? 0);
       if (!Number.isInteger(index) || index < 0 || index >= count)
-        throw new OfficeError('packageInvalid', 'Workbook sheet view index is invalid.');
+        throw new OfficeError('packageInvalid', '工作簿的工作表视图索引无效。');
       const next = remap(index);
       if (next !== index) changes[field] = String(next);
     }
@@ -8336,8 +8247,7 @@ function insertDuplicateWorkbookSheet(
   const prefix = group?.prefix ? `${group.prefix}:` : '';
   const rel = group?.prefix === 'r' ? 'rel' : 'r';
   const originalName = anchor && attr(anchor, 'name');
-  if (!anchor || !originalName)
-    throw new OfficeError('packageInvalid', 'Workbook sheet list is invalid.');
+  if (!anchor || !originalName) throw new OfficeError('packageInvalid', '工作簿的工作表列表无效。');
   const encode = new TextEncoder();
   const sheet = `<${prefix}sheet name="${xmlAttribute(name)}" sheetId="${sheetId}" xmlns:${rel}="${REL}" ${rel}:id="${xmlAttribute(relationId)}"/>`;
   const patches = [
@@ -8355,7 +8265,7 @@ function insertDuplicateWorkbookSheet(
     if (local === undefined) continue;
     const index = Number(local);
     if (!Number.isInteger(index) || index < 0 || index >= entries.length)
-      throw new OfficeError('packageInvalid', 'Workbook name sheet index is invalid.');
+      throw new OfficeError('packageInvalid', '工作簿名称的工作表索引无效。');
     const opening = openMarkup(definition, { localSheetId: String(index + 1) });
     if (index > after) {
       patches.push({
@@ -8365,10 +8275,10 @@ function insertDuplicateWorkbookSheet(
       });
     } else if (index === after) {
       if (definition.children.some((node) => node.kind === 'element' || node.kind === 'other'))
-        throw new OfficeError('operationUnsupported', 'Defined name has unsupported content.');
+        throw new OfficeError('operationUnsupported', '定义名称包含不支持的内容。');
       const formula = text(definition);
       if (formula.length > 4096)
-        throw new OfficeError('operationUnsupported', 'Defined name exceeds the safe edit limit.');
+        throw new OfficeError('operationUnsupported', '定义名称超出安全编辑上限。');
       copies.push(
         definition.end === definition.openEnd
           ? opening
@@ -8409,17 +8319,15 @@ function appendWorkbookSheet(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿根元素无效。');
   const sheets = directChildren(root, SHEET, 'sheets');
-  if (sheets.length !== 1)
-    throw new OfficeError('packageInvalid', 'Workbook sheet list is invalid.');
+  if (sheets.length !== 1) throw new OfficeError('packageInvalid', '工作簿的工作表列表无效。');
   const existing = directChildren(sheets[0]!, SHEET, 'sheet')[0];
-  if (!existing) throw new OfficeError('packageInvalid', 'Workbook has no worksheet.');
+  if (!existing) throw new OfficeError('packageInvalid', '工作簿没有工作表。');
   const relationAttribute = existing.attrs.find(
     (item) => item.ns === REL && item.localName === 'id'
   )?.rawName;
-  if (!relationAttribute)
-    throw new OfficeError('packageInvalid', 'Workbook sheet relationship is invalid.');
+  if (!relationAttribute) throw new OfficeError('packageInvalid', '工作簿的工作表关系无效。');
   const prefix = existing.prefix ? `${existing.prefix}:` : '';
   const markup = `<${prefix}sheet name="${xmlAttribute(name)}" sheetId="${sheetId}" ${relationAttribute}="${xmlAttribute(relationId)}"/>`;
   const group = sheets[0]!;
@@ -8443,7 +8351,7 @@ function appendWorksheetRelationship(
 ): { document: Uint8Array; relationId: string } {
   const root = parseXml(source);
   if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships')
-    throw new OfficeError('packageInvalid', 'Workbook relationships root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿 relationships 根元素无效。');
   const used = new Set(
     directChildren(root, PACKAGE_REL, 'Relationship').map((item) => attr(item, 'Id') ?? '')
   );
@@ -8455,8 +8363,7 @@ function appendWorksheetRelationship(
       break;
     }
   }
-  if (!relationId)
-    throw new OfficeError('operationUnsupported', 'Workbook relationship IDs are exhausted.');
+  if (!relationId) throw new OfficeError('operationUnsupported', '工作簿的关系 ID 已耗尽。');
   const prefix = root.prefix ? `${root.prefix}:` : '';
   const markup = `<${prefix}Relationship Id="${relationId}" Type="${REL}/worksheet" Target="worksheets/${part.slice('xl/worksheets/'.length)}"/>`;
   const bytes = new TextEncoder();
@@ -8478,13 +8385,13 @@ function appendWorksheetRelationship(
 function appendWorksheetContentType(source: Uint8Array, part: string): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== CONTENT_TYPES || root.localName !== 'Types')
-    throw new OfficeError('packageInvalid', 'Workbook content types root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿 content types 根元素无效。');
   if (
     directChildren(root, CONTENT_TYPES, 'Override').some(
       (item) => attr(item, 'PartName') === `/${part}`
     )
   )
-    throw new OfficeError('packageInvalid', 'Workbook worksheet content type already exists.');
+    throw new OfficeError('packageInvalid', '工作簿的工作表内容类型已存在。');
   const prefix = root.prefix ? `${root.prefix}:` : '';
   const markup = `<${prefix}Override PartName="/${part}" ContentType="${WORKSHEET_CONTENT_TYPE}"/>`;
   const bytes = new TextEncoder();
@@ -8524,7 +8431,7 @@ function setWorkbookSheetVisibility(
   const group = child(root, 'sheets');
   const entries = group ? directChildren(group, SHEET, 'sheet') : [];
   const selected = entries[index];
-  if (!selected) throw new OfficeError('packageInvalid', 'Workbook sheet list is invalid.');
+  if (!selected) throw new OfficeError('packageInvalid', '工作簿的工作表列表无效。');
   const encode = new TextEncoder();
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [
     {
@@ -8542,8 +8449,7 @@ function setWorkbookSheetVisibility(
   const remainsVisible = (position: number) =>
     position !== index && sheetVisibility(entries[position]!) === 'visible';
   const fallback = entries.findIndex((_entry, position) => remainsVisible(position));
-  if (fallback < 0)
-    throw new OfficeError('operationInvalid', 'At least one visible worksheet must remain.');
+  if (fallback < 0) throw new OfficeError('operationInvalid', '必须至少保留一张可见工作表。');
   patches.push(
     ...workbookViewPatches(root, entries.length, (position) =>
       remainsVisible(position) ? position : fallback
@@ -8568,11 +8474,11 @@ function renameWorkbookSheet(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿根元素无效。');
   const group = child(root, 'sheets');
   const sheet = group ? directChildren(group, SHEET, 'sheet')[index] : undefined;
   if (!sheet || attr(sheet, 'name') !== previous)
-    throw new OfficeError('packageInvalid', 'Workbook sheet list changed unexpectedly.');
+    throw new OfficeError('packageInvalid', '工作簿的工作表列表意外变更。');
   const patches = [
     {
       start: sheet.start,
@@ -8591,10 +8497,10 @@ function renameWorkbookSheet(
   for (const element of names ? directChildren(names, SHEET, 'definedName') : []) {
     if (element.end === element.openEnd) continue;
     if (element.children.some((item) => item.kind === 'element' || item.kind === 'other'))
-      throw new OfficeError('operationUnsupported', 'Defined name has unsupported content.');
+      throw new OfficeError('operationUnsupported', '定义名称包含不支持的内容。');
     const current = text(element);
     if (current.length > 4096)
-      throw new OfficeError('operationUnsupported', 'Defined name exceeds the safe edit limit.');
+      throw new OfficeError('operationUnsupported', '定义名称超出安全编辑上限。');
     const rewritten = rewriteFormulaSheetReferences(current, matchRenamed);
     if (rewritten !== current)
       patches.push({
@@ -8623,18 +8529,16 @@ function moveWorkbookSheet(
   const source = archive.part('xl/workbook.xml');
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿根元素无效。');
   const groups = directChildren(root, SHEET, 'sheets');
-  if (groups.length !== 1)
-    throw new OfficeError('packageInvalid', 'Workbook sheet list is invalid.');
+  if (groups.length !== 1) throw new OfficeError('packageInvalid', '工作簿的工作表列表无效。');
   const group = groups[0]!;
   const entries = directChildren(group, SHEET, 'sheet');
   if (entries.length !== catalog.length)
-    throw new OfficeError('packageInvalid', 'Workbook sheet list changed unexpectedly.');
+    throw new OfficeError('packageInvalid', '工作簿的工作表列表意外变更。');
   const from = catalog.findIndex((sheet) => sheet.id === sheetId);
-  if (from < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
-  if (toIndex >= entries.length)
-    throw new OfficeError('operationInvalid', 'Spreadsheet sheet position is out of range.');
+  if (from < 0) throw new OfficeError('targetMissing', '未找到工作表。');
+  if (toIndex >= entries.length) throw new OfficeError('operationInvalid', '工作表位置超出范围。');
   if (from === toIndex) return null;
   const remap = (value: number): number => {
     if (value === from) return toIndex;
@@ -8658,7 +8562,7 @@ function moveWorkbookSheet(
       if (current === undefined) continue;
       const value = Number(current);
       if (!Number.isInteger(value) || value < 0 || value >= entries.length)
-        throw new OfficeError('packageInvalid', 'Workbook sheet view index is invalid.');
+        throw new OfficeError('packageInvalid', '工作簿的工作表视图索引无效。');
       changes[field] = String(remap(value));
     }
     if (Object.keys(changes).length > 0)
@@ -8670,14 +8574,14 @@ function moveWorkbookSheet(
   }
   const nameGroups = directChildren(root, SHEET, 'definedNames');
   if (nameGroups.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+    throw new OfficeError('packageInvalid', '工作簿存在多个定义名称分组。');
   for (const nameGroup of nameGroups)
     for (const name of directChildren(nameGroup, SHEET, 'definedName')) {
       const local = attr(name, 'localSheetId');
       if (local === undefined) continue;
       const value = Number(local);
       if (!Number.isInteger(value) || value < 0 || value >= entries.length)
-        throw new OfficeError('packageInvalid', 'Workbook defined-name sheet index is invalid.');
+        throw new OfficeError('packageInvalid', '工作簿的定义名称工作表索引无效。');
       patches.push({
         start: name.start,
         end: name.openEnd,
@@ -8694,10 +8598,9 @@ function deleteWorkbookSheet(
 ): { document: Uint8Array; relationshipId: string } {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿根元素无效。');
   const groups = directChildren(root, SHEET, 'sheets');
-  if (groups.length !== 1)
-    throw new OfficeError('packageInvalid', 'Workbook sheet list is invalid.');
+  if (groups.length !== 1) throw new OfficeError('packageInvalid', '工作簿的工作表列表无效。');
   const entries = directChildren(groups[0]!, SHEET, 'sheet');
   const selected = entries[index];
   const relationshipId = selected ? attr(selected, 'id', REL) : undefined;
@@ -8708,17 +8611,17 @@ function deleteWorkbookSheet(
     !relationshipId ||
     entries.filter((entry) => attr(entry, 'id', REL) === relationshipId).length !== 1
   )
-    throw new OfficeError('packageInvalid', 'Workbook sheet list changed unexpectedly.');
+    throw new OfficeError('packageInvalid', '工作簿的工作表列表意外变更。');
   const visible = entries
     .map((entry, position) => ({ entry, position }))
     .filter(({ entry, position }) => {
       const state = attr(entry, 'state') ?? 'visible';
       if (!['visible', 'hidden', 'veryHidden'].includes(state))
-        throw new OfficeError('operationUnsupported', 'Workbook sheet visibility is unsupported.');
+        throw new OfficeError('operationUnsupported', '不支持的工作簿工作表可见性。');
       return position !== index && state === 'visible';
     });
   if (visible.length === 0)
-    throw new OfficeError('operationInvalid', 'At least one visible worksheet must remain.');
+    throw new OfficeError('operationInvalid', '必须至少保留一张可见工作表。');
   const fallback = visible[0]!.position > index ? visible[0]!.position - 1 : visible[0]!.position;
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [
@@ -8732,7 +8635,7 @@ function deleteWorkbookSheet(
       if (current === undefined) continue;
       const value = Number(current);
       if (!Number.isInteger(value) || value < 0 || value >= entries.length)
-        throw new OfficeError('packageInvalid', 'Workbook sheet view index is invalid.');
+        throw new OfficeError('packageInvalid', '工作簿的工作表视图索引无效。');
       changes[field] = String(value === index ? fallback : value > index ? value - 1 : value);
     }
     if (Object.keys(changes).length > 0)
@@ -8744,7 +8647,7 @@ function deleteWorkbookSheet(
   }
   const nameGroups = directChildren(root, SHEET, 'definedNames');
   if (nameGroups.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+    throw new OfficeError('packageInvalid', '工作簿存在多个定义名称分组。');
   const nameGroup = nameGroups[0];
   if (nameGroup) {
     const names = directChildren(nameGroup, SHEET, 'definedName');
@@ -8755,7 +8658,7 @@ function deleteWorkbookSheet(
           : node.kind !== 'text' || node.text.trim() !== ''
       )
     )
-      throw new OfficeError('operationUnsupported', 'Workbook defined names cannot be remapped.');
+      throw new OfficeError('operationUnsupported', '工作簿的定义名称无法重映射。');
     let removedNames = 0;
     const matchDeleted = deletedSheetResolver(
       entries.map((entry) => attr(entry, 'name') ?? ''),
@@ -8769,7 +8672,7 @@ function deleteWorkbookSheet(
         local !== undefined &&
         (!Number.isInteger(position) || position < 0 || position >= entries.length)
       )
-        throw new OfficeError('packageInvalid', 'Workbook filter sheet index is invalid.');
+        throw new OfficeError('packageInvalid', '工作簿的筛选工作表索引无效。');
       if (local !== undefined && position === index) {
         // Names scoped to the deleted sheet disappear with the sheet.
         removedNames += 1;
@@ -8781,16 +8684,10 @@ function deleteWorkbookSheet(
       let rewrittenText: string | undefined;
       if (name.end !== name.openEnd) {
         if (name.children.some((item) => item.kind === 'element' || item.kind === 'other'))
-          throw new OfficeError(
-            'operationUnsupported',
-            'Workbook defined names cannot be remapped.'
-          );
+          throw new OfficeError('operationUnsupported', '工作簿的定义名称无法重映射。');
         const current = text(name);
         if (current.length > 4096)
-          throw new OfficeError(
-            'operationUnsupported',
-            'Defined name exceeds the safe edit limit.'
-          );
+          throw new OfficeError('operationUnsupported', '定义名称超出安全编辑上限。');
         const next = rewriteFormulaSheetReferences(current, matchDeleted);
         if (next !== current) rewrittenText = next;
       }
@@ -8817,12 +8714,12 @@ function deleteWorkbookSheet(
 function deleteWorkbookRelationship(source: Uint8Array, id: string): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships')
-    throw new OfficeError('packageInvalid', 'Workbook relationships root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿 relationships 根元素无效。');
   const matches = directChildren(root, PACKAGE_REL, 'Relationship').filter(
     (item) => attr(item, 'Id') === id
   );
   if (matches.length !== 1 || !attr(matches[0]!, 'Type')?.endsWith('/worksheet'))
-    throw new OfficeError('packageInvalid', 'Workbook worksheet relationship is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿的工作表关系无效。');
   return applyBytePatches(source, [
     { start: matches[0]!.start, end: matches[0]!.end, bytes: new Uint8Array() }
   ]);
@@ -8839,12 +8736,12 @@ function removeCalculationChainRelationship(source: Uint8Array): Uint8Array {
 function deleteWorksheetContentType(source: Uint8Array, part: string): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== CONTENT_TYPES || root.localName !== 'Types')
-    throw new OfficeError('packageInvalid', 'Workbook content types root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿 content types 根元素无效。');
   const matches = directChildren(root, CONTENT_TYPES, 'Override').filter(
     (item) => attr(item, 'PartName') === `/${part}`
   );
   if (matches.length !== 1 || attr(matches[0]!, 'ContentType') !== WORKSHEET_CONTENT_TYPE)
-    throw new OfficeError('packageInvalid', 'Workbook worksheet content type is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿的工作表内容类型无效。');
   return applyBytePatches(source, [
     { start: matches[0]!.start, end: matches[0]!.end, bytes: new Uint8Array() }
   ]);
@@ -8855,7 +8752,7 @@ function deleteWorksheetContentType(source: Uint8Array, part: string): Uint8Arra
 function removeOptionalContentTypeOverride(source: Uint8Array, part: string): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== CONTENT_TYPES || root.localName !== 'Types')
-    throw new OfficeError('packageInvalid', 'Workbook content types root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿 content types 根元素无效。');
   const patches = directChildren(root, CONTENT_TYPES, 'Override')
     .filter((item) => attr(item, 'PartName') === `/${part}`)
     .map((item) => ({ start: item.start, end: item.end, bytes: new Uint8Array() }));
@@ -8870,7 +8767,7 @@ function removeOptionalContentTypeOverride(source: Uint8Array, part: string): Ui
 function removeOptionalWorkbookRelationship(source: Uint8Array, part: string): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships')
-    throw new OfficeError('packageInvalid', 'Workbook relationships root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿 relationships 根元素无效。');
   const patches = directChildren(root, PACKAGE_REL, 'Relationship')
     .filter((item) => {
       const target = attr(item, 'Target');
@@ -8893,10 +8790,9 @@ function patchFilterName(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿根元素无效。');
   const groups = directChildren(root, SHEET, 'definedNames');
-  if (groups.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+  if (groups.length > 1) throw new OfficeError('packageInvalid', '工作簿存在多个定义名称分组。');
   const group = groups[0];
   const names = group ? directChildren(group, SHEET, 'definedName') : [];
   if (
@@ -8907,22 +8803,18 @@ function patchFilterName(
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError(
-      'operationUnsupported',
-      'Workbook defined-name group has unsupported content.'
-    );
+    throw new OfficeError('operationUnsupported', '工作簿的定义名称分组包含不支持的内容。');
   const matching = names.filter(
     (name) =>
       attr(name, 'name') === '_xlnm._FilterDatabase' && attr(name, 'localSheetId') === String(index)
   );
-  if (matching.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has duplicate filter names.');
+  if (matching.length > 1) throw new OfficeError('packageInvalid', '工作簿存在重复的筛选名称。');
   const existing = matching[0];
   if (
     existing &&
     existing.children.some((node) => node.kind === 'element' || node.kind === 'other')
   )
-    throw new OfficeError('operationUnsupported', 'Filter name has unsupported content.');
+    throw new OfficeError('operationUnsupported', '筛选名称包含不支持的内容。');
   if (!enabled) {
     if (!existing || !group) return source;
     if (names.length === 1)
@@ -8980,10 +8872,9 @@ function patchPrintTitles(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿根元素无效。');
   const groups = directChildren(root, SHEET, 'definedNames');
-  if (groups.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+  if (groups.length > 1) throw new OfficeError('packageInvalid', '工作簿存在多个定义名称分组。');
   const group = groups[0];
   const names = group ? directChildren(group, SHEET, 'definedName') : [];
   if (
@@ -8994,22 +8885,18 @@ function patchPrintTitles(
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError(
-      'operationUnsupported',
-      'Workbook defined-name group has unsupported content.'
-    );
+    throw new OfficeError('operationUnsupported', '工作簿的定义名称分组包含不支持的内容。');
   const matching = names.filter(
     (name) =>
       attr(name, 'name') === '_xlnm.Print_Titles' && attr(name, 'localSheetId') === String(index)
   );
-  if (matching.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has duplicate print titles.');
+  if (matching.length > 1) throw new OfficeError('packageInvalid', '工作簿存在重复的打印标题。');
   const existing = matching[0];
   if (
     existing &&
     existing.children.some((node) => node.kind === 'element' || node.kind === 'other')
   )
-    throw new OfficeError('operationUnsupported', 'Print titles have unsupported content.');
+    throw new OfficeError('operationUnsupported', '打印标题包含不支持的内容。');
   const quoted = `'${sheetName.replaceAll("'", "''")}'`;
   const parts: string[] = [];
   if (titles.rows) parts.push(`${quoted}!$${titles.rows.replace(':', ':$')}`);
@@ -9066,10 +8953,9 @@ function patchPrintArea(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿根元素无效。');
   const groups = directChildren(root, SHEET, 'definedNames');
-  if (groups.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+  if (groups.length > 1) throw new OfficeError('packageInvalid', '工作簿存在多个定义名称分组。');
   const group = groups[0];
   const names = group ? directChildren(group, SHEET, 'definedName') : [];
   if (
@@ -9080,22 +8966,18 @@ function patchPrintArea(
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError(
-      'operationUnsupported',
-      'Workbook defined-name group has unsupported content.'
-    );
+    throw new OfficeError('operationUnsupported', '工作簿的定义名称分组包含不支持的内容。');
   const matching = names.filter(
     (name) =>
       attr(name, 'name') === '_xlnm.Print_Area' && attr(name, 'localSheetId') === String(index)
   );
-  if (matching.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has duplicate print areas.');
+  if (matching.length > 1) throw new OfficeError('packageInvalid', '工作簿存在重复的打印区域。');
   const existing = matching[0];
   if (
     existing &&
     existing.children.some((node) => node.kind === 'element' || node.kind === 'other')
   )
-    throw new OfficeError('operationUnsupported', 'Print area has unsupported content.');
+    throw new OfficeError('operationUnsupported', '打印区域包含不支持的内容。');
   if (!range) {
     if (!existing || !group) return source;
     if (names.length === 1)
@@ -9149,8 +9031,7 @@ function definedNameGroup(root: XmlElement): {
   names: XmlElement[];
 } {
   const groups = directChildren(root, SHEET, 'definedNames');
-  if (groups.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+  if (groups.length > 1) throw new OfficeError('packageInvalid', '工作簿存在多个定义名称分组。');
   const group = groups[0];
   if (
     group &&
@@ -9160,10 +9041,7 @@ function definedNameGroup(root: XmlElement): {
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError(
-      'operationUnsupported',
-      'Workbook defined-name group has unsupported content.'
-    );
+    throw new OfficeError('operationUnsupported', '工作簿的定义名称分组包含不支持的内容。');
   return { group, names: group ? directChildren(group, SHEET, 'definedName') : [] };
 }
 
@@ -9174,7 +9052,7 @@ function definedNameScope(element: XmlElement): number | undefined {
   if (local === undefined) return undefined;
   const index = Number(local);
   if (!Number.isInteger(index) || index < 0)
-    throw new OfficeError('packageInvalid', 'Workbook name sheet index is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿名称的工作表索引无效。');
   return index;
 }
 
@@ -9184,20 +9062,19 @@ function definedNameScope(element: XmlElement): number | undefined {
 function patchDefinedName(source: Uint8Array, name: string, refersTo: string): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿根元素无效。');
   const { group, names } = definedNameGroup(root);
   const value = refersTo.startsWith('=') ? refersTo.slice(1) : refersTo;
   const matching = names.filter(
     (element) => attr(element, 'name') === name && definedNameScope(element) === undefined
   );
-  if (matching.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has duplicate defined names.');
+  if (matching.length > 1) throw new OfficeError('packageInvalid', '工作簿存在重复的定义名称。');
   const existing = matching[0];
   if (
     existing &&
     existing.children.some((node) => node.kind === 'element' || node.kind === 'other')
   )
-    throw new OfficeError('operationUnsupported', 'Defined name has unsupported content.');
+    throw new OfficeError('operationUnsupported', '定义名称包含不支持的内容。');
   const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
   const prefix = existing?.prefix ?? group?.prefix ?? root.prefix;
   const element = prefix ? `${prefix}:definedName` : 'definedName';
@@ -9232,14 +9109,13 @@ function patchDefinedName(source: Uint8Array, name: string, refersTo: string): U
 function patchDeleteDefinedName(source: Uint8Array, name: string): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿根元素无效。');
   const { group, names } = definedNameGroup(root);
   const matching = names.filter(
     (element) => attr(element, 'name') === name && definedNameScope(element) === undefined
   );
   if (matching.length === 0 || !group) return source;
-  if (matching.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has duplicate defined names.');
+  if (matching.length > 1) throw new OfficeError('packageInvalid', '工作簿存在重复的定义名称。');
   if (names.length === 1)
     return applyBytePatches(source, [
       { start: group.start, end: group.end, bytes: new Uint8Array() }
@@ -9274,10 +9150,9 @@ function patchWorkbookCalcMode(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿根元素无效。');
   const settings = directChildren(root, SHEET, 'calcPr');
-  if (settings.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has multiple calculation settings.');
+  if (settings.length > 1) throw new OfficeError('packageInvalid', '工作簿存在多组计算设置。');
   const existing = settings[0];
   if (existing) {
     if (
@@ -9287,7 +9162,7 @@ function patchWorkbookCalcMode(
           : node.kind !== 'text' || node.text.trim() !== ''
       )
     )
-      throw new OfficeError('operationInvalid', 'Workbook calculation settings are complex.');
+      throw new OfficeError('operationInvalid', '工作簿的计算设置过于复杂。');
     const removed = markDirty ? [] : ['fullCalcOnLoad', 'forceFullCalc'];
     const changes = markDirty
       ? { calcMode: mode, fullCalcOnLoad: '1', forceFullCalc: '1' }
@@ -9428,7 +9303,7 @@ function cellMarkup(command: CellValueEdit, style: string, prefix: string): stri
 function patchSheetCell(source: Uint8Array, command: CellValueEdit): Uint8Array {
   const root = parseXml(source);
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   const target = cellPosition(command.cell)!;
   let previousRow = 0;
   let selectedRow: XmlElement | undefined;
@@ -9436,7 +9311,7 @@ function patchSheetCell(source: Uint8Array, command: CellValueEdit): Uint8Array 
   for (const row of directChildren(data, SHEET, 'row')) {
     const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行索引无效。');
     previousRow = number;
     if (number === target.row) selectedRow = row;
     if (number > target.row && !nextRow) nextRow = row;
@@ -9448,10 +9323,7 @@ function patchSheetCell(source: Uint8Array, command: CellValueEdit): Uint8Array 
     const markup = `<${rowName} r="${target.row}">${cellMarkup(command, '', prefix)}</${rowName}>`;
     if (data.end === data.openEnd) {
       if (data.attrs.length > 0)
-        throw new OfficeError(
-          'operationUnsupported',
-          'Self-closing worksheet data has extensions.'
-        );
+        throw new OfficeError('operationUnsupported', '自闭合的工作表数据带有扩展内容。');
       const open = new TextDecoder().decode(source.subarray(data.start, data.openEnd));
       return applyBytePatches(source, [
         {
@@ -9473,7 +9345,7 @@ function patchSheetCell(source: Uint8Array, command: CellValueEdit): Uint8Array 
       ? cellPosition(reference)
       : { row: target.row, column: previousColumn + 1 };
     if (!position || position.row !== target.row || position.column <= previousColumn)
-      throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
     previousColumn = position.column;
     if (position.column === target.column) selectedCell = cell;
     if (position.column > target.column && !nextCell) nextCell = cell;
@@ -9488,10 +9360,7 @@ function patchSheetCell(source: Uint8Array, command: CellValueEdit): Uint8Array 
       ) ||
       child(selectedCell, 'f')?.attrs.length
     )
-      throw new OfficeError(
-        'operationUnsupported',
-        'Cell has unsupported metadata or formula structure.'
-      );
+      throw new OfficeError('operationUnsupported', '单元格包含不支持的元数据或公式结构。');
     const markup = cellMarkup(command, attr(selectedCell, 's') ?? '', selectedCell.prefix);
     return applyBytePatches(source, [
       {
@@ -9523,7 +9392,7 @@ function patchRangeStyle(
 ): Uint8Array {
   const root = parseXml(source);
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   const columns = columnRanges(root).ranges;
   const rows = directChildren(data, SHEET, 'row');
   const indexedRows = new Map<number, XmlElement>();
@@ -9553,7 +9422,7 @@ function patchRangeStyle(
         0
     );
     if (!Number.isInteger(value) || value < 0)
-      throw new OfficeError('packageInvalid', 'Inherited cell style is invalid.');
+      throw new OfficeError('packageInvalid', '继承的单元格样式无效。');
     return typeof registry === 'number' ? registry : registry.derive(value);
   };
   let nextRowIndex = 0;
@@ -9678,7 +9547,7 @@ function patchRangeValues(
       bounds.bottom >= current.top
     ) {
       if (command.type === 'reorderRangeRows')
-        throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
+        throw new OfficeError('operationInvalid', '区域与已有合并单元格重叠。');
       // Clearing does not unmerge or introduce hidden values in covered cells.
       // Reject writes into merged ranges, but permit nulls so Delete drafts save.
       for (
@@ -9692,7 +9561,7 @@ function patchRangeValues(
           column++
         )
           if (command.values[row - bounds.top]?.[column - bounds.left] !== null)
-            throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
+            throw new OfficeError('operationInvalid', '区域与已有合并单元格重叠。');
     }
   }
   if (command.type === 'setRangeValues') {
@@ -9708,7 +9577,7 @@ function patchRangeValues(
   }
   const root = parseXml(source);
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   if (
     data.children.some((node) =>
       node.kind === 'element'
@@ -9716,7 +9585,7 @@ function patchRangeValues(
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+    throw new OfficeError('operationUnsupported', '工作表数据包含不支持的内容。');
   const decoder = new TextDecoder();
   const raw = (element: XmlElement): string =>
     decoder.decode(source.subarray(element.start, element.end));
@@ -9736,10 +9605,7 @@ function patchRangeValues(
             item.rawName.startsWith('xml:')
         )
       )
-        throw new OfficeError(
-          'operationUnsupported',
-          'Cannot move cells with row-local XML context.'
-        );
+        throw new OfficeError('operationUnsupported', '行内局部 XML 上下文的单元格无法移动。');
       let column = 0;
       for (const cell of directChildren(rowNode, SHEET, 'c')) {
         const ref = attr(cell, 'r');
@@ -9793,7 +9659,7 @@ function patchRangeValues(
           : node.kind !== 'text' || node.text.trim() !== ''
       )
     )
-      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+      throw new OfficeError('operationUnsupported', '工作表行包含不支持的内容。');
     const result: string[] = [];
     let previousColumn = 0;
     let nextTarget = bounds.left;
@@ -9823,7 +9689,7 @@ function patchRangeValues(
         ? cellPosition(reference)
         : { row: rowNumber, column: previousColumn + 1 };
       if (!position || position.row !== rowNumber || position.column <= previousColumn)
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
       previousColumn = position.column;
       while (nextTarget < position.column && nextTarget <= bounds.right) {
         writeTarget(nextTarget);
@@ -9850,7 +9716,7 @@ function patchRangeValues(
         ) ||
         child(cell, 'f')?.attrs.length
       )
-        throw new OfficeError('operationUnsupported', 'Range cell has unsupported metadata.');
+        throw new OfficeError('operationUnsupported', '区域内的单元格包含不支持的元数据。');
       writeTarget(position.column, attr(cell, 's') ?? '');
       nextTarget = position.column + 1;
     }
@@ -9870,7 +9736,7 @@ function patchRangeValues(
   for (const row of directChildren(data, SHEET, 'row')) {
     const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行索引无效。');
     previousRow = number;
     while (nextTarget < number && nextTarget <= bounds.bottom) {
       output.push(rowMarkup(nextTarget));
@@ -9970,7 +9836,7 @@ function refuseInsertFormulas(parsed: ParsedSheet, axis: string): void {
 function patchInsertRows(source: Uint8Array, at: number, count: number): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   refuseInsertDrawing(root, '行');
   refuseInsertInlineReferences(root, '行');
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
@@ -9995,7 +9861,7 @@ function patchInsertRows(source: Uint8Array, at: number, count: number): Uint8Ar
 
   // <sheetData>: materialize implicit indices, shift rows at/after `at`.
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   if (
     data.children.some((node) =>
       node.kind === 'element'
@@ -10003,7 +9869,7 @@ function patchInsertRows(source: Uint8Array, at: number, count: number): Uint8Ar
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+    throw new OfficeError('operationUnsupported', '工作表数据包含不支持的内容。');
   const decoder = new TextDecoder();
   const raw = (element: XmlElement): string =>
     decoder.decode(source.subarray(element.start, element.end));
@@ -10012,7 +9878,7 @@ function patchInsertRows(source: Uint8Array, at: number, count: number): Uint8Ar
   for (const row of directChildren(data, SHEET, 'row')) {
     const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行索引无效。');
     previousRow = number;
     if (number < at) {
       output.push(raw(row));
@@ -10028,7 +9894,7 @@ function patchInsertRows(source: Uint8Array, at: number, count: number): Uint8Ar
           : node.kind !== 'text' || node.text.trim() !== ''
       )
     )
-      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+      throw new OfficeError('operationUnsupported', '工作表行包含不支持的内容。');
     const open = openMarkup(row, { r: String(newRow) });
     if (row.end === row.openEnd) {
       output.push(open);
@@ -10040,10 +9906,10 @@ function patchInsertRows(source: Uint8Array, at: number, count: number): Uint8Ar
       const reference = attr(cell, 'r');
       const position = reference ? cellPosition(reference) : null;
       if (reference && (!position || position.row !== number))
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
       const column = position ? position.column : previousColumn + 1;
       if (column <= previousColumn)
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
       previousColumn = column;
       const cellOpen = openMarkupWithout(cell, [], { r: cellName(newRow, column) });
       const inner =
@@ -10144,7 +10010,7 @@ function patchInsertRows(source: Uint8Array, at: number, count: number): Uint8Ar
 function patchInsertColumns(source: Uint8Array, at: number, count: number): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   refuseInsertDrawing(root, '列');
   refuseInsertInlineReferences(root, '列');
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
@@ -10229,7 +10095,7 @@ function patchInsertColumns(source: Uint8Array, at: number, count: number): Uint
 
   // <sheetData>: each row keeps its number; shift the cells at/right of `at`.
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   if (
     data.children.some((node) =>
       node.kind === 'element'
@@ -10237,13 +10103,13 @@ function patchInsertColumns(source: Uint8Array, at: number, count: number): Uint
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+    throw new OfficeError('operationUnsupported', '工作表数据包含不支持的内容。');
   const output: string[] = [];
   let previousRow = 0;
   for (const row of directChildren(data, SHEET, 'row')) {
     const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行索引无效。');
     previousRow = number;
     if (
       row.children.some((node) =>
@@ -10252,7 +10118,7 @@ function patchInsertColumns(source: Uint8Array, at: number, count: number): Uint
           : node.kind !== 'text' || node.text.trim() !== ''
       )
     )
-      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+      throw new OfficeError('operationUnsupported', '工作表行包含不支持的内容。');
     const cells = directChildren(row, SHEET, 'c');
     // Columns are only rewritten when a cell sits at/right of the insert; rows
     // wholly left of it keep their exact bytes.
@@ -10263,10 +10129,10 @@ function patchInsertColumns(source: Uint8Array, at: number, count: number): Uint
       const reference = attr(cell, 'r');
       const position = reference ? cellPosition(reference) : null;
       if (reference && (!position || position.row !== number))
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
       const column = position ? position.column : previousColumn + 1;
       if (column <= previousColumn)
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
       previousColumn = column;
       positions.push(column);
       if (column >= at) touches = true;
@@ -10382,7 +10248,7 @@ function patchInsertColumns(source: Uint8Array, at: number, count: number): Uint
 function patchDeleteRows(source: Uint8Array, at: number, count: number): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   refuseInsertDrawing(root, '行');
   const bandEnd = at + count - 1;
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
@@ -10454,7 +10320,7 @@ function patchDeleteRows(source: Uint8Array, at: number, count: number): Uint8Ar
 
   // <sheetData>: drop rows inside the band, pull later rows up.
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   if (
     data.children.some((node) =>
       node.kind === 'element'
@@ -10462,13 +10328,13 @@ function patchDeleteRows(source: Uint8Array, at: number, count: number): Uint8Ar
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+    throw new OfficeError('operationUnsupported', '工作表数据包含不支持的内容。');
   const output: string[] = [];
   let previousRow = 0;
   for (const row of directChildren(data, SHEET, 'row')) {
     const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行索引无效。');
     previousRow = number;
     if (number >= at && number <= bandEnd) continue; // dropped
     if (
@@ -10478,7 +10344,7 @@ function patchDeleteRows(source: Uint8Array, at: number, count: number): Uint8Ar
           : node.kind !== 'text' || node.text.trim() !== ''
       )
     )
-      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+      throw new OfficeError('operationUnsupported', '工作表行包含不支持的内容。');
     if (number < at) {
       output.push(raw(row));
       continue;
@@ -10495,10 +10361,10 @@ function patchDeleteRows(source: Uint8Array, at: number, count: number): Uint8Ar
       const reference = attr(cell, 'r');
       const position = reference ? cellPosition(reference) : null;
       if (reference && (!position || position.row !== number))
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
       const column = position ? position.column : previousColumn + 1;
       if (column <= previousColumn)
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
       previousColumn = column;
       const cellOpen = openMarkupWithout(cell, [], { r: cellName(newRow, column) });
       const inner =
@@ -10606,7 +10472,7 @@ function patchDeleteRows(source: Uint8Array, at: number, count: number): Uint8Ar
 function patchDeleteColumns(source: Uint8Array, at: number, count: number): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   refuseInsertDrawing(root, '列');
   const bandEnd = at + count - 1;
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
@@ -10722,7 +10588,7 @@ function patchDeleteColumns(source: Uint8Array, at: number, count: number): Uint
 
   // <sheetData>: keep every row; drop cells inside the band, move the rest left.
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   if (
     data.children.some((node) =>
       node.kind === 'element'
@@ -10730,13 +10596,13 @@ function patchDeleteColumns(source: Uint8Array, at: number, count: number): Uint
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+    throw new OfficeError('operationUnsupported', '工作表数据包含不支持的内容。');
   const output: string[] = [];
   let previousRow = 0;
   for (const row of directChildren(data, SHEET, 'row')) {
     const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行索引无效。');
     previousRow = number;
     if (
       row.children.some((node) =>
@@ -10745,7 +10611,7 @@ function patchDeleteColumns(source: Uint8Array, at: number, count: number): Uint
           : node.kind !== 'text' || node.text.trim() !== ''
       )
     )
-      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+      throw new OfficeError('operationUnsupported', '工作表行包含不支持的内容。');
     const cells = directChildren(row, SHEET, 'c');
     let touches = false;
     const positions: number[] = [];
@@ -10754,10 +10620,10 @@ function patchDeleteColumns(source: Uint8Array, at: number, count: number): Uint
       const reference = attr(cell, 'r');
       const position = reference ? cellPosition(reference) : null;
       if (reference && (!position || position.row !== number))
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
       const column = position ? position.column : previousColumn + 1;
       if (column <= previousColumn)
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
       previousColumn = column;
       positions.push(column);
       if (column >= at) touches = true;
@@ -10960,7 +10826,7 @@ function patchInsertCells(
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   refuseInsertDrawing(root, '单元格');
   refuseInsertInlineReferences(root, '单元格');
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
@@ -10984,7 +10850,7 @@ function patchInsertCells(
   refuseStraddlingReferences(root, at, axis);
 
   const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', '工作表没有可编辑的 sheet 数据。');
   if (
     data.children.some((node) =>
       node.kind === 'element'
@@ -10992,7 +10858,7 @@ function patchInsertCells(
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+    throw new OfficeError('operationUnsupported', '工作表数据包含不支持的内容。');
 
   // Map the old cell position to its new one, or drop it.
   const relocate = (row: number, column: number): { row: number; column: number } | null => {
@@ -11028,7 +10894,7 @@ function patchInsertCells(
   for (const row of directChildren(data, SHEET, 'row')) {
     const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+      throw new OfficeError('packageInvalid', '工作表的行索引无效。');
     previousRow = number;
     if (
       row.children.some((node) =>
@@ -11037,7 +10903,7 @@ function patchInsertCells(
           : node.kind !== 'text' || node.text.trim() !== ''
       )
     )
-      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+      throw new OfficeError('operationUnsupported', '工作表行包含不支持的内容。');
     // Rows never move on either axis: right-shift reorders each row's cells,
     // and down-shift pushes only the rows' in-band cells down while the row
     // heights, hidden flags and out-of-band cells stay. So the row keeps its
@@ -11049,10 +10915,10 @@ function patchInsertCells(
       const reference = attr(cell, 'r');
       const position = reference ? cellPosition(reference) : null;
       if (reference && (!position || position.row !== number))
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
       const column = position ? position.column : previousColumn + 1;
       if (column <= previousColumn)
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+        throw new OfficeError('packageInvalid', '工作表的单元格引用无效。');
       previousColumn = column;
       const target = relocate(number, column);
       if (!target) continue;
@@ -11180,10 +11046,7 @@ function refreshFormulaCaches(
           )
       )
     )
-      throw new OfficeError(
-        'operationUnsupported',
-        'Shared or array formulas cannot be safely recalculated.'
-      );
+      throw new OfficeError('operationUnsupported', '共享公式或数组公式无法安全重算。');
     const cache = child(element, 'v');
     const value = calculated.get((attr(element, 'r') ?? '').toUpperCase());
     if (value && attr(element, 't') !== value.type)
@@ -11217,7 +11080,7 @@ function refreshFormulaCaches(
 function copyXlsxThemeParts(document: Uint8Array, themeBytes: Uint8Array): Uint8Array {
   const themePack = new OoxmlPackage(themeBytes);
   if (!themePack.has('xl/styles.xml'))
-    throw new OfficeError('packageInvalid', 'Spreadsheet theme is missing styles.');
+    throw new OfficeError('packageInvalid', '工作表主题缺少样式。');
   const encoder = new TextEncoder();
   let next = new OoxmlPackage(document).replace('xl/styles.xml', themePack.part('xl/styles.xml'));
   const sheetPack = new OoxmlPackage(next);
@@ -11268,7 +11131,7 @@ function placeExcelTable(
       columnCount: bounds.right - bounds.left + 1
     })
   )
-    throw new OfficeError('unsupportedFeature', 'Sparse worksheet exceeds the safe edit range.');
+    throw new OfficeError('unsupportedFeature', '稀疏工作表超出安全编辑范围。');
   // Excel refuses a table whose range covers a merged cell: the merge and the
   // table's own merge semantics cannot coexist, and Excel offers to remove the
   // table on open. Reject it here instead of writing a package it will repair.
@@ -11293,7 +11156,7 @@ function placeExcelTable(
   const relSource = archive.has(relPart) ? archive.part(relPart) : undefined;
   const relRoot = relSource ? parseXml(relSource) : undefined;
   if (relRoot && (relRoot.ns !== PACKAGE_REL || relRoot.localName !== 'Relationships'))
-    throw new OfficeError('packageInvalid', 'Worksheet relationships root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表 relationships 根元素无效。');
   const relationships = relRoot ? directChildren(relRoot, PACKAGE_REL, 'Relationship') : [];
   for (const tablePart of tableParts ? directChildren(tableParts, SHEET, 'tablePart') : []) {
     const relation = relationships.find((item) => attr(item, 'Id') === attr(tablePart, 'id', REL));
@@ -11305,14 +11168,14 @@ function placeExcelTable(
       attr(relation, 'TargetMode') === 'External' ||
       /[\\:?#]/.test(target)
     )
-      throw new OfficeError('packageInvalid', 'Existing table relationship is invalid.');
+      throw new OfficeError('packageInvalid', '已有表格关系无效。');
     const part = target.startsWith('/')
       ? target.slice(1)
       : posix.normalize(posix.join('xl/worksheets', target));
     if (!part.startsWith('xl/tables/') || !archive.has(part))
-      throw new OfficeError('packageInvalid', 'Existing table part is invalid.');
+      throw new OfficeError('packageInvalid', '已有表格部件无效。');
     const existing = rangeBounds(attr(parseXml(archive.part(part)), 'ref') ?? '');
-    if (!existing) throw new OfficeError('packageInvalid', 'Existing table range is invalid.');
+    if (!existing) throw new OfficeError('packageInvalid', '已有表格区域无效。');
     if (
       existing.left <= bounds.right &&
       existing.right >= bounds.left &&
@@ -11350,7 +11213,7 @@ function placeExcelTable(
   for (const part of archive.names().filter((name) => /^xl\/tables\/[^/]+\.xml$/.test(name))) {
     const root = parseXml(archive.part(part));
     if (root.ns !== SHEET || root.localName !== 'table')
-      throw new OfficeError('packageInvalid', 'Existing table root is invalid.');
+      throw new OfficeError('packageInvalid', '已有表格根元素无效。');
     const name = attr(root, 'displayName');
     if (name) usedNames.add(name);
     usedIds.add(Number(attr(root, 'id')));
@@ -12082,7 +11945,7 @@ function excelChartStyle(archive: OoxmlPackage): number | undefined {
 /** Remove only this drawing instance; retain package parts that may be shared. */
 function deleteExcelChart(archive: OoxmlPackage, entry: SheetEntry, chartId: string): Uint8Array {
   if (!linkedSheetParts(archive, entry).charts.some((chart) => chart.chartId === chartId))
-    throw new OfficeError('targetMissing', 'Chart not found on this worksheet.');
+    throw new OfficeError('targetMissing', '此工作表中未找到该图表。');
   const rels = new TextDecoder().decode(
     archive.part(`xl/worksheets/_rels/${posix.basename(entry.part)}.rels`)
   );
@@ -12101,7 +11964,7 @@ function deleteExcelChart(archive: OoxmlPackage, entry: SheetEntry, chartId: str
         return '';
       }
     );
-  if (!found) throw new OfficeError('operationUnsupported', 'Chart anchor cannot be deleted.');
+  if (!found) throw new OfficeError('operationUnsupported', '图表锚点不可删除。');
   // Remove the relationship only when no remaining drawing object uses it.
   const replacements: Record<string, Uint8Array> = { [part]: new TextEncoder().encode(xml) };
   if (!xml.includes(`r:id="${chartId}"`)) {
@@ -12123,7 +11986,7 @@ function moveExcelChart(
   command: Extract<CellEdit, { type: 'moveChart' }>
 ): Uint8Array {
   if (!linkedSheetParts(archive, entry).charts.some((chart) => chart.chartId === command.chartId))
-    throw new OfficeError('targetMissing', 'Chart not found on this worksheet.');
+    throw new OfficeError('targetMissing', '此工作表中未找到该图表。');
   const relationships = new TextDecoder().decode(
     archive.part(`xl/worksheets/_rels/${posix.basename(entry.part)}.rels`)
   );
@@ -12157,7 +12020,7 @@ function moveExcelChart(
           )
         : Math.max(1, ((heights.get(index + 1) ?? defaultRow) * 4) / 3);
     if (!Number.isFinite(pixels) || pixels <= 0)
-      throw new OfficeError('packageInvalid', 'Worksheet dimensions are invalid.');
+      throw new OfficeError('packageInvalid', '工作表的尺寸无效。');
     return Math.round(pixels * 9525);
   };
   const shift = (xml: string, axis: 'col' | 'row', delta: number) => {
@@ -12171,7 +12034,7 @@ function moveExcelChart(
       index >= limit ||
       !Number.isSafeInteger(offset)
     )
-      throw new OfficeError('packageInvalid', 'Chart anchor is invalid.');
+      throw new OfficeError('packageInvalid', '图表锚点无效。');
     while (offset < 0 && index > 0) offset += size(axis, --index);
     if (offset < 0) {
       delta -= offset;
@@ -12179,8 +12042,7 @@ function moveExcelChart(
     }
     while (offset >= size(axis, index)) {
       offset -= size(axis, index++);
-      if (index >= limit)
-        throw new OfficeError('operationInvalid', 'Chart exceeds the worksheet boundary.');
+      if (index >= limit) throw new OfficeError('operationInvalid', '图表超出工作表边界。');
     }
     return {
       delta,
@@ -12214,7 +12076,7 @@ function moveExcelChart(
       });
     }
   );
-  if (!found) throw new OfficeError('operationUnsupported', 'Chart anchor cannot be moved.');
+  if (!found) throw new OfficeError('operationUnsupported', '图表锚点不可移动。');
   return archive.replace(drawingPart, new TextEncoder().encode(updated));
 }
 
@@ -12233,7 +12095,7 @@ function placeExcelChart(
       columnCount: bounds.right - bounds.left + 1
     })
   )
-    throw new OfficeError('unsupportedFeature', 'Sparse worksheet exceeds the safe edit range.');
+    throw new OfficeError('unsupportedFeature', '稀疏工作表超出安全编辑范围。');
   const kind = command.chartType ?? 'column';
   let id = 1;
   while (archive.has(`xl/charts/chart${id}.xml`)) id += 1;
@@ -12403,10 +12265,9 @@ function placeSheetHyperlink(
   const cellRef = cellName(position.row, position.column);
   const root = parseXml(archive.part(entry.part));
   if (root.ns !== SHEET || root.localName !== 'worksheet')
-    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+    throw new OfficeError('packageInvalid', '工作表根元素无效。');
   const containers = directChildren(root, SHEET, 'hyperlinks');
-  if (containers.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple hyperlink groups.');
+  if (containers.length > 1) throw new OfficeError('packageInvalid', '工作表存在多个超链接分组。');
   const container = containers[0];
   const existing = container ? directChildren(container, SHEET, 'hyperlink') : [];
   if (
@@ -12417,7 +12278,7 @@ function placeSheetHyperlink(
         : node.kind !== 'text' || node.text.trim() !== ''
     )
   )
-    throw new OfficeError('operationUnsupported', 'Hyperlink group has unsupported content.');
+    throw new OfficeError('operationUnsupported', '超链接分组包含不支持的内容。');
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   const raw = (element: XmlElement): string =>
@@ -13412,7 +13273,7 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
     required: ['type', 'sheetId'],
     additionalProperties: false,
     description:
-      'Color a worksheet tab, or clear it by omitting color. The fill is written to sheetPr/tabColor, where Excel reads it. Errors: Spreadsheet tab color is invalid.',
+      'Color a worksheet tab, or clear it by omitting color. The fill is written to sheetPr/tabColor, where Excel reads it. Errors: 工作表标签颜色无效。',
     properties: {
       type: { const: 'setSheetTabColor' },
       sheetId: { type: 'string' },
@@ -13758,7 +13619,7 @@ export class XlsxFormatEngine {
     const safety = workbookSafety(archive);
     const window = windowFor(target);
     if (target && !catalog.some((sheet) => sheet.id === target.sheetId))
-      throw new OfficeError('targetMissing', 'Worksheet not found.');
+      throw new OfficeError('targetMissing', '未找到工作表。');
     const sheets: Record<string, unknown>[] = [];
     let rows = 0;
     let protectedWorkbook = safety.protected;
@@ -14078,12 +13939,12 @@ export class XlsxFormatEngine {
 
   search(content: Uint8Array, query: string, rawTarget?: unknown): XlsxResult {
     if (query === '' || [...query].length > 256 || !validCellText(query))
-      throw new OfficeError('operationInvalid', 'Spreadsheet search text is invalid.');
+      throw new OfficeError('operationInvalid', '工作表的搜索文本无效。');
     const target = parseTarget(rawTarget);
     const archive = new OoxmlPackage(content);
     const catalog = workbookSheets(archive);
     if (target && !catalog.some((sheet) => sheet.id === target.sheetId))
-      throw new OfficeError('targetMissing', 'Worksheet not found.');
+      throw new OfficeError('targetMissing', '未找到工作表。');
     const strings = sharedStrings(archive);
     const locations: Record<string, unknown>[] = [];
     let matchCount = 0;
@@ -14163,7 +14024,7 @@ export class XlsxFormatEngine {
     const draft = !theme && sheetDraft && /^[a-f0-9]{64}$/.test(sheetDraft) ? sheetDraft : '';
     const name = title.trim() || '未命名工作簿';
     if (!validCellText(name))
-      throw new OfficeError('operationInvalid', 'Spreadsheet title contains invalid XML text.');
+      throw new OfficeError('operationInvalid', '工作表标题包含无效的 XML 文本。');
     const encoder = new TextEncoder();
     const parts = {
       '[Content_Types].xml':
@@ -14217,8 +14078,7 @@ export class XlsxFormatEngine {
     if (draft) document = attachXlsxTheme(document, encoder.encode(draftTheme));
     if (isOfficeThemeId(theme)) {
       const styles = officePlatform().style?.('xlsx', theme);
-      if (!styles)
-        throw new OfficeError('operationInvalid', 'Spreadsheet style set is not installed.');
+      if (!styles) throw new OfficeError('operationInvalid', '未安装工作表样式集。');
       const colors = themeVariantColors(theme, variant);
       let styled = styles;
       if (colors) {
@@ -14233,7 +14093,7 @@ export class XlsxFormatEngine {
       }
       document = copyXlsxThemeParts(document, styled);
     } else if (variant) {
-      throw new OfficeError('operationInvalid', 'Unknown spreadsheet theme.');
+      throw new OfficeError('operationInvalid', '未知的工作表主题。');
     }
     return { document, metadata: { kind: 'xlsx', title: name, state: 'created' } };
   }
@@ -14257,7 +14117,7 @@ export class XlsxFormatEngine {
         // and named ranges do not constrain it — only a protected workbook or
         // worksheet does, matching rename and delete.
         if (workbookStructureSafety(archive, catalog).protected)
-          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+          throw new OfficeError('operationUnsupported', '工作簿受保护且为只读。');
         const moved = moveWorkbookSheet(archive, catalog, command.sheetId, command.toIndex);
         if (moved) updated = moved;
         continue;
@@ -14267,13 +14127,13 @@ export class XlsxFormatEngine {
         // intact, so only a protected workbook blocks it — the same rule that
         // governs moving a tab.
         if (workbookStructureSafety(archive, catalog).protected)
-          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+          throw new OfficeError('operationUnsupported', '工作簿受保护且为只读。');
         const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
-        if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
+        if (index < 0) throw new OfficeError('targetMissing', '未找到工作表。');
         const selected = catalog[index]!;
         if (selected.visibility === command.visibility) continue;
         if (selected.visibility === 'veryHidden')
-          throw new OfficeError('operationUnsupported', 'This worksheet is marked very hidden.');
+          throw new OfficeError('operationUnsupported', '此工作表被标记为深度隐藏。');
         const workbook = setWorkbookSheetVisibility(
           archive.part('xl/workbook.xml'),
           index,
@@ -14291,9 +14151,9 @@ export class XlsxFormatEngine {
         // A tab color is a worksheet-local decoration; it does not touch
         // formulas, parts or references, so only a protected workbook blocks it.
         if (workbookSafety(archive).protected)
-          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+          throw new OfficeError('operationUnsupported', '工作簿受保护且为只读。');
         const entry = catalog.find((sheet) => sheet.id === command.sheetId);
-        if (!entry) throw new OfficeError('targetMissing', 'Worksheet not found.');
+        if (!entry) throw new OfficeError('targetMissing', '未找到工作表。');
         updated = archive.replace(
           entry.part,
           patchSheetTabColor(archive.part(entry.part), command.color)
@@ -14304,7 +14164,7 @@ export class XlsxFormatEngine {
         // Defined names are workbook-global; a protected workbook blocks the edit
         // the same way it blocks every other structural change.
         if (workbookSafety(archive).protected)
-          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+          throw new OfficeError('operationUnsupported', '工作簿受保护且为只读。');
         const workbook =
           command.type === 'setDefinedName'
             ? patchDefinedName(archive.part('xl/workbook.xml'), command.name, command.refersTo)
@@ -14316,7 +14176,7 @@ export class XlsxFormatEngine {
         // Calculation mode is workbook-global and touches only calcPr, so a
         // protected workbook is the only blocker.
         if (workbookSafety(archive).protected)
-          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+          throw new OfficeError('operationUnsupported', '工作簿受保护且为只读。');
         // Ask Excel to refresh cached results on open so a switch to manual
         // never leaves stale values behind.
         updated = archive.replace(
@@ -14333,7 +14193,7 @@ export class XlsxFormatEngine {
       ) {
         const safety = workbookStructureSafety(archive, catalog);
         if (safety.protected)
-          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+          throw new OfficeError('operationUnsupported', '工作簿受保护且为只读。');
         // Charts, tables, pivots and external links no longer lock a rename:
         // the rename rewrites their formulas and source attributes too. Delete
         // is a per-sheet decision (#378): only the objects the sheet owns and
@@ -14343,11 +14203,11 @@ export class XlsxFormatEngine {
         if (command.type === 'duplicateSheet' && !safety.structureSafe)
           throw new OfficeError(
             'operationUnsupported',
-            'Workbook has charts, tables, pivot caches, or external links.'
+            '工作簿包含图表、表格、数据透视缓存或外部链接。'
           );
         if (command.type === 'deleteSheet') {
           const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
-          if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
+          if (index < 0) throw new OfficeError('targetMissing', '未找到工作表。');
           const entry = catalog[index]!;
           const context = sheetDeleteContext(archive, catalog);
           const plan = sheetDeletionPlan(archive, catalog, index, context, safety.protected);
@@ -14473,20 +14333,17 @@ export class XlsxFormatEngine {
         if (command.type === 'duplicateSheet') {
           const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
           const original = catalog[index];
-          if (!original) throw new OfficeError('targetMissing', 'Worksheet not found.');
+          if (!original) throw new OfficeError('targetMissing', '未找到工作表。');
           const relationPart = posix.join(
             original.part.slice(0, original.part.lastIndexOf('/')),
             '_rels',
             `${posix.basename(original.part)}.rels`
           );
           if (archive.has(relationPart))
-            throw new OfficeError(
-              'operationUnsupported',
-              'Worksheet has related parts that cannot be safely copied.'
-            );
+            throw new OfficeError('operationUnsupported', '工作表包含无法安全复制的关联部件。');
           const name = command.name ?? nextCopyName(original.name, catalog);
           if (catalog.some((sheet) => sheet.name.toLowerCase() === name.toLowerCase()))
-            throw new OfficeError('operationInvalid', 'Worksheet name already exists.');
+            throw new OfficeError('operationInvalid', '工作表名称已存在。');
           const identity = nextWorksheetIdentity(archive, catalog);
           const relationship = appendWorksheetRelationship(
             archive.part('xl/_rels/workbook.xml.rels'),
@@ -14529,7 +14386,7 @@ export class XlsxFormatEngine {
               (command.type === 'addSheet' || sheet.id !== command.sheetId)
           )
         )
-          throw new OfficeError('operationInvalid', 'Worksheet name already exists.');
+          throw new OfficeError('operationInvalid', '工作表名称已存在。');
         if (command.type === 'addSheet') {
           const identity = nextWorksheetIdentity(archive, catalog);
           const relationship = appendWorksheetRelationship(
@@ -14557,7 +14414,7 @@ export class XlsxFormatEngine {
           });
         } else {
           const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
-          if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
+          if (index < 0) throw new OfficeError('targetMissing', '未找到工作表。');
           const previous = catalog[index]!.name;
           if (previous === command.name) continue;
           const dependent = renameDependentParts(archive);
@@ -14592,7 +14449,7 @@ export class XlsxFormatEngine {
         continue;
       }
       const entry = catalog.find((sheet) => sheet.id === command.sheetId);
-      if (!entry) throw new OfficeError('targetMissing', 'Worksheet not found.');
+      if (!entry) throw new OfficeError('targetMissing', '未找到工作表。');
       const safety = workbookSafety(archive);
       const hasExternalLinks = archive.names().some((name) => name.startsWith('xl/externalLinks/'));
       const hasCalcChain = archive.has('xl/calcChain.xml');
@@ -14682,13 +14539,9 @@ export class XlsxFormatEngine {
           !chartMerge &&
           !chartFilter)
       )
-        throw new OfficeError(
-          'operationUnsupported',
-          'Workbook has protected or structured content.'
-        );
+        throw new OfficeError('operationUnsupported', '工作簿包含受保护或结构化内容。');
       const parsed = sheetData(archive, entry, sharedStrings(archive));
-      if (parsed.protected)
-        throw new OfficeError('operationUnsupported', 'Protected worksheet is read-only.');
+      if (parsed.protected) throw new OfficeError('operationUnsupported', '受保护的工作表为只读。');
       if (pivotOnly) refusePivotWrite(placeablePivots, command);
       let replacement: Uint8Array;
       if (command.type === 'setCellStyle' || command.type === 'setRangeStyle') {
@@ -14701,10 +14554,7 @@ export class XlsxFormatEngine {
             columnCount: bounds.right - bounds.left + 1
           })
         )
-          throw new OfficeError(
-            'unsupportedFeature',
-            'Sparse worksheet exceeds the safe edit range.'
-          );
+          throw new OfficeError('unsupportedFeature', '稀疏工作表超出安全编辑范围。');
         let patch: XlsxStylePatch;
         if (command.type === 'setRangeStyle') patch = command.style;
         else {
@@ -14761,10 +14611,7 @@ export class XlsxFormatEngine {
             columnCount: bounds.right - bounds.left + 1
           })
         )
-          throw new OfficeError(
-            'unsupportedFeature',
-            'Sparse worksheet exceeds the safe edit range.'
-          );
+          throw new OfficeError('unsupportedFeature', '稀疏工作表超出安全编辑范围。');
         const sheet = patchAutoFilter(archive.part(entry.part), bounds, command.enabled);
         const workbook = patchFilterName(
           archive.part('xl/workbook.xml'),
@@ -14991,10 +14838,7 @@ export class XlsxFormatEngine {
             columnCount: 1
           })
         )
-          throw new OfficeError(
-            'unsupportedFeature',
-            'Sparse worksheet exceeds the safe edit range.'
-          );
+          throw new OfficeError('unsupportedFeature', '稀疏工作表超出安全编辑范围。');
         replacement = patchRowHeight(archive.part(entry.part), command.row, command.height);
       } else if (command.type === 'setDefaultRowHeight') {
         replacement = patchDefaultRowHeight(archive.part(entry.part), command.height);
@@ -15027,16 +14871,13 @@ export class XlsxFormatEngine {
             columnCount: 1
           })
         )
-          throw new OfficeError(
-            'unsupportedFeature',
-            'Sparse worksheet exceeds the safe edit range.'
-          );
+          throw new OfficeError('unsupportedFeature', '稀疏工作表超出安全编辑范围。');
         for (const merge of parsed.mergedCells) {
           const [start, end] = merge.split(':');
           const topLeft = start ? cellPosition(start) : null;
           const bottomRight = end ? cellPosition(end) : topLeft;
           if (!topLeft || !bottomRight)
-            throw new OfficeError('operationUnsupported', 'Worksheet merge range is invalid.');
+            throw new OfficeError('operationUnsupported', '工作表的合并区域无效。');
           if (
             position.row >= topLeft.row &&
             position.row <= bottomRight.row &&
@@ -15044,7 +14885,7 @@ export class XlsxFormatEngine {
             position.column <= bottomRight.column &&
             (position.row !== topLeft.row || position.column !== topLeft.column)
           )
-            throw new OfficeError('operationInvalid', 'Cell is inside a merged range.');
+            throw new OfficeError('operationInvalid', '单元格位于合并区域内。');
         }
         if (command.type === 'setTableCell') {
           refuseOutsideInput(archive.part('xl/workbook.xml'), entry.name, [position]);
@@ -15192,7 +15033,7 @@ export class XlsxFormatEngine {
         } else updated = archive.replace(entry.part, sheet);
         continue;
       } else {
-        throw new OfficeError('operationUnsupported', 'Spreadsheet command is not mounted yet.');
+        throw new OfficeError('operationUnsupported', '工作表命令尚未挂载。');
       }
       updated = archive.replace(entry.part, replacement);
     }
@@ -15252,7 +15093,7 @@ export class XlsxFormatEngine {
   }
 
   compose(): never {
-    throw new OfficeError('operationUnsupported', 'Spreadsheet composition is not mounted yet.');
+    throw new OfficeError('operationUnsupported', '工作表组合尚未挂载。');
   }
 }
 

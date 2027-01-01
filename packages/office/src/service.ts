@@ -196,10 +196,10 @@ function sourceNameFromTitle(title: string, format: OfficeFormat): string {
     const detected = formatForFilename(title);
     if (detected === 'text' || detected === 'markdown')
       throw invalidRequest(
-        `This filename requires format '${detected}', not 'code'. Retry create with the same title and format '${detected}'; no document was created.`
+        `该文件名需要 format 为 '${detected}'，而不是 'code'。请使用相同的标题和 format '${detected}' 重试 create；未创建任何文档。`
       );
     if (utf8ByteLength(title) > 255 || !validDocumentSourceName(title) || detected !== 'code')
-      throw invalidRequest('code creation requires a portable source filename');
+      throw invalidRequest('code 创建需要可移植的源文件名');
     return title;
   }
   const extension = FORMATS[format].extension;
@@ -1425,7 +1425,7 @@ export class OfficeService {
       !options.installationAuthorizer
     )
       throw invalidRequest(
-        'office: service requires store, attachments, compute and installation authorizer'
+        'office: service 需要 store、attachments、compute 和 installation authorizer'
       );
     this.now = options.now ?? (() => new Date());
   }
@@ -1751,7 +1751,7 @@ export class OfficeService {
     if (!allowed)
       throw new OfficeServiceError(
         'permission_denied',
-        `installation ${context.installationId} is not authorized for ${operation}`
+        `安装 ${context.installationId} 未获授权执行 ${operation}`
       );
     // Read old idempotency receipts without changing their request digest.
     // A new creation still requires a format below, before any document write.
@@ -1891,7 +1891,7 @@ export class OfficeService {
           return {
             ...docx,
             formatCapabilities: [docx],
-            note: 'Capabilities for the selected Word document. Use the exact commandSchemas fields. Text ranges count Unicode scalars across paragraph text; images do not contribute characters. The sealed selection still controls read and write authority.'
+            note: '所选 Word 文档的能力。请使用确切的 commandSchemas 字段。文本范围按段落文本的 Unicode 标量计数；图片不计入字符。密封选择仍控制读写权限。'
           };
         }
         return capabilitiesView();
@@ -1937,7 +1937,7 @@ export class OfficeService {
           if (!FORMATS[requested].available || requested === 'pdf')
             throw new OfficeServiceError(
               'unsupported_feature',
-              `format "${requested}" creation is pending P14-5c`,
+              `格式 "${requested}" 的创建尚待 P14-5c`,
               { format: requested }
             );
         } else if (
@@ -2581,7 +2581,7 @@ export class OfficeService {
         )
           throw reviewScope('office：所选修订已过期。');
       }
-      throw conflict(`base version/digest does not match document version ${document.version}`);
+      throw conflict(`基础版本/摘要与文档版本 ${document.version} 不匹配`);
     }
 
     if (operation === 'inspect') {
@@ -2805,7 +2805,7 @@ export class OfficeService {
       if (!isPlainObject(state.metadata) || state.metadata['editable'] !== true)
         throw new OfficeServiceError(
           'unsupported_feature',
-          'This PDF is read-only; undo, redo and proposal confirmation are unavailable.'
+          '该 PDF 为只读；撤销、重做和提案确认不可用。'
         );
     }
     if (operation === 'render') {
@@ -2863,7 +2863,7 @@ export class OfficeService {
           wordImageTarget['imageId'].length < 1 ||
           wordImageTarget['imageId'].length > 256)
       )
-        throw invalidRequest('Choose a Word image blockId and imageId returned by inspect.');
+        throw invalidRequest('请选择 inspect 返回的 Word 图片 blockId 和 imageId。');
       if (
         wordImageTarget &&
         reviews.length &&
@@ -3143,7 +3143,7 @@ export class OfficeService {
       (Number(args['baseVersion'] ?? 0) !== document.version ||
         String(args['baseDigest'] ?? '') !== document.digest)
     )
-      throw conflict(`base version/digest does not match document version ${document.version}`);
+      throw conflict(`基础版本/摘要与文档版本 ${document.version} 不匹配`);
     const result = await computeForFormat({
       operation: 'apply',
       content: document.content,
@@ -3233,8 +3233,7 @@ export class OfficeService {
       });
     }
     // Model invocations cannot self-approve (legacy human/model split).
-    if (context.source === 'model')
-      throw invalidRequest('model invocations cannot confirm proposals');
+    if (context.source === 'model') throw invalidRequest('模型调用无法确认提案');
     const metadata = (proposal.metadata ?? {}) as { commands?: unknown; reviewScopes?: unknown };
     const commands = Array.isArray(metadata.commands) ? metadata.commands : [];
     const sourcePartial = parsed.sourcePartialConfirm && isSourceFormat(format);
@@ -4076,7 +4075,7 @@ export class OfficeService {
     const metadata = { ...(rendered.metadata as Record<string, unknown>) };
     const svg = metadata['svg'];
     if (typeof svg !== 'string' || svg.length === 0)
-      throw invalidRequest('office: render produced no preview bytes');
+      throw invalidRequest('office: render 未生成预览字节');
     const content = officeBytes(svg);
     assertDocumentResources(content.length, 'Office 文件处理');
     const digest = documentDigest(content);
@@ -4130,7 +4129,7 @@ export class OfficeService {
       mediaType = metadata['imageMediaType'] as 'image/png' | 'image/jpeg';
       name = mediaType === 'image/png' ? 'word-image.png' : 'word-image.jpg';
     } else {
-      throw invalidRequest('office: render produced no preview bytes');
+      throw invalidRequest('office: render 未生成预览字节');
     }
     assertDocumentResources(content.length, 'Office 文件处理');
     const digest = documentDigest(content);
@@ -4274,7 +4273,7 @@ function capabilitiesView(format?: OfficeFormat): Record<string, unknown> {
           ? { commands: ['patchSourceRange', 'replaceSourceText'] }
           : {})
       })),
-    note: 'Choose create.format explicitly (docx for Word, xlsx for spreadsheets, pptx for presentations). create.title sets the filename stem. For Word, supply create.plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} to save the full document atomically in revision 1. For other formats or existing documents, write the body with compose or transact using the returned documentId, version and digest. Inspect to verify. Only use formats reported by this host. PDF creation is not supported. Excel cells, named styles, tables and charts are writable through the xlsx commandSchemas. Sorting is not mounted.'
+    note: '请显式指定 create.format（Word 用 docx，电子表格用 xlsx，演示文稿用 pptx）。create.title 设置文件名主干。对于 Word，提供 create.plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} 可在修订 1 中原子地保存完整文档。对于其他格式或已有文档，请使用返回的 documentId、version 和 digest 通过 compose 或 transact 写入正文。用 inspect 验证。只使用本宿主报告的格式。不支持创建 PDF。Excel 单元格、命名样式、表格和图表可通过 xlsx commandSchemas 写入。排序功能未挂载。'
   };
   if (!format) return view;
   const selected = view.formatCapabilities.find((entry) => entry.format === format);

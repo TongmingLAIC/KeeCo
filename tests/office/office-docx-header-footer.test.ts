@@ -230,7 +230,7 @@ describe('insertHeaderFooter', () => {
       { type: 'insertHeaderFooter', target: 'header', text: 'x', blockId: 'p1' },
       { type: 'insertHeaderFooter', target: 'header', text: 42 }
     ])
-      expect(() => engine.apply(document, [command])).toThrow(/header\/footer text|invalid/i);
+      expect(() => engine.apply(document, [command])).toThrow(/页眉\/页脚文本|无效/i);
   });
 
   it('exposes a matching JSON schema', () => {

@@ -342,7 +342,7 @@ export function createMobileNativeBridgeHost(
           request.key,
           nativeBridgeFailure(
             'mobile_bridge_protocol_incompatible',
-            `client speaks protocol v${request.protocol.major}.${request.protocol.minor}, host speaks v${protocol.major}.${protocol.minor}`
+            `客户端协议为 v${request.protocol.major}.${request.protocol.minor}，宿主协议为 v${protocol.major}.${protocol.minor}`
           )
         );
       }
@@ -359,7 +359,7 @@ export function createMobileNativeBridgeHost(
           request.key,
           nativeBridgeFailure(
             'mobile_bridge_malformed_envelope',
-            `${request.operation} does not accept afterCursor`
+            `${request.operation} 不接受 afterCursor`
           )
         );
       }

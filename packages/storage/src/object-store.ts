@@ -46,7 +46,7 @@ export function assertStoreKey(key: string): void {
     // eslint-disable-next-line no-control-regex -- control bytes are exactly what must be rejected in keys
     /[\x00-\x1f]/.test(key)
   ) {
-    throw new ObjectStoreError(`Invalid object key: ${JSON.stringify(key)}`, 'invalid_key');
+    throw new ObjectStoreError(`对象键无效：${JSON.stringify(key)}`, 'invalid_key');
   }
 }
 

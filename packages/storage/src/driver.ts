@@ -151,7 +151,7 @@ const DRIVER_MEMBERS: readonly (keyof SqliteDriverPort)[] = [
  */
 export function assertSqliteDriverShape(candidate: unknown): asserts candidate is SqliteDriverPort {
   if (typeof candidate !== 'object' || candidate === null) {
-    throw new SqliteOwnerError('sqlite_driver_shape', 'SQLite driver must be an object');
+    throw new SqliteOwnerError('sqlite_driver_shape', 'SQLite 驱动必须是对象');
   }
   const record = candidate as Record<string, unknown>;
   const missing: string[] = [];
@@ -160,10 +160,7 @@ export function assertSqliteDriverShape(candidate: unknown): asserts candidate i
   }
   if (typeof record['path'] !== 'string') missing.push('path');
   if (missing.length) {
-    throw new SqliteOwnerError(
-      'sqlite_driver_shape',
-      `SQLite driver is missing members: ${missing.join(', ')}`
-    );
+    throw new SqliteOwnerError('sqlite_driver_shape', `SQLite 驱动缺少成员：${missing.join(', ')}`);
   }
 }
 

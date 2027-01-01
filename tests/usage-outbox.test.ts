@@ -141,7 +141,7 @@ function outboxContract(
       await flusher.flushOnce(); // attempt 1
       await new Promise((resolveWait) => setTimeout(resolveWait, 20));
       await flusher.flushOnce(); // attempt 2 → parked
-      expect(errors.some((m) => m.includes('parked'))).toBe(true);
+      expect(errors.some((m) => m.includes('搁置'))).toBe(true);
       // Parked rows stay visible (pending) but far-future: not flushed again.
       expect(await outbox.pendingCount()).toBe(1);
       expect(await flusher.flushOnce()).toBe(0);

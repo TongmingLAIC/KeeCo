@@ -52,7 +52,7 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // Surface to the console so the operational detail is not lost; a
     // production telemetry hook could forward this further.
-    console.error('PageErrorBoundary caught a render error', error, info.componentStack);
+    console.error('PageErrorBoundary 捕获到渲染错误', error, info.componentStack);
     reportFrontendError(error, 'page_boundary');
     // A module that cannot be fetched is often the first sign of an outage.
     if (isPageModuleLoadError(error)) reportServiceOutage();

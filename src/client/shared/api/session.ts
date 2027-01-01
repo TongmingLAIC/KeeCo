@@ -71,7 +71,7 @@ export async function runSessionAttempt<T>(work: (attempt: number) => Promise<T>
 export function requestLoginCredentials<T>(request: () => Promise<T>): Promise<T> {
   return runSessionAttempt(async (attempt) => {
     const result = await request();
-    if (generation !== attempt) throw new DOMException('Session changed', 'AbortError');
+    if (generation !== attempt) throw new DOMException('会话已变更', 'AbortError');
     return result;
   });
 }

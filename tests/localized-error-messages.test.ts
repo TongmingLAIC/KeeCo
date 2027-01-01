@@ -171,7 +171,12 @@ import {
 import { manifestPackageSupply } from '@keeco/imports/local-preview';
 import { parseManifest } from '@keeco/imports/manifest';
 import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
-import { ObjectStoreError, S3ObjectStore, StorageEngineError } from '@keeco/storage';
+import {
+  ObjectStoreError,
+  S3ObjectStore,
+  StorageEngineError,
+  assertStoreKey
+} from '@keeco/storage';
 import { parseAgentSkill, parseStandaloneSkillPackage } from '@keeco/imports';
 import { SyncWatermarkWindow, decodeCursor, normalizeSyncSelection } from '@keeco/session';
 import { AutomationDispatcher, nextOccurrence } from '@keeco/automation';
@@ -354,6 +359,16 @@ import { FAKE_AUTHORITY_ACCOUNT, FakeAuthoritySource } from './interaction/helpe
 import { activateAction, makeSpec, testScope } from './interaction/helpers/fixtures.js';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox, SecretsError, generateMasterKey } from '@keeco/secrets';
+import { MAX_LOGO_BYTES, normalizeAndValidateProfile, validateAsset } from '@keeco/branding';
+import { admitMedia, defaultMediaLimits } from '@keeco/interaction-runtime';
+import {
+  validateMobileNativeOperationPayload,
+  validateMobileNativePayload,
+  validateMobileNativeRequestEnvelope
+} from '@keeco/contracts/mobile-native-bridge';
+import { finishRefusal } from '../packages/execution-plane/src/harness/conditional-finish.js';
+import { createMobileShellHost } from '../apps/mobile/host/shell-host.js';
+import { createMobileHttpPendingWriter } from '../apps/mobile/src/index.js';
 import {
   ExecutionPublicationService,
   LiveExecutorRegistry,
@@ -408,7 +423,12 @@ import {
   toolResultToReceiptFacts,
   type RunApprovalRouteContext
 } from '@keeco/execution-plane';
-import { AgentPlatformError, releaseDigest } from '@keeco/agent-platform';
+import {
+  AgentPlatformError,
+  decodeCandidateConfigurationSnapshot,
+  decodeValidationEvidenceSnapshot,
+  releaseDigest
+} from '@keeco/agent-platform';
 import {
   CatalogError,
   GatewayAccess,
@@ -465,7 +485,7 @@ import {
   parseOpenAICompatibleMessage,
   parseXfyunRTASRMessage
 } from '@keeco/asr';
-import { RedisNamespace, createRateLimiter } from '@keeco/redis';
+import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
 import { parseZip, zipFromParts } from '@keeco/zip/node';
 import { parseLegacyImportCliArgs } from '@keeco/model-gateway';
 import { parseLegacyArchiveCliArgs } from '@keeco/traces';
@@ -17255,5 +17275,229 @@ describe('localized round5 package, runtime and client messages', () => {
       '插件 SQL 使用了未声明的表 missing：select * from missing'
     );
     expect(() => assertOwnTables('-- hi\nselect 1', new Set())).toThrow('包含注释');
+  });
+});
+
+describe('localized round6 package, mobile and client messages', () => {
+  it('localizes branding profile and asset policy messages', () => {
+    const profile = {
+      companyName: 'Acme',
+      companyShortName: 'Acme',
+      productName: 'Acme',
+      productShortName: 'Acme',
+      loginCardSubtitle: '欢迎',
+      loginStoryLines: ['第一行'],
+      adminTitle: '管理',
+      appTitle: 'Acme',
+      defaultLocale: 'zh-CN',
+      themeColor: '#7C3AED',
+      copyrightText: '',
+      supportEmail: '',
+      supportUrl: '',
+      privacyUrl: '',
+      termsUrl: '',
+      icpNumber: ''
+    };
+    expect(() =>
+      normalizeAndValidateProfile({ ...profile, supportUrl: 'ftp://acme.test' })
+    ).toThrow('支持与法律条款 URL 必须使用 http 或 https 且不能包含凭据');
+    expect(() => normalizeAndValidateProfile({ ...profile, companyName: ' ' })).toThrow(
+      '公司、产品、登录页与浏览器标题字段必填且不能超过 120 个字符'
+    );
+    expect(() => normalizeAndValidateProfile({ ...profile, defaultLocale: 'xx-XX' })).toThrow(
+      'default_locale 无效'
+    );
+    expect(() => normalizeAndValidateProfile({ ...profile, themeColor: 'purple' })).toThrow(
+      'theme_color 必须是六位十六进制颜色'
+    );
+    expect(() =>
+      normalizeAndValidateProfile({ ...profile, copyrightText: 'x'.repeat(121) })
+    ).toThrow('版权、支持邮箱与 ICP 字段不能超过 120 个字符');
+    expect(() =>
+      normalizeAndValidateProfile({
+        ...profile,
+        supportUrl: 'https://' + 'a'.repeat(300) + '.test'
+      })
+    ).toThrow('支持与法律条款 URL 不能超过 300 个字符');
+    expect(() => normalizeAndValidateProfile({ ...profile, loginStoryLines: [] })).toThrow(
+      'login_story_lines 必须包含 1 到 12 行'
+    );
+    expect(() =>
+      normalizeAndValidateProfile({ ...profile, loginStoryLines: ['x'.repeat(121)] })
+    ).toThrow('每条登录故事行不能超过 120 个字符');
+    expect(() => normalizeAndValidateProfile({ ...profile, loginStoryLines: [' ', ''] })).toThrow(
+      'login_story_lines 必须包含非空行'
+    );
+    expect(() => normalizeAndValidateProfile({ ...profile, supportEmail: 'bad' })).toThrow(
+      'support_email 无效'
+    );
+    expect(() => validateAsset('logo', 'image/png', new Uint8Array())).toThrow('品牌素材为空');
+    expect(() => validateAsset('logo', 'image/png', new Uint8Array(MAX_LOGO_BYTES + 1))).toThrow(
+      '品牌素材超出该槽位的字节上限'
+    );
+    expect(() => validateAsset('logo', 'image/svg+xml', new Uint8Array([1, 2, 3]))).toThrow(
+      '仅支持 PNG、JPEG、WebP 或网站图标 ICO 图片'
+    );
+    expect(() =>
+      validateAsset('favicon', 'image/png', new Uint8Array([0, 0, 1, 0, ...new Array(20).fill(0)]))
+    ).toThrow('声明的图片类型与实际图片内容不符');
+    expect(() =>
+      validateAsset(
+        'logo',
+        'image/png',
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+      )
+    ).toThrow('PNG 内容格式无效：');
+  });
+
+  it('localizes media admission and authority ceiling messages', async () => {
+    const attachments = {
+      write: async () => ({ attachmentId: 'att-1' })
+    } as never;
+    const refused = (result: { outcome: string; error?: { message: string } }) =>
+      result.outcome === 'refused' ? result.error?.message : undefined;
+    expect(
+      refused(
+        await admitMedia({
+          ownerSubjectId: 'u',
+          runId: 'r',
+          mimeType: 'image/png',
+          base64: 'A'.repeat(20),
+          attachments,
+          limits: { ...defaultMediaLimits(), maxBytes: 4 }
+        })
+      )
+    ).toContain('base64 载荷');
+    expect(
+      refused(
+        await admitMedia({
+          ownerSubjectId: 'u',
+          runId: 'r',
+          mimeType: 'image/tiff',
+          base64: 'AAAA',
+          attachments
+        })
+      )
+    ).toBe('媒体类型 image/tiff 不在允许的范围内');
+    expect(
+      refused(
+        await admitMedia({
+          ownerSubjectId: 'u',
+          runId: 'r',
+          mimeType: 'image/png',
+          base64: '!!!',
+          attachments
+        })
+      )
+    ).toBe('载荷为空');
+    expect(
+      refused(
+        await admitMedia({
+          ownerSubjectId: 'u',
+          runId: 'r',
+          mimeType: 'image/png',
+          base64: Buffer.from([1, 2, 3]).toString('base64'),
+          attachments
+        })
+      )
+    ).toBe('载荷不是可识别的图片容器');
+  });
+
+  it('localizes conditional finish refusals', () => {
+    expect(
+      finishRefusal({
+        runId: 'r',
+        calls: [],
+        callId: 'c',
+        args: { summary: 'done' },
+        settles: () => true,
+        interrupted: true
+      })?.result.error.message
+    ).toContain('本次结束已作废');
+    expect(
+      finishRefusal({
+        runId: 'r',
+        calls: [],
+        callId: 'c',
+        args: { summary: 'done', ifVerified: {} },
+        settles: () => true,
+        interrupted: false
+      })?.result.error.message
+    ).toContain('使用 ifVerified 时');
+  });
+
+  it('localizes mobile shell host, sqlite driver and bridge messages', async () => {
+    expect(() => createMobileShellHost(null as never)).toThrow(
+      '移动端 shell 宿主 options 必须是对象'
+    );
+    expect(() =>
+      createMobileShellHost({
+        environment: { secureContext: true, online: true, shell: 'pwa' },
+        request: 'x' as never,
+        now: () => 0
+      })
+    ).toThrow('移动端 shell 宿主 request 必须是函数');
+    expect(() =>
+      createMobileShellHost({
+        environment: { secureContext: true, online: true, shell: 'pwa' },
+        request: async () => ({}),
+        now: () => 0
+      })
+    ).toThrow('M0 shell 需要缓存：请提供 cache 端口或 privateFiles 绑定');
+    expect(validateMobileNativePayload('x')).toMatchObject({
+      ok: false,
+      failure: { detail: 'payload 必须是普通对象或 null' }
+    });
+    expect(validateMobileNativeOperationPayload('host.describe', { extra: true })).toMatchObject({
+      ok: false,
+      failure: { detail: 'host.describe 不接受载荷' }
+    });
+    expect(validateMobileNativeOperationPayload('host.events', { topic: 3 })).toMatchObject({
+      ok: false,
+      failure: { detail: 'topic 必须是 1 到 128 个字符的字符串' }
+    });
+    expect(validateMobileNativeRequestEnvelope({})).toMatchObject({
+      ok: false,
+      failure: { detail: '请求信封必须是 kind 为 "request" 的对象' }
+    });
+  });
+
+  it('localizes agent platform snapshot and config messages', () => {
+    expect(() => decodeCandidateConfigurationSnapshot(null)).toThrow('候选配置快照格式无效');
+    expect(() => decodeCandidateConfigurationSnapshot({})).toThrow('候选配置快照 schema 不匹配');
+    expect(() => decodeValidationEvidenceSnapshot(null, 'sha256:x')).toThrow(
+      '验证证据快照格式无效'
+    );
+    expect(() => assertStoreKey('/abs')).toThrow('对象键无效："/abs"');
+    expect(() => configSchema.parse({ personal: { dataRoot: 'relative' } })).toThrow(
+      'personal.dataRoot 必须是绝对路径'
+    );
+  });
+
+  it('localizes storage engine and driver messages', () => {
+    expect(() =>
+      configSchema.parse({ personal: { dataRoot: '/ok', workspaceRoot: 'rel' } })
+    ).toThrow('personal.workspaceRoot 必须是绝对路径');
+  });
+
+  it('localizes redis address and mobile pending transport messages', async () => {
+    await expect(connectRedis({ address: 'bad' })).rejects.toThrow(
+      'Redis 地址必须为 host:port（IPv6 加方括号）；请检查 redis.address 设置'
+    );
+    const writer = createMobileHttpPendingWriter({
+      resolveTarget: () => ({ url: 'not-a-url' })
+    });
+    await expect(
+      writer.send({
+        id: 'e1',
+        key: 'k1',
+        target: 't',
+        body: '{}',
+        createdAt: 0,
+        attempts: 0,
+        state: 'pending',
+        quarantine: null
+      })
+    ).rejects.toThrow('目标路由不是绝对 URL');
   });
 });

@@ -256,15 +256,15 @@ export async function inspectPgTransactionBound(
   const serverVersionNum = Number.isFinite(version) ? version : null;
   const timeoutMs = parsePgIntervalMs(row?.['timeout']);
   const reasons: string[] = [];
-  if (serverVersionNum === null) reasons.push('server_version_num is unreadable');
+  if (serverVersionNum === null) reasons.push('无法读取 server_version_num');
   else if (serverVersionNum < 170000)
-    reasons.push(`PostgreSQL 17 or newer is required (server ${serverVersionNum})`);
-  if (timeoutMs === null) reasons.push('transaction_timeout is disabled (0)');
-  else if (!Number.isFinite(timeoutMs)) reasons.push('transaction_timeout is unreadable');
-  else if (timeoutMs <= 0) reasons.push('transaction_timeout must be positive');
+    reasons.push(`需要 PostgreSQL 17 或更高版本（当前服务端 ${serverVersionNum}）`);
+  if (timeoutMs === null) reasons.push('transaction_timeout 已禁用（0）');
+  else if (!Number.isFinite(timeoutMs)) reasons.push('无法读取 transaction_timeout');
+  else if (timeoutMs <= 0) reasons.push('transaction_timeout 必须为正数');
   else if (timeoutMs > maxTransactionDurationMs)
     reasons.push(
-      `transaction_timeout (${timeoutMs}ms) exceeds the declared horizon (${maxTransactionDurationMs}ms)`
+      `transaction_timeout（${timeoutMs}ms）超出声明的时限（${maxTransactionDurationMs}ms）`
     );
   return {
     serverVersionNum,

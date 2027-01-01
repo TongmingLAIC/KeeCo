@@ -58,7 +58,7 @@ export class KernelStorage implements KernelPort<'storage'> {
   open(installation: KernelInstallation): Storage {
     const plugin = pluginOf(installation);
     const connected = () => {
-      if (!this.target) throw new KernelRefusal('unavailable', 'Storage is not ready here.');
+      if (!this.target) throw new KernelRefusal('unavailable', '此宿主的存储尚未就绪。');
       return this.target;
     };
     const transact = <T>(
@@ -86,7 +86,7 @@ export class KernelStorage implements KernelPort<'storage'> {
         const target = connected();
         const tables = new Set(this.tables(plugin));
         if (!tables.size)
-          throw new KernelRefusal('denied', 'Only a plugin shipped with a release has tables.');
+          throw new KernelRefusal('denied', '只有随发布版本附带的插件才拥有数据表。');
         return transact(call, (query, owner) =>
           run({
             owner: owner.id,
@@ -111,7 +111,7 @@ export class KernelStorage implements KernelPort<'storage'> {
           run: (query: Query, owner: KernelOwner, vault: KernelVault) => Promise<R>
         ) => {
           const vault = await connected().vault?.();
-          if (!vault) throw new KernelRefusal('unavailable', 'This host has no encryption key.');
+          if (!vault) throw new KernelRefusal('unavailable', '此宿主没有加密密钥。');
           return transact(call, (query, owner) => run(query, owner, vault));
         };
         const record = (row: Row, owner: string, vault: KernelVault) => {
@@ -124,8 +124,7 @@ export class KernelStorage implements KernelPort<'storage'> {
           };
         };
         const key = (owner: KernelOwner, id: string) => [plugin, owner.id, name, id];
-        const changed = () =>
-          new KernelRefusal('conflict', `The record in ${name} changed since it was read.`);
+        const changed = () => new KernelRefusal('conflict', `${name} 中的记录在读取后已发生变化。`);
         return {
           get: (call, id) =>
             sealed(call, async (query, owner, vault) => {

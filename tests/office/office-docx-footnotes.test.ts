@@ -104,7 +104,7 @@ describe('insertFootnote / insertEndnote', () => {
       { type: 'insertFootnote', blockId: 'p2', at: -1, text: 'a' },
       { type: 'insertFootnote', blockId: 'p2', text: 'a', extra: true }
     ])
-      expect(() => engine.apply(document, [command as never])).toThrow(/note|invalid|characters/i);
+      expect(() => engine.apply(document, [command as never])).toThrow(/批注|无效|字符/i);
   });
 
   it('writes the reference run with the document prefix, not a hard-coded w:', () => {

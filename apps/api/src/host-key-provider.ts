@@ -1138,10 +1138,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
       this.timeoutMs
     );
     if (result === null || typeof result !== 'object') {
-      throw new HostKeyError(
-        'host_control_protocol_error',
-        'vault.get returned an unexpected result.'
-      );
+      throw new HostKeyError('host_control_protocol_error', 'vault.get 返回了意外结果。');
     }
     const masterKey = (result as { masterKey?: unknown }).masterKey;
     if (typeof masterKey !== 'string' || !isCanonicalMasterKey(masterKey)) {

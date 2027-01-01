@@ -99,7 +99,7 @@ export class KernelJobs implements KernelPort<'jobs'> {
       statement: (owner: KernelOwner, now: string) => [string, EngineValue[]],
       renewing = false
     ) => {
-      if (!this.target) throw new KernelRefusal('unavailable', 'Jobs are not ready here.');
+      if (!this.target) throw new KernelRefusal('unavailable', '此宿主的任务功能尚未就绪。');
       const { engine, admission } = this.target;
       const apply = async (owner: KernelOwner, tx: StorageTransaction) => {
         const result = await tx.query(...statement(owner, await tx.now()));

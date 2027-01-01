@@ -231,7 +231,7 @@ export class GenuiSurfaces {
       return {
         outcome: 'refused',
         code: 'invalid_request',
-        message: `${error instanceof Error ? error.message.slice(0, 800) : 'Invalid A2UI stream.'} A2UI v0.9 uses a flat components array: Column/Row children are ID strings. TextField requires label and value; initialize data with updateDataModel. Button uses child referencing a Text component, not label.`
+        message: `${error instanceof Error ? error.message.slice(0, 800) : 'A2UI 流无效。'} A2UI v0.9 uses a flat components array: Column/Row children are ID strings. TextField requires label and value; initialize data with updateDataModel. Button uses child referencing a Text component, not label.`
       };
     }
     const surfaceId =

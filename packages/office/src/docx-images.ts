@@ -68,8 +68,7 @@ export class WordImageReader {
     for (const relation of directChildren(root, PACKAGE_REL, 'Relationship')) {
       const id = attr(relation, 'Id') ?? '';
       if (!id || id.length > 256 || !(attr(relation, 'Type') ?? '').endsWith('/image')) continue;
-      if (this.relations.has(id))
-        throw new OfficeError('packageInvalid', 'Duplicate Word image relationship.');
+      if (this.relations.has(id)) throw new OfficeError('packageInvalid', 'Word 图片关系重复。');
       const external = attr(relation, 'TargetMode') === 'External';
       this.relations.set(id, {
         external,
@@ -167,7 +166,7 @@ export class WordImageReader {
           }
         });
         if (images.length + Math.max(1, embedded.length) > 200)
-          throw new OfficeError('packageRejected', 'Word paragraph has too many images.');
+          throw new OfficeError('packageRejected', 'Word 段落包含过多图片。');
         for (const imageId of embedded.length ? embedded : ['']) {
           const relation = this.relations.get(imageId);
           const reason =
@@ -203,13 +202,10 @@ export class WordImageReader {
   render(imageId: string) {
     const relation = this.relations.get(imageId);
     if (!relation || relation.external || !relation.path || !this.archive.has(relation.path))
-      throw new OfficeError('targetMissing', 'Embedded Word image is unavailable.');
+      throw new OfficeError('targetMissing', '嵌入的 Word 图片不可用。');
     const imageBytes = this.archive.part(relation.path);
     if (imageBytes.length > 8 * 1024 * 1024)
-      throw new OfficeError(
-        'operationUnsupported',
-        'Word image exceeds the preview size limit; the original is preserved.'
-      );
+      throw new OfficeError('operationUnsupported', 'Word 图片超出预览大小上限；原图已保留。');
     try {
       const valid = validateImage(imageBytes);
       return {
@@ -221,7 +217,7 @@ export class WordImageReader {
     } catch {
       throw new OfficeError(
         'operationUnsupported',
-        'Word image is not a supported PNG/JPEG preview; the original is preserved.'
+        'Word 图片不是受支持的 PNG/JPEG 预览；原图已保留。'
       );
     }
   }

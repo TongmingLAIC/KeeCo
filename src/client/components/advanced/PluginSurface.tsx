@@ -249,7 +249,7 @@ export function SlotOutlet<N extends SlotName>({
         installationId,
         bundledPluginKey,
         ...(silent
-          ? { onConflict: (cell: string) => console.error('Ambiguous session extension', cell) }
+          ? { onConflict: (cell: string) => console.error('会话扩展归属不明确', cell) }
           : {}),
         eligible: (entry) => {
           if (entryId !== undefined && (entry.declaration !== handle.token || entry.id !== entryId))
@@ -290,7 +290,7 @@ export function SlotOutlet<N extends SlotName>({
             return !matches || matches(propsFor(entry.source?.bundledPluginKey));
           } catch (error) {
             if (!silent) throw error;
-            console.error('Session extension matching failed', error);
+            console.error('会话扩展匹配失败', error);
             return false;
           }
         }

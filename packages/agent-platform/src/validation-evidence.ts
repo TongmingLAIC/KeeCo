@@ -179,7 +179,7 @@ export function normalizeValidationFindings(values: readonly ValidationFinding[]
       finding.message.length > 2048 ||
       containsSensitiveMaterial(finding.path + finding.expected + finding.actual + finding.message)
     )
-      evidenceInvalid('validation finding is invalid');
+      evidenceInvalid('验证发现项无效');
   }
   findings.sort((left, right) => {
     const a = findingSortKey(left);
@@ -254,7 +254,7 @@ export function newValidationEvidence(input: {
     payloadDigest === '' ||
     actor === ''
   )
-    evidenceInvalid('validation evidence requires a complete identity');
+    evidenceInvalid('验证证据需要完整身份');
   if (
     !isValidPluginDigest(candidateDigest) ||
     !isValidPluginDigest(environmentFingerprint) ||
@@ -263,17 +263,17 @@ export function newValidationEvidence(input: {
     !isSafeEvidenceIdentity(executor) ||
     !isSafeEvidenceIdentity(policyRevision)
   )
-    evidenceInvalid('validation evidence identity is invalid');
+    evidenceInvalid('验证证据身份无效');
   if (input.result !== 'passed' && input.result !== 'failed' && input.result !== 'inconclusive')
-    evidenceInvalid('validation evidence result is invalid');
+    evidenceInvalid('验证证据结果无效');
   const { findings, reasonCodes } = normalizeValidationFindings(input.findings);
   if (input.result !== 'passed' && findings.length === 0)
-    evidenceInvalid('failed validation evidence requires findings');
+    evidenceInvalid('失败的验证证据必须包含发现项');
   let expiresAt: Date | null = null;
   if (input.expiresAt !== null) {
     const value = new Date(input.expiresAt.getTime());
     if (Number.isNaN(value.getTime()) || value.getTime() <= input.now.getTime())
-      evidenceInvalid('validation evidence expiry is invalid');
+      evidenceInvalid('验证证据过期时间无效');
     expiresAt = value;
   }
   const base = {
@@ -305,7 +305,7 @@ export function encodeValidationEvidenceSnapshot(
   value: ValidationEvidenceRecord
 ): Record<string, unknown> {
   if (validationEvidenceDigest(value) !== value.evidenceDigest)
-    evidenceInvalid('validation evidence snapshot does not match its digest');
+    evidenceInvalid('验证证据快照与其摘要不匹配');
   return JSON.parse(
     stableStringify({
       schemaVersion: VALIDATION_EVIDENCE_SCHEMA_V1,
@@ -354,23 +354,22 @@ export function decodeValidationEvidenceSnapshot(
   expectedEvidenceDigest: string
 ): ValidationEvidenceRecord {
   if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot))
-    evidenceInvalid('validation evidence snapshot is malformed');
+    evidenceInvalid('验证证据快照格式无效');
   const wire = snapshot as Record<string, unknown>;
   for (const key of Object.keys(wire)) {
-    if (!SNAPSHOT_KEYS.has(key))
-      evidenceInvalid(`validation evidence snapshot has unknown field '${key}'`);
+    if (!SNAPSHOT_KEYS.has(key)) evidenceInvalid(`验证证据快照包含未知字段 '${key}'`);
   }
   if (wire['schemaVersion'] !== VALIDATION_EVIDENCE_SCHEMA_V1)
-    evidenceInvalid('validation evidence snapshot schema mismatch');
+    evidenceInvalid('验证证据快照 schema 不匹配');
   try {
     const expiresAtRaw = wire['expiresAt'];
     const expiresAt =
       expiresAtRaw === null || expiresAtRaw === undefined ? null : new Date(expiresAtRaw as string);
     if (expiresAt !== null && Number.isNaN(expiresAt.getTime()))
-      evidenceInvalid('validation evidence snapshot expiresAt is invalid');
+      evidenceInvalid('验证证据快照 expiresAt 无效');
     const createdAt = new Date(wire['createdAt'] as string);
     if (typeof wire['createdAt'] !== 'string' || Number.isNaN(createdAt.getTime()))
-      evidenceInvalid('validation evidence snapshot createdAt is invalid');
+      evidenceInvalid('验证证据快照 createdAt 无效');
     const record: ValidationEvidenceRecord = {
       tenantId: wire['tenantId'] as string,
       id: wire['id'] as string,
@@ -400,11 +399,10 @@ export function decodeValidationEvidenceSnapshot(
       createdAt
     };
     const digest = validationEvidenceDigest(record);
-    if (digest !== expectedEvidenceDigest)
-      evidenceInvalid('validation evidence snapshot digest drifted from the stored digest');
+    if (digest !== expectedEvidenceDigest) evidenceInvalid('验证证据快照摘要与存储摘要发生偏移');
     return { ...record, evidenceDigest: digest };
   } catch (error) {
     if (error instanceof AgentPlatformError) throw error;
-    evidenceInvalid('validation evidence snapshot field types are invalid');
+    evidenceInvalid('验证证据快照字段类型无效');
   }
 }

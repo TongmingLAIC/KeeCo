@@ -49,7 +49,7 @@ export class OoxmlPackage {
 
   part(name: string): Uint8Array {
     const entry = this.entries.get(name);
-    if (!entry) throw new OfficeError('packageInvalid', `Office package is missing ${name}.`);
+    if (!entry) throw new OfficeError('packageInvalid', `Office 包缺少 ${name}。`);
     return officeBytes(readPartBytes(entry, this.host));
   }
 
@@ -74,7 +74,7 @@ export class OoxmlPackage {
   removeParts(names: readonly string[]): Uint8Array {
     const removed = new Set(names);
     if (removed.size !== names.length || removed.size === 0)
-      throw new OfficeError('operationInvalid', 'Office part removal list is invalid.');
+      throw new OfficeError('operationInvalid', 'Office 部件移除列表无效。');
     for (const name of removed) this.part(name);
     const updated = writeZip({
       entries: this.archive.entries.filter((entry) => !removed.has(entry.name)),

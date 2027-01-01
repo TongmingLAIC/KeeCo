@@ -95,7 +95,7 @@ async function readLimited(response: Response, maxBytes: number): Promise<Uint8A
     throw new ProviderHttpError(
       'provider_response_too_large',
       response.status,
-      'model provider response exceeded size limit'
+      '模型提供方响应超过大小上限'
     );
   }
   if (!response.body) return new Uint8Array(0);
@@ -112,7 +112,7 @@ async function readLimited(response: Response, maxBytes: number): Promise<Uint8A
         throw new ProviderHttpError(
           'provider_response_too_large',
           response.status,
-          'model provider response exceeded size limit'
+          '模型提供方响应超过大小上限'
         );
       }
       chunks.push(value);
@@ -131,12 +131,8 @@ export function classifyHttpStatus(status: number): ProviderHttpError {
       status === 401 ? '模型认证失败，请检查模型连接凭据。' : '当前账号无权调用此模型。'
     );
   if (status >= 300 && status < 400)
-    return new ProviderHttpError(
-      'provider_redirect',
-      status,
-      `model provider redirected with HTTP ${status}`
-    );
-  return new ProviderHttpError('provider_http_error', status, `model provider HTTP ${status}`);
+    return new ProviderHttpError('provider_redirect', status, `模型提供方重定向到 HTTP ${status}`);
+  return new ProviderHttpError('provider_http_error', status, `模型提供方 HTTP ${status}`);
 }
 
 function rejectedOutputMaximum(error: unknown, envelope: unknown): number | undefined {
@@ -492,7 +488,7 @@ async function send(
       throw new ProviderHttpError(
         'provider_response_too_large',
         response.status,
-        'model provider response exceeded size limit'
+        '模型提供方响应超过大小上限'
       );
     }
     return {
@@ -513,7 +509,7 @@ async function send(
       throw new ProviderHttpError(
         'provider_invalid_response',
         response.status,
-        'model provider returned an illegal JSON body'
+        '模型提供方返回了非法 JSON 主体'
       );
     return {
       kind: 'json',
@@ -524,11 +520,7 @@ async function send(
     if (error instanceof ProviderHttpError) throw error;
     if (timeout.aborted || input.request.signal?.aborted)
       throw classifyAbort(signal, input.timeoutMs);
-    throw new ProviderHttpError(
-      'provider_invalid_response',
-      0,
-      'model provider returned a non-JSON body'
-    );
+    throw new ProviderHttpError('provider_invalid_response', 0, '模型提供方返回了非 JSON 主体');
   }
 }
 

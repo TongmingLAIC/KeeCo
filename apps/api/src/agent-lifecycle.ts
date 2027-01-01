@@ -116,7 +116,7 @@ function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply)
 function queryOf(request: FastifyRequest, field: string): string {
   const query = request.query as Record<string, string | undefined>;
   const value = query[field]?.trim();
-  if (!value) throw new AgentPlatformError('agent_invalid', `${field} query is required`);
+  if (!value) throw new AgentPlatformError('agent_invalid', `缺少 ${field} 查询参数`);
   return value;
 }
 

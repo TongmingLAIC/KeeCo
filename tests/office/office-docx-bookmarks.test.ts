@@ -116,17 +116,17 @@ it('rejects a mismatched range, a duplicate name, an invalid name and a name col
     engine.apply(source(), [
       { type: 'setBookmark', blockId: 'p2', start: 0, count: 1, expectedText: '错', name: 'A' }
     ])
-  ).toThrow(/no longer matches/);
+  ).toThrow(/不再与其文本匹配/);
   expect(() =>
     engine.apply(withBookmark, [
       { type: 'setBookmark', blockId: 'p2', start: 1, count: 1, expectedText: '😀', name: 'a' }
     ])
-  ).toThrow(/already exists/);
+  ).toThrow(/已存在于该段落中/);
   expect(() =>
     engine.apply(source(), [
       { type: 'setBookmark', blockId: 'p2', start: 0, count: 1, expectedText: '前', name: '1bad' }
     ])
-  ).toThrow(/bookmark/i);
+  ).toThrow(/书签/i);
 });
 
 it('keeps unrelated package parts byte-identical', () => {
@@ -154,13 +154,13 @@ it('rejects a bookmark name already used by another paragraph', () => {
     engine.apply(withMark, [
       { type: 'setBookmark', blockId: 'p3', start: 0, count: 3, expectedText: 'BBB', name: 'Mark' }
     ])
-  ).toThrow(/already exists/);
+  ).toThrow(/已存在于该文档中/);
   // The check is case-insensitive, matching Word's own bookmark rules.
   expect(() =>
     engine.apply(withMark, [
       { type: 'setBookmark', blockId: 'p3', start: 0, count: 3, expectedText: 'BBB', name: 'mark' }
     ])
-  ).toThrow(/already exists/);
+  ).toThrow(/已存在于该文档中/);
   // A distinct name in the other paragraph still succeeds.
   const ok = engine.apply(withMark, [
     { type: 'setBookmark', blockId: 'p3', start: 0, count: 3, expectedText: 'BBB', name: 'Other' }

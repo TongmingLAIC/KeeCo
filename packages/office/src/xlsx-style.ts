@@ -63,7 +63,7 @@ export interface XlsxStylePatch {
 
 export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-    throw new OfficeError('operationInvalid', 'Spreadsheet style must be an object.');
+    throw new OfficeError('operationInvalid', '工作表样式必须是对象。');
   const value = raw as Record<string, unknown>;
   const validText = (item: unknown, max: number, empty = false) =>
     typeof item === 'string' &&
@@ -149,7 +149,7 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
     !Object.keys(value).length ||
     Object.entries(value).some(([key, item]) => !Object.hasOwn(tests, key) || !tests[key]!(item))
   )
-    throw new OfficeError('operationInvalid', 'Spreadsheet style property is invalid.');
+    throw new OfficeError('operationInvalid', '工作表样式属性无效。');
   if (typeof value['styleName'] === 'string' && Object.keys(value).length > 1)
     throw new OfficeError('operationInvalid', '样式名不能和其它样式项一起写。');
   return value as XlsxStylePatch;
@@ -190,8 +190,7 @@ export function xlsxStylePart(archive: OoxmlPackage): string | undefined {
   const entries = directChildren(root, PKG, 'Relationship').filter(
     (node) => attr(node, 'Type') === REL
   );
-  if (entries.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has multiple style relationships.');
+  if (entries.length > 1) throw new OfficeError('packageInvalid', '工作簿包含多个样式关系。');
   const entry = entries[0];
   if (!entry) return undefined;
   const target = attr(entry, 'Target') ?? '';
@@ -205,7 +204,7 @@ export function xlsxStylePart(archive: OoxmlPackage): string | undefined {
     path.startsWith('../') ||
     !archive.has(path)
   )
-    throw new OfficeError('packageInvalid', 'Workbook style relationship is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿样式关系无效。');
   return path;
 }
 
@@ -272,8 +271,7 @@ function edited(
       current.ns === NS &&
       Object.hasOwn(replacements, current.localName)
     ) {
-      if (seen.has(current.localName))
-        throw new OfficeError('packageInvalid', 'Duplicate style properties.');
+      if (seen.has(current.localName)) throw new OfficeError('packageInvalid', '样式属性重复。');
       seen.add(current.localName);
       pieces.push(pending.get(current.localName) ?? '');
       pending.delete(current.localName);
@@ -346,14 +344,13 @@ export class XlsxStyleRegistry {
     }
     this.root = parseXml(source);
     if (this.root.ns !== NS || this.root.localName !== 'styleSheet')
-      throw new OfficeError('packageInvalid', 'Workbook styles root is invalid.');
+      throw new OfficeError('packageInvalid', '工作簿样式根元素无效。');
     for (const [group, member] of Object.entries(MEMBERS)) {
       const containers = children(this.root, group);
-      if (containers.length > 1)
-        throw new OfficeError('packageInvalid', 'Duplicate style collection.');
+      if (containers.length > 1) throw new OfficeError('packageInvalid', '样式集合重复。');
       const nodes = containers[0] ? children(containers[0], member) : [];
       if (nodes.length > 65_000)
-        throw new OfficeError('unsupportedFeature', 'Style collection exceeds the edit budget.');
+        throw new OfficeError('unsupportedFeature', '样式集合超出编辑预算。');
       const records = nodes.map((node) => definition(source, node));
       this.records.set(group, records);
       this.appended.set(group, []);
@@ -378,7 +375,7 @@ export class XlsxStyleRegistry {
       ? children(child(this.root, group)!, MEMBERS[group]!).length
       : 0;
     if (originals + additions.length >= 65_000)
-      throw new OfficeError('unsupportedFeature', 'Style collection exceeds the edit budget.');
+      throw new OfficeError('unsupportedFeature', '样式集合超出编辑预算。');
     additions.push(xml);
     const index = originals + additions.length - 1;
     indexes.set(xml, index);
@@ -389,15 +386,14 @@ export class XlsxStyleRegistry {
     const cached = this.cache.get(style);
     if (cached !== undefined) return cached;
     const base = this.records.get('cellXfs')![style];
-    if (!base) throw new OfficeError('packageInvalid', 'Cell style index is invalid.');
+    if (!base) throw new OfficeError('packageInvalid', '单元格样式索引无效。');
     const parent = this.records.get('cellStyleXfs')![Number(attr(base.node, 'xfId') ?? 0)];
     const component = (group: string, key: string, apply: string): Definition => {
       const owner =
         ['0', 'false'].includes(attr(base.node, apply) ?? '') && parent ? parent.node : base.node;
       const id = Number(attr(owner, key) ?? (parent ? attr(parent.node, key) : undefined) ?? 0);
       const record = this.records.get(group)![id];
-      if (!record)
-        throw new OfficeError('packageInvalid', 'Cell style component index is invalid.');
+      if (!record) throw new OfficeError('packageInvalid', '单元格样式组件索引无效。');
       return record;
     };
     const attributes: Record<string, string> = {};
@@ -587,7 +583,7 @@ export class XlsxStyleRegistry {
           ? Number(attr(existing.node, 'numFmtId'))
           : Math.max(163, ...formats.map((record) => Number(attr(record.node, 'numFmtId')))) + 1;
         if (!Number.isInteger(id) || id < 164 || id > 65535)
-          throw new OfficeError('unsupportedFeature', 'Number format IDs exceed the edit budget.');
+          throw new OfficeError('unsupportedFeature', '数字格式 ID 超出编辑预算。');
         if (!existing)
           this.add(
             'numFmts',
@@ -661,7 +657,7 @@ export function prepareXlsxStyles(archive: OoxmlPackage): {
   if (existing) return { path: existing, source: archive.part(existing), parts: {} };
   let path = 'xl/styles.xml';
   for (let index = 1; archive.has(path); index++) {
-    if (index > 1000) throw new OfficeError('unsupportedFeature', 'Too many style package parts.');
+    if (index > 1000) throw new OfficeError('unsupportedFeature', '样式包部件过多。');
     path = `xl/styles${index}.xml`;
   }
   const relationSource = archive.part('xl/_rels/workbook.xml.rels');
@@ -679,7 +675,7 @@ export function prepareXlsxStyles(archive: OoxmlPackage): {
   const contentSource = archive.part('[Content_Types].xml');
   const types = parseXml(contentSource);
   if (relations.ns !== PKG || types.ns !== CT)
-    throw new OfficeError('packageInvalid', 'Workbook package metadata is invalid.');
+    throw new OfficeError('packageInvalid', '工作簿包元数据无效。');
   const append = (source: Uint8Array, node: XmlElement, markup: string): Uint8Array =>
     node.end === node.openEnd
       ? encode(`${open(node)}${markup}</${node.rawName}>`)

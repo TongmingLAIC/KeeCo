@@ -148,8 +148,7 @@ export function buildTrustedNavigationEntries(
     );
   entries.set(workspaceSearchRoute.operation, async (raw) => {
     const parsed = mobileNavigationPayloads['session.search'].safeParse(raw ?? null);
-    if (!parsed.success)
-      throw new TrustedEntryFailure('trusted_payload_invalid', 'invalid navigation request');
+    if (!parsed.success) throw new TrustedEntryFailure('trusted_payload_invalid', '无效的导航请求');
     const owner = await resolveOwner();
     if (owner?.scope.status !== 'active')
       return { ok: false, status: 401, code: 'unauthenticated', message: '请重新打开 KeeCo。' };

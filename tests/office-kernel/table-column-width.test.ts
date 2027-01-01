@@ -48,7 +48,7 @@ it('rejects a column outside the table and a non-positive width', () => {
       ],
       testHost
     )
-  ).toThrow('outside');
+  ).toThrow('超出');
   expect(() =>
     applyCommands(
       source,

@@ -87,7 +87,7 @@ export function openComposition(
     const declaration = releasePluginDeclaration(bundle.supply);
     if (!declaration) continue;
     for (const entry of bundle.entries) {
-      if (contracts.has(entry.id)) throw Error(`Ambiguous Bundle ownership of entry ${entry.id}`);
+      if (contracts.has(entry.id)) throw Error(`条目 ${entry.id} 的 Bundle 归属不明确`);
       contracts.set(entry.id, { name: entry.name, declaration });
     }
   }

@@ -48,8 +48,7 @@ export async function verifyPersistentIdentityCapability(
     return {
       ok: false,
       reason: 'not_configured',
-      detail:
-        'Persistent identity storage is required; configure the local SQLite owner before starting KeeCo',
+      detail: '需要持久化身份存储；请在启动 KeeCo 前配置本地 SQLite 所有者',
       schemaVersion: 0
     };
   }

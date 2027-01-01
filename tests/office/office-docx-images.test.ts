@@ -114,7 +114,7 @@ describe('native Word picture editing', () => {
         [{ type: 'replaceImage', blockId: 'p2', imageId: first.imageId, assetId: 'green' }],
         assets
       )
-    ).toThrow(/ambiguous/);
+    ).toThrow(/不明确/);
     const result = engine.apply(
       shared,
       [
@@ -208,11 +208,11 @@ describe('native Word picture editing', () => {
   test('rejects malformed targets, invalid assets, grapheme splits and outside-paragraph edits', () => {
     const original = source();
     expect(() => engine.apply(original, [{ ...insert, assetId: 'missing' }], assets)).toThrow(
-      /authorized/
+      /已授权/
     );
     expect(() =>
       engine.apply(original, [{ ...insert, arbitraryPath: '../../secret' }], assets)
-    ).toThrow(/requires/);
+    ).toThrow(/需要/);
     const combined = engine.apply(original, [
       { type: 'setTextBody', blockId: 'p2', text: 'a\u0301b' }
     ]).document;

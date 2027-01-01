@@ -28,7 +28,7 @@ function changeAttribute(
   value: string | number
 ): Patch {
   const a = node?.attrs.find((item) => item.localName === name && !item.ns);
-  if (!a) throw new OfficeError('unsupportedFeature', 'Missing native attribute: ' + name);
+  if (!a) throw new OfficeError('unsupportedFeature', '缺少原生属性：' + name);
   const escaped = escapeXmlText(String(value)).replaceAll('"', '&quot;').replaceAll("'", '&apos;');
   return { start: a.valueStart, end: a.valueEnd, bytes: utf8Encode(escaped) };
 }
@@ -73,26 +73,19 @@ export function applyDuplicateElement(
       (element.kind === 'graphicFrame' && table)
     )
   )
-    throw new OfficeError(
-      'unsupportedFeature',
-      'Only ungrouped shapes, pictures and native tables can be duplicated.'
-    );
+    throw new OfficeError('unsupportedFeature', '只有未分组的形状、图片和原生表格可以复制。');
   const bytes = parts.get(element.partName)!;
   const all = elementsByNs(parseXml(bytes), NS.presentation, 'cNvPr');
   const fresh = Math.max(0, ...all.map((p) => Number(attr(p, 'id')))) + 1;
   if (!Number.isSafeInteger(fresh) || fresh > 0xffffffff)
-    throw new OfficeError('packageInvalid', 'Cannot allocate a native shape ID.');
+    throw new OfficeError('packageInvalid', '无法分配原生形状 ID。');
   const identity = elementsByNs(node, NS.presentation, 'cNvPr')[0];
   const patches = [changeAttribute(identity, 'id', fresh), ...identityExtensions(node)];
   if (cmd.name !== undefined) patches.push(changeAttribute(identity, 'name', cmd.name));
   if (cmd.xEmu !== undefined) {
     const xfrm =
       elementsByNs(node, NS.drawing, 'xfrm')[0] ?? elementsByNs(node, NS.presentation, 'xfrm')[0];
-    if (!xfrm)
-      throw new OfficeError(
-        'unsupportedFeature',
-        'The requested clone frame needs an explicit transform.'
-      );
+    if (!xfrm) throw new OfficeError('unsupportedFeature', '请求的复制框架需要显式变换。');
     const off = directChildren(xfrm, NS.drawing, 'off')[0],
       ext = directChildren(xfrm, NS.drawing, 'ext')[0];
     patches.push(
@@ -121,7 +114,7 @@ export function applyTableRow(parts: PartMap, model: DocumentModel, cmd: TableRo
   const shape = nativeElement(parts, element);
   const table = elementsByNs(shape, NS.drawing, 'tbl')[0];
   if (element.parentId || !table)
-    throw new OfficeError('unsupportedFeature', 'An ungrouped native table is required.');
+    throw new OfficeError('unsupportedFeature', '需要未分组的原生表格。');
   // A vertical merge can span rows on either side of the selected row.
   if (
     elementsByNs(table, NS.drawing, 'tc').some(
@@ -130,15 +123,15 @@ export function applyTableRow(parts: PartMap, model: DocumentModel, cmd: TableRo
         ['rowSpan', 'gridSpan'].some((k) => Number(attr(cell, k) ?? 1) !== 1)
     )
   )
-    throw new OfficeError('unsupportedFeature', 'Merged table rows are preserve-only.');
+    throw new OfficeError('unsupportedFeature', '合并的表格行仅可保留。');
   const rows = directChildren(table, NS.drawing, 'tr');
   const row = rows[cmd.row];
-  if (!row) throw new OfficeError('targetMissing', 'Table row is outside the inspected table.');
+  if (!row) throw new OfficeError('targetMissing', '表格行超出所检查的表格。');
   const inserting = cmd.type === 'insertTableRow';
   if (!inserting && rows.length === 1)
-    throw new OfficeError('operationInvalid', 'A table must retain one row.');
+    throw new OfficeError('operationInvalid', '表格必须至少保留一行。');
   const source = inserting ? rows[cmd.sourceRow ?? cmd.row] : row;
-  if (!source) throw new OfficeError('targetMissing', 'Source row is outside the inspected table.');
+  if (!source) throw new OfficeError('targetMissing', '源行超出所检查的表格。');
   const h = Number(attr(source, 'h'));
   const next = element.cyEmu + (inserting ? h : -h);
   if (
@@ -148,7 +141,7 @@ export function applyTableRow(parts: PartMap, model: DocumentModel, cmd: TableRo
     next <= 0 ||
     next > 2147483647
   )
-    throw new OfficeError('unsupportedFeature', 'Invalid table row or frame height.');
+    throw new OfficeError('unsupportedFeature', '表格行或框架高度无效。');
   const xfrm = directChildren(shape, NS.presentation, 'xfrm')[0];
   const ext = xfrm && directChildren(xfrm, NS.drawing, 'ext')[0];
   const bytes = parts.get(element.partName)!;
@@ -169,7 +162,7 @@ export function applyTableColumn(parts: PartMap, model: DocumentModel, cmd: Tabl
   const shape = nativeElement(parts, element);
   const table = elementsByNs(shape, NS.drawing, 'tbl')[0];
   if (element.parentId || !table)
-    throw new OfficeError('unsupportedFeature', 'An ungrouped native table is required.');
+    throw new OfficeError('unsupportedFeature', '需要未分组的原生表格。');
   // A horizontal merge can span columns on either side of the selected column.
   if (
     elementsByNs(table, NS.drawing, 'tc').some(
@@ -178,19 +171,17 @@ export function applyTableColumn(parts: PartMap, model: DocumentModel, cmd: Tabl
         ['rowSpan', 'gridSpan'].some((k) => Number(attr(cell, k) ?? 1) !== 1)
     )
   )
-    throw new OfficeError('unsupportedFeature', 'Merged table columns are preserve-only.');
+    throw new OfficeError('unsupportedFeature', '合并的表格列仅可保留。');
   const grid = directChildren(table, NS.drawing, 'tblGrid')[0];
   const columns = grid ? directChildren(grid, NS.drawing, 'gridCol') : [];
   const target = columns[cmd.column];
-  if (!grid || !target)
-    throw new OfficeError('targetMissing', 'Table column is outside the inspected table.');
+  if (!grid || !target) throw new OfficeError('targetMissing', '表格列超出所检查的表格。');
   const inserting = cmd.type === 'insertTableColumn';
   if (!inserting && columns.length === 1)
-    throw new OfficeError('operationInvalid', 'A table must retain one column.');
+    throw new OfficeError('operationInvalid', '表格必须至少保留一列。');
   const sourceColumn = inserting ? (cmd.sourceColumn ?? cmd.column) : cmd.column;
   const sourceGrid = columns[sourceColumn];
-  if (!sourceGrid)
-    throw new OfficeError('targetMissing', 'Source column is outside the inspected table.');
+  if (!sourceGrid) throw new OfficeError('targetMissing', '源列超出所检查的表格。');
   const w = Number(attr(sourceGrid, 'w'));
   const next = element.cxEmu + (inserting ? w : -w);
   if (
@@ -200,7 +191,7 @@ export function applyTableColumn(parts: PartMap, model: DocumentModel, cmd: Tabl
     next <= 0 ||
     next > 2147483647
   )
-    throw new OfficeError('unsupportedFeature', 'Invalid table column or frame width.');
+    throw new OfficeError('unsupportedFeature', '表格列或框架宽度无效。');
   const xfrm = directChildren(shape, NS.presentation, 'xfrm')[0];
   const ext = xfrm && directChildren(xfrm, NS.drawing, 'ext')[0];
   const bytes = parts.get(element.partName)!;
@@ -215,12 +206,10 @@ export function applyTableColumn(parts: PartMap, model: DocumentModel, cmd: Tabl
   for (const row of directChildren(table, NS.drawing, 'tr')) {
     const cells = directChildren(row, NS.drawing, 'tc');
     const cell = cells[cmd.column];
-    if (!cell)
-      throw new OfficeError('targetMissing', 'Table row is missing the target column cell.');
+    if (!cell) throw new OfficeError('targetMissing', '表格行缺少目标列单元格。');
     if (inserting) {
       const source = cells[sourceColumn];
-      if (!source)
-        throw new OfficeError('targetMissing', 'Source column cell is outside the inspected row.');
+      if (!source) throw new OfficeError('targetMissing', '源列单元格超出所检查的行。');
       patches.push({
         start: cell.end,
         end: cell.end,

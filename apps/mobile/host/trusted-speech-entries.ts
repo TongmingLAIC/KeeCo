@@ -143,7 +143,7 @@ export async function openTrustedSpeech(options: {
     const handler: TrustedEntryHandler = async (raw) => {
       const parsed = mobileSpeechPayloads[operation].safeParse(raw ?? {});
       if (!parsed.success)
-        throw new TrustedEntryFailure('trusted_payload_invalid', 'Invalid speech request');
+        throw new TrustedEntryFailure('trusted_payload_invalid', '无效的语音请求');
       try {
         const current = await actor();
         if (operation === 'speech.models')

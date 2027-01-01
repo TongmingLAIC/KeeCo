@@ -74,11 +74,7 @@ export function applyProviderRequestCompatibility(
           !fn.name ||
           !input
         )
-          throw new ProviderHttpError(
-            'provider_invalid_tool_history',
-            400,
-            'Invalid function tool history'
-          );
+          throw new ProviderHttpError('provider_invalid_tool_history', 400, '无效的函数工具历史');
         content.push({ type: 'tool_use', id: call.id, name: fn.name, input });
       }
       const { tool_calls: _calls, ...rest } = message;
@@ -90,11 +86,7 @@ export function applyProviderRequestCompatibility(
         !message.tool_call_id ||
         !(typeof message.content === 'string' || Array.isArray(message.content))
       )
-        throw new ProviderHttpError(
-          'provider_invalid_tool_history',
-          400,
-          'Invalid function tool result'
-        );
+        throw new ProviderHttpError('provider_invalid_tool_history', 400, '无效的函数工具结果');
       const { tool_call_id: _id, ...rest } = message;
       return {
         ...rest,

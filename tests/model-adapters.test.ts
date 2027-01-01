@@ -712,13 +712,13 @@ describe('openai chat adapter', () => {
         tools: [...tools, { id: 'catalog_read', description: 'other' }],
         transcript
       })
-    ).rejects.toThrow('collide');
+    ).rejects.toThrow('冲突');
     await expect(
       adapter.generate({
         tools,
         transcript: [transcript[0]!, { role: 'tool', toolCallId: 'first', content: 'completed' }]
       })
-    ).rejects.toThrow('collide');
+    ).rejects.toThrow('冲突');
     await expect(
       adapter.generate({
         tools: [],
@@ -728,7 +728,7 @@ describe('openai chat adapter', () => {
           ...resolved
         ]
       })
-    ).rejects.toThrow('collide');
+    ).rejects.toThrow('冲突');
     expect(server.requests).toHaveLength(3);
   });
 
@@ -1159,7 +1159,7 @@ describe('openai responses adapter', () => {
     });
     await expect(
       adapter.generate({ transcript: V2_TRANSCRIPT, tools: [{ id: 'test_echo' }] })
-    ).rejects.toThrow(/collide/);
+    ).rejects.toThrow(/冲突/);
     expect(mock.requests).toHaveLength(0);
   });
 });

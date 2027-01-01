@@ -117,21 +117,17 @@ export function readGeneration(content: Uint8Array, _host?: KernelHost): Generat
     raw = new Uint8Array(
       officePlatform().inflate(entry.compressedData, MAX_GENERATION_BYTES, entry.uncompressedSize)
     );
-  else
-    throw new GenerationError(
-      'commandInvalid',
-      'generation part has an unsupported compression method'
-    );
+  else throw new GenerationError('commandInvalid', 'generation 部件使用了不支持的压缩方式');
   if (raw.byteLength > MAX_GENERATION_BYTES)
     throw new GenerationError('documentInvalid', '生成进度数据超过读取资源预算。');
   const text = new TextDecoder().decode(raw);
   const match = /<keecoGeneration[^>]*>([\s\S]*?)<\/keecoGeneration>/.exec(text);
-  if (!match) throw new GenerationError('documentInvalid', 'generation part is corrupt');
+  if (!match) throw new GenerationError('documentInvalid', 'generation 部件已损坏');
   let state: GenerationState;
   try {
     state = JSON.parse(match[1]!) as GenerationState;
   } catch {
-    throw new GenerationError('documentInvalid', 'generation part is corrupt');
+    throw new GenerationError('documentInvalid', 'generation 部件已损坏');
   }
   if (
     !state ||
@@ -141,7 +137,7 @@ export function readGeneration(content: Uint8Array, _host?: KernelHost): Generat
     state.completedPages < 0 ||
     state.completedPages > state.pages.length
   )
-    throw new GenerationError('documentInvalid', 'generation part is corrupt');
+    throw new GenerationError('documentInvalid', 'generation 部件已损坏');
   return state;
 }
 
@@ -226,10 +222,7 @@ export function validateOutline(outline: GenerationOutline, sourceSlideIds?: str
     !Array.isArray(outline.pages) ||
     outline.pages.length === 0
   )
-    throw new GenerationError(
-      'commandInvalid',
-      'outline title must be non-empty and pages must be a non-empty array'
-    );
+    throw new GenerationError('commandInvalid', 'outline 标题必须非空，且 pages 必须是非空数组');
   assertOfficeControlBudget(outline);
   if (
     outline.designMode !== undefined &&
@@ -238,7 +231,7 @@ export function validateOutline(outline: GenerationOutline, sourceSlideIds?: str
   )
     throw new GenerationError(
       'commandInvalid',
-      'outline.designMode must be preserveTemplate or newTheme'
+      'outline.designMode 必须是 preserveTemplate 或 newTheme'
     );
   const designMode = outline.designMode ?? 'preserveTemplate';
   if (
@@ -246,9 +239,9 @@ export function validateOutline(outline: GenerationOutline, sourceSlideIds?: str
     !Object.hasOwn(DECK_THEMES, outline.theme) &&
     !(OFFICE_THEME_IDS as readonly string[]).includes(outline.theme)
   )
-    throw new GenerationError('commandInvalid', 'outline.theme must name a supported theme');
+    throw new GenerationError('commandInvalid', 'outline.theme 必须指定受支持的主题');
   if (outline.replaceExisting !== undefined && typeof outline.replaceExisting !== 'boolean')
-    throw new GenerationError('commandInvalid', 'outline.replaceExisting must be boolean');
+    throw new GenerationError('commandInvalid', 'outline.replaceExisting 必须是布尔值');
   if (designMode === 'preserveTemplate' && outline.theme !== undefined)
     throw new GenerationError(
       'commandInvalid',
@@ -271,13 +264,10 @@ export function validateOutline(outline: GenerationOutline, sourceSlideIds?: str
     )
       throw new GenerationError(
         'commandInvalid',
-        `outline.pages[${index}] needs a non-empty title and purpose (<=2000 chars)`
+        `outline.pages[${index}] 需要非空的 title 和 purpose（<=2000 字符）`
       );
     if (page.layout !== undefined && !(SLIDE_LAYOUTS as readonly string[]).includes(page.layout))
-      throw new GenerationError(
-        'commandInvalid',
-        'outline.pages layout must name a supported layout'
-      );
+      throw new GenerationError('commandInvalid', 'outline.pages 的 layout 必须指定受支持的布局');
     if (designMode === 'preserveTemplate') {
       // The same page may serve several outline pages: it is a prototype of a layout, and
       // each further use is filled into a copy (see planTemplateLayout).

@@ -1317,7 +1317,7 @@ describe('Word operations over the Document authority', () => {
         }),
         'invalid-table'
       )
-    ).rejects.toThrow('string cells');
+    ).rejects.toThrow('字符串单元格');
     const created = (await service.invoke(
       actor,
       'create',

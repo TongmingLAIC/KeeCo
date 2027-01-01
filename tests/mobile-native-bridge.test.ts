@@ -485,7 +485,7 @@ describe('native bridge client adapter', () => {
     const wrongShapeBridge = createMobileNativeBridge({ carrier: wrongShape, newKey: keyFactory });
     await expect(failureOf(wrongShapeBridge.request('host.describe'))).resolves.toMatchObject({
       code: 'mobile_bridge_response_invalid',
-      detail: 'the host.describe result is not a valid host description'
+      detail: 'host.describe 结果不是有效的宿主描述'
     });
     // Unserializable response body (cycle): typed refusal, not a raw exception.
     // The ENVELOPE is structurally valid (kind/protocol/key/result all
@@ -501,7 +501,7 @@ describe('native bridge client adapter', () => {
     const cyclicBridge = createMobileNativeBridge({ carrier: cyclicCarrier, newKey: keyFactory });
     await expect(failureOf(cyclicBridge.request('host.describe'))).resolves.toMatchObject({
       code: 'mobile_bridge_response_invalid',
-      detail: 'the response envelope is not serializable JSON'
+      detail: '响应信封不是可序列化的 JSON'
     });
     // A well-formed failure envelope crosses as-is: the host's typed verdict wins.
     const honest: MobileNativeBridgeCarrier = {
@@ -528,7 +528,7 @@ describe('native bridge client adapter', () => {
     const bridge = createMobileNativeBridge({ carrier, newKey: keyFactory });
     const failure = await failureOf(bridge.request('host.describe'));
     expect(failure.code).toBe('mobile_bridge_transport_failed');
-    expect(failure.detail).toBe('the native carrier failed to answer the request');
+    expect(failure.detail).toBe('原生载体未能响应请求');
     expect(failure.detail).not.toContain('/Users');
     expect(failure.detail).not.toContain('abc123');
   });
@@ -562,24 +562,24 @@ describe('native bridge client adapter', () => {
       failureOf(bridge.request('host.describe', { sql: 'select 1' }))
     ).resolves.toMatchObject({
       code: 'mobile_bridge_malformed_envelope',
-      detail: 'host.describe takes no payload'
+      detail: 'host.describe 不接受载荷'
     });
     await expect(
       failureOf(bridge.stream('host.events', { sql: 'select 1' }, { onEvent: () => {} }))
     ).resolves.toMatchObject({
       code: 'mobile_bridge_malformed_envelope',
-      detail: 'host.events payload accepts at most a topic field'
+      detail: 'host.events 载荷最多接受一个 topic 字段'
     });
     await expect(
       failureOf(bridge.stream('host.events', { topic: '' }, { onEvent: () => {} }))
     ).resolves.toMatchObject({
       code: 'mobile_bridge_malformed_envelope',
-      detail: 'topic must be a string of 1 to 128 characters'
+      detail: 'topic 必须是 1 到 128 个字符的字符串'
     });
     // Stream operations cannot ride request(); non-stream operations cannot ride stream().
     await expect(failureOf(bridge.request('host.events', null))).resolves.toMatchObject({
       code: 'mobile_bridge_operation_unavailable',
-      detail: 'host.events is a stream operation; subscribe with stream()'
+      detail: 'host.events 是流操作；请使用 stream() 订阅'
     });
     // Deliberate invalid fixture: `stream()` only accepts stream operations,
     // so 'host.describe' is cast through unknown purely to exercise the
@@ -590,7 +590,7 @@ describe('native bridge client adapter', () => {
       )
     ).resolves.toMatchObject({
       code: 'mobile_bridge_operation_unavailable',
-      detail: 'host.describe is not a stream operation'
+      detail: 'host.describe 不是流操作'
     });
     expect(carrier.requests).toHaveLength(0);
 
@@ -641,12 +641,12 @@ describe('native bridge client adapter', () => {
       failureOf(bridge.stream('host.events', null, { afterCursor: '../escape', onEvent: () => {} }))
     ).resolves.toMatchObject({
       code: 'mobile_bridge_malformed_envelope',
-      detail: 'afterCursor must be a host-issued cursor string'
+      detail: 'afterCursor 必须是宿主签发的游标字符串'
     });
     const brokenKey = createMobileNativeBridge({ carrier, newKey: () => 'not-a-key' });
     await expect(failureOf(brokenKey.describe())).resolves.toMatchObject({
       code: 'mobile_bridge_malformed_envelope',
-      detail: 'the request key factory produced an invalid correlation key'
+      detail: '请求 key 工厂生成了无效的关联键'
     });
     expect(carrier.requests).toHaveLength(0);
   });
@@ -659,7 +659,7 @@ describe('native bridge client adapter', () => {
       bridge.request('host.describe', null, { signal: controller.signal })
     );
     expect(failure.code).toBe('mobile_bridge_cancelled');
-    expect(failure.detail).toBe('aborted before send');
+    expect(failure.detail).toBe('发送前已中止');
     expect(carrier.requests).toHaveLength(0);
     expect(carrier.cancelled).toHaveLength(0);
   });
@@ -673,7 +673,7 @@ describe('native bridge client adapter', () => {
       bridge.request('host.describe', null, { signal: controller.signal })
     );
     expect(failure.code).toBe('mobile_bridge_cancelled');
-    expect(failure.detail).toContain('asked to cancel');
+    expect(failure.detail).toContain('已请求宿主取消');
     expect(carrier.cancelled).toEqual([carrier.requests[0]?.key]);
   });
 
@@ -686,7 +686,7 @@ describe('native bridge client adapter', () => {
     controller.abort();
     const failure = await failureOf(pending);
     expect(failure.code).toBe('mobile_bridge_cancelled');
-    expect(failure.detail).toContain('asked to cancel');
+    expect(failure.detail).toContain('已请求宿主取消');
     expect(carrier.cancelled).toEqual([carrier.requests[0]?.key]);
   });
 
@@ -704,7 +704,7 @@ describe('native bridge client adapter', () => {
     const failure = await failureOf(pending);
     expect(failure.code).toBe('mobile_bridge_cancelled');
     // The ask threw, so the host was NOT reliably notified — never claimed.
-    expect(failure.detail).toContain('no cancel channel');
+    expect(failure.detail).toContain('没有取消通道');
   });
 
   it('stays honest about a local-only abort when the carrier has no cancel channel', async () => {
@@ -717,7 +717,7 @@ describe('native bridge client adapter', () => {
     controller.abort();
     const failure = await failureOf(pending);
     expect(failure.code).toBe('mobile_bridge_cancelled');
-    expect(failure.detail).toContain('no cancel channel');
+    expect(failure.detail).toContain('没有取消通道');
   });
 
   it('fails typed when a carrier never answers within the deadline', async () => {
@@ -725,7 +725,7 @@ describe('native bridge client adapter', () => {
     const bridge = createMobileNativeBridge({ carrier, newKey: keyFactory });
     const failure = await failureOf(bridge.request('host.describe', null, { timeoutMs: 25 }));
     expect(failure.code).toBe('mobile_bridge_deadline_exceeded');
-    expect(failure.detail).toContain('asked to cancel');
+    expect(failure.detail).toContain('已请求宿主取消');
     expect(carrier.cancelled).toEqual([carrier.requests[0]?.key]);
   });
 
@@ -736,7 +736,7 @@ describe('native bridge client adapter', () => {
         failureOf(bridge.request('host.describe', null, { timeoutMs }))
       ).resolves.toMatchObject({
         code: 'mobile_bridge_malformed_envelope',
-        detail: 'timeoutMs must be a positive integer (or Infinity to disable the deadline)'
+        detail: 'timeoutMs 必须是正整数（或 Infinity 以禁用截止时间）'
       });
     }
     expect(carrier.requests).toHaveLength(0);
@@ -764,7 +764,7 @@ describe('native bridge stream semantics', () => {
       failureOf(throwingBridge.stream('host.events', null, { onEvent: () => {} }))
     ).resolves.toMatchObject({
       code: 'mobile_bridge_transport_failed',
-      detail: 'the event channel rejected the subscription'
+      detail: '事件通道拒绝了订阅'
     });
     const handleless: MobileNativeBridgeCarrier = {
       request: async () => null,
@@ -775,7 +775,7 @@ describe('native bridge stream semantics', () => {
       failureOf(handlelessBridge.stream('host.events', null, { onEvent: () => {} }))
     ).resolves.toMatchObject({
       code: 'mobile_bridge_transport_failed',
-      detail: 'the event channel returned no unsubscribe function'
+      detail: '事件通道未返回取消订阅函数'
     });
   });
 
@@ -940,7 +940,7 @@ describe('native bridge stream semantics', () => {
     });
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_response_invalid',
-      detail: 'the stream acceptance carries no valid channel generation'
+      detail: '流接受结果不含有效的通道代次'
     });
     expect(delivered).toEqual([]);
   });
@@ -977,7 +977,7 @@ describe('native bridge stream semantics', () => {
     });
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_transport_failed',
-      detail: 'the event channel delivered more events before acceptance than the bridge buffers'
+      detail: '事件通道在接受前投递的事件超出桥接缓冲上限'
     });
     expect(delivered).toEqual([]);
     expect(cancelled).toEqual([KEY]);
@@ -1015,7 +1015,7 @@ describe('native bridge stream semantics', () => {
     // or the idle deadline.
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_envelope_too_large',
-      detail: 'an event exceeded the envelope bound'
+      detail: '事件超出信封边界'
     });
     expect(delivered).toEqual([]);
     expect(cancelled).toEqual([KEY]);
@@ -1058,7 +1058,7 @@ describe('native bridge stream semantics', () => {
     });
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_transport_failed',
-      detail: 'the event channel delivered more events before acceptance than the bridge buffers'
+      detail: '事件通道在接受前投递的事件超出桥接缓冲上限'
     });
     expect(delivered).toEqual([]);
     expect(cancelled).toEqual([KEY]);
@@ -1196,7 +1196,7 @@ describe('native bridge stream semantics', () => {
     carrier.emit({ cursor: 'c1', done: false, event: { n: 1 } });
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_operation_failed',
-      detail: 'the stream consumer callback threw'
+      detail: '流消费者回调抛出异常'
     });
     expect(carrier.unsubscribeCalls()).toBe(1);
   });
@@ -1245,7 +1245,7 @@ describe('native bridge stream semantics', () => {
     });
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_malformed_envelope',
-      detail: 'a malformed event arrived for this stream'
+      detail: '此流收到格式无效的事件'
     });
     expect(events).toEqual([]);
   });
@@ -1265,7 +1265,7 @@ describe('native bridge stream semantics', () => {
     });
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_malformed_envelope',
-      detail: 'a malformed event arrived for this stream'
+      detail: '此流收到格式无效的事件'
     });
   });
 
@@ -1281,7 +1281,7 @@ describe('native bridge stream semantics', () => {
     });
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_envelope_too_large',
-      detail: 'an event exceeded the envelope bound'
+      detail: '事件超出信封边界'
     });
   });
 
@@ -1324,7 +1324,7 @@ describe('native bridge stream semantics', () => {
     controller.abort();
     const failure = await failureOf(pending);
     expect(failure.code).toBe('mobile_bridge_cancelled');
-    expect(failure.detail).toContain('asked to cancel');
+    expect(failure.detail).toContain('已请求宿主取消');
     expect(carrier.cancelled).toEqual([carrier.requests[0]?.key]);
     expect(events).toEqual([]);
     carrier.emit({ cursor: 'c2', done: true, event: { n: 2 } });
@@ -1529,7 +1529,7 @@ describe('native bridge trusted host seam', () => {
       key: KEY,
       failure: {
         code: 'mobile_bridge_malformed_envelope',
-        detail: 'host.describe takes no payload'
+        detail: 'host.describe 不接受载荷'
       }
     });
     const cursorOnDescribe = await host.handle({
@@ -1545,7 +1545,7 @@ describe('native bridge trusted host seam', () => {
       key: KEY,
       failure: {
         code: 'mobile_bridge_malformed_envelope',
-        detail: 'host.describe does not accept afterCursor'
+        detail: 'host.describe 不接受 afterCursor'
       }
     });
   });

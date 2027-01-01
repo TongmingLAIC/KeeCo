@@ -70,7 +70,5 @@ it('fills all body frames of an actual template page atomically without changing
   }
   const duplicate = structuredClone(plan);
   duplicate.slides[0]!.textBodies![1]!.elementId = issues.elementId;
-  expect(() => pptxEngine.compose(content, duplicate, host)).toThrow(
-    'unique inspected body targets'
-  );
+  expect(() => pptxEngine.compose(content, duplicate, host)).toThrow('唯一且已检查的正文目标');
 });

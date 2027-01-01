@@ -107,7 +107,7 @@ export function firstPartyOfficeAuthorizer(
   return {
     async authorize(request) {
       if (!isOfficeOperation(request.operation)) {
-        options.onRefused?.(`operation ${request.operation} is not an Office operation`);
+        options.onRefused?.(`操作 ${request.operation} 不是 Office 操作`);
         return false;
       }
       if (
@@ -119,13 +119,13 @@ export function firstPartyOfficeAuthorizer(
         // revocation lands on the next dispatch).
         if (!options.liveGrant || !(await options.liveGrant(request))) {
           options.onRefused?.(
-            `installation ${request.installationId} is not a pinned first-party Office identity and holds no live grant`
+            `安装 ${request.installationId} 不是已固定的第一方 Office 身份且没有有效授权`
           );
           return false;
         }
       }
       if (options.isLive !== undefined && !options.isLive()) {
-        options.onRefused?.('first-party Office host is no longer live; dispatch refused');
+        options.onRefused?.('第一方 Office 宿主已不再存活，拒绝派发');
         return false;
       }
       return true;

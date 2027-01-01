@@ -382,7 +382,7 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
           },
           settings: SETTINGS
         })
-      ).rejects.toThrow(/once-only/u);
+      ).rejects.toThrow(/只能初始化一次/u);
     });
     // Non-exclusive storage never initializes: no fallback, no replacement.
     await withBareEngine(':memory:', async (_world, adopt) => {
@@ -765,9 +765,7 @@ describe('data: trusted engine native release honesty over the real driver', () 
         const boot = await host.invoke('owner.bootstrap', null);
         expect(boot.ok).toBe(true);
         failClose = true; // the native release fails from here on
-        await expect(host.engine.close()).rejects.toThrow(
-          /release failed; the handle is retained/u
-        );
+        await expect(host.engine.close()).rejects.toThrow(/句柄已保留，可重试关闭/u);
         expect(host.engine.state()).toBe('close_failed');
         // Closed to new work — honestly refused, never admitted.
         const refused = await host.invoke('owner.current', null);
@@ -828,7 +826,7 @@ describe('data: trusted engine native release honesty over the real driver', () 
             },
             settings: SETTINGS
           })
-        ).rejects.toThrow(/release failed and the native binding is retained/u);
+        ).rejects.toThrow(/原生绑定已保留，供宿主重试/u);
         expect(closes).toBe(0); // neither release attempt succeeded
         // The host (native side) owns the retained raw binding and retries:
         failClose = false;
@@ -1040,7 +1038,7 @@ describe('data: trusted engine core lifecycle and correlation', () => {
     // The duplicate is a SYNCHRONOUS typed misuse error — a settlement with
     // this callId would steal the original call's waiter. It creates NO
     // delivery at all, so the ORIGINAL still owns the callId.
-    expect(() => world.engine.invoke('slow.entry', null, 'dup-1')).toThrow(/already pending/u);
+    expect(() => world.engine.invoke('slow.entry', null, 'dup-1')).toThrow(/仍处于等待状态/u);
     // Resolve the gate FIRST — the original is still pending, and drain()
     // honestly waits for everything admitted (the old choreography bug).
     gate.resolve();
@@ -1116,7 +1114,7 @@ describe('data: trusted engine core lifecycle and correlation', () => {
     // A DUPLICATE of the pending callId throws synchronously even while
     // suspended — the duplicate check precedes the admission error, so a
     // duplicate can never cross-settle under cover of suspension.
-    expect(() => world.engine.invoke('slow.entry', null, 'in-flight')).toThrow(/already pending/u);
+    expect(() => world.engine.invoke('slow.entry', null, 'in-flight')).toThrow(/仍处于等待状态/u);
     // Issued IMMEDIATELY after suspend was requested, while the gated call
     // is still in flight: refused by the synchronous admission gate.
     expect(() => {
@@ -1165,7 +1163,7 @@ describe('data: trusted engine core lifecycle and correlation', () => {
     );
     // Even a refused initialize consumes the once-only slot: a retry cannot
     // half-initialize an engine whose facilities were never accepted.
-    await expect(world.engine.initialize(corePayload())).rejects.toThrow(/once-only/u);
+    await expect(world.engine.initialize(corePayload())).rejects.toThrow(/只能初始化一次/u);
     expect(world.engine.state()).toBe('constructed');
     expect(world.counts.initialize).toBe(0);
   });
@@ -1388,7 +1386,7 @@ describe('data: trusted engine reference host deadlines and bounds', () => {
     timer.advance(25); // ONLY the queued call's deadline is due (first: 15s)
     const refused = await second;
     expect(refused.ok).toBe(false);
-    if (!refused.ok) expect(refused.failure.detail).toContain('deadline elapsed');
+    if (!refused.ok) expect(refused.failure.detail).toContain('超过宿主期限');
     expect(host.abandoned()).toContain(refused.callId);
     gate.resolve(); // the in-flight call settles; the queue then drains
     await suspending;
@@ -1426,7 +1424,7 @@ describe('data: trusted engine reference host deadlines and bounds', () => {
     sinkBox.sink?.settle('host-000001', { nonsense: true });
     const refused = await answer;
     expect(refused.ok).toBe(false);
-    if (!refused.ok) expect(refused.failure.detail).toContain('malformed');
+    if (!refused.ok) expect(refused.failure.detail).toContain('格式无效的结算');
     expect(host.abandoned()).toContain('host-000001');
     // The late REAL settlement only records — it cannot re-wake anyone.
     gate.resolve();
@@ -1542,7 +1540,7 @@ describe('data: trusted engine reference host deadlines and bounds', () => {
     const refused = await answer;
     expect(refused.ok).toBe(false);
     if (!refused.ok) {
-      expect(refused.failure.detail).toContain('closed before the call settled');
+      expect(refused.failure.detail).toContain('调用结算前引擎已关闭');
     }
     expect(host.abandoned()).toContain(refused.callId);
   });

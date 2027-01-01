@@ -238,13 +238,13 @@ export function applySetElementStyle(
 ): void {
   const { element } = findElement(model, command.elementId);
   if (element.kind !== 'shape' || element.parentId)
-    throw new OfficeError('unsupportedFeature', 'Style editing requires an ungrouped shape.');
+    throw new OfficeError('unsupportedFeature', '样式编辑需要未分组的形状。');
   const shape = () => nativeElement(parts, element);
   const mutate = (fn: (bytes: Uint8Array) => Uint8Array) =>
     parts.set(element.partName, fn(parts.get(element.partName)!));
   if (command.fillColor !== undefined || command.fillTransparency !== undefined) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
-    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    if (!properties) throw new OfficeError('unsupportedFeature', '缺少形状属性。');
     if (command.fillColor !== undefined) {
       mutate((bytes) =>
         replaceChild(
@@ -276,8 +276,7 @@ export function applySetElementStyle(
   if (command.textAnchor !== undefined) {
     const body = directChildren(shape(), NS.presentation, 'txBody')[0];
     const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
-    if (!body || !bodyPr)
-      throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+    if (!body || !bodyPr) throw new OfficeError('unsupportedFeature', '该形状没有可编辑的正文。');
     mutate((bytes) =>
       patchAttributes(bytes, bodyPr, {
         anchor: { top: 't', center: 'ctr', bottom: 'b' }[command.textAnchor!]
@@ -288,8 +287,7 @@ export function applySetElementStyle(
   if (command.textInsets !== undefined) {
     const body = directChildren(shape(), NS.presentation, 'txBody')[0];
     const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
-    if (!body || !bodyPr)
-      throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+    if (!body || !bodyPr) throw new OfficeError('unsupportedFeature', '该形状没有可编辑的正文。');
     const values: Record<string, string> = {};
     if (command.textInsets.left !== undefined) values.lIns = String(command.textInsets.left);
     if (command.textInsets.top !== undefined) values.tIns = String(command.textInsets.top);
@@ -302,8 +300,7 @@ export function applySetElementStyle(
   if (command.autoFit !== undefined) {
     const body = directChildren(shape(), NS.presentation, 'txBody')[0];
     const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
-    if (!body || !bodyPr)
-      throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+    if (!body || !bodyPr) throw new OfficeError('unsupportedFeature', '该形状没有可编辑的正文。');
     const fitNode =
       command.autoFit === 'shrinkText'
         ? '<a:normAutofit xmlns:a="' + NS.drawing + '"/>'
@@ -323,7 +320,7 @@ export function applySetElementStyle(
     command.lineTransparency !== undefined
   ) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
-    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    if (!properties) throw new OfficeError('unsupportedFeature', '缺少形状属性。');
     const existing = directChildren(properties, NS.drawing, 'ln')[0];
     const existingVisible =
       existing &&
@@ -370,7 +367,7 @@ export function applySetElementStyle(
   // outerShdw node so a co-existing glow or soft edge survives.
   if (command.shadow !== undefined) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
-    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    if (!properties) throw new OfficeError('unsupportedFeature', '缺少形状属性。');
     const effects = directChildren(properties, NS.drawing, 'effectLst')[0];
     const shadowXml = `<a:outerShdw xmlns:a="${NS.drawing}" blurRad="63500" dist="38100" dir="2700000" algn="tl"><a:srgbClr val="000000"><a:alpha val="35000"/></a:srgbClr></a:outerShdw>`;
     if (command.shadow) {
@@ -414,7 +411,7 @@ export function applySetElementStyle(
   // shadow children, so a new glow inserts ahead of innerShdw/outerShdw.
   if (command.glow !== undefined) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
-    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    if (!properties) throw new OfficeError('unsupportedFeature', '缺少形状属性。');
     const effects = directChildren(properties, NS.drawing, 'effectLst')[0];
     if (command.glow) {
       const glowXml = `<a:glow xmlns:a="${NS.drawing}" rad="50800"><a:srgbClr val="4F81BD"><a:alpha val="60000"/></a:srgbClr></a:glow>`;
@@ -467,7 +464,7 @@ export function applySetElementStyle(
   // touched so a co-existing shadow or glow survives; radius 0 removes it.
   if (command.softEdgePt !== undefined) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
-    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    if (!properties) throw new OfficeError('unsupportedFeature', '缺少形状属性。');
     const effects = directChildren(properties, NS.drawing, 'effectLst')[0];
     if (command.softEdgePt > 0) {
       const softEdgeXml = `<a:softEdge xmlns:a="${NS.drawing}" rad="${Math.round(command.softEdgePt * 12700)}"/>`;
@@ -523,7 +520,7 @@ export function applySetElementStyle(
     element.capability !== 'editableVerified' ||
     !directChildren(shape(), NS.presentation, 'txBody')[0]
   )
-    throw new OfficeError('unsupportedFeature', 'This shape has no editable text.');
+    throw new OfficeError('unsupportedFeature', '该形状没有可编辑的文本。');
   const runs = () => elementsByNs(shape(), NS.drawing, 'r');
   const values: Record<string, string> = {};
   if (command.characterSpacingPt !== undefined)
@@ -696,7 +693,7 @@ export function applySetTextRangeStyle(
 ): SetTextRangeStyleCommand[] {
   const { element } = findElement(model, command.elementId);
   if (element.kind !== 'shape' || element.parentId || element.capability !== 'editableVerified')
-    throw new OfficeError('unsupportedFeature', 'Range formatting requires editable shape text.');
+    throw new OfficeError('unsupportedFeature', '范围格式设置需要可编辑的形状文本。');
   const { startScalar, endScalar } = command.range;
   const fullLength = scalarCount(element.text);
   if (
@@ -706,21 +703,21 @@ export function applySetTextRangeStyle(
     endScalar <= startScalar ||
     endScalar > fullLength
   )
-    throw new OfficeError('textPreconditionFailed', 'Text style range is outside the target.');
+    throw new OfficeError('textPreconditionFailed', '文本样式范围超出目标。');
   const actual = scalarSlice(element.text, startScalar, endScalar);
   if (actual !== command.expectedText)
     throw new OfficeError(
       'textPreconditionFailed',
-      'Text range does not match expectedText. Nothing was saved.',
+      '文本范围与 expectedText 不匹配。未保存任何内容。',
       { elementId: element.elementId, expectedText: command.expectedText, actual }
     );
 
   const shape = nativeElement(parts, element);
   const txBody = directChildren(shape, NS.presentation, 'txBody')[0];
-  if (!txBody) throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+  if (!txBody) throw new OfficeError('unsupportedFeature', '该形状没有可编辑的正文。');
   const paragraphs = directChildren(txBody, NS.drawing, 'p');
   const source = parts.get(element.partName);
-  if (!source) throw new OfficeError('targetMissing', `Part ${element.partName} is missing.`);
+  if (!source) throw new OfficeError('targetMissing', `缺少部件 ${element.partName}。`);
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   const inverse: SetTextRangeStyleCommand[] = [];
   let touchedCharacters = 0;
@@ -739,19 +736,15 @@ export function applySetTextRangeStyle(
       const right = Math.min(endScalar, textRun.endScalar);
       if (left >= right) continue;
       if (textRun.startScalar < 0 || textRun.endScalar > fullLength)
-        throw new OfficeError('unsupportedFeature', 'Text run offsets are not safely mapped.');
+        throw new OfficeError('unsupportedFeature', '文本 run 偏移无法安全映射。');
       const run = xmlRuns[runIndex];
       if (!run || run.localName !== 'r')
-        throw new OfficeError(
-          'unsupportedFeature',
-          'The selected text includes a field or break that cannot be formatted safely.'
-        );
+        throw new OfficeError('unsupportedFeature', '所选文本包含无法安全设置格式的域或换行。');
       if (scalarCount(textRun.text) !== textRun.endScalar - textRun.startScalar)
-        throw new OfficeError('unsupportedFeature', 'Text run offsets are not safely mapped.');
+        throw new OfficeError('unsupportedFeature', '文本 run 偏移无法安全映射。');
       const rPr = directChildren(run, NS.drawing, 'rPr')[0];
       const textNode = directChildren(run, NS.drawing, 't')[0];
-      if (!textNode)
-        throw new OfficeError('unsupportedFeature', 'Selected text has no native text run.');
+      if (!textNode) throw new OfficeError('unsupportedFeature', '所选文本没有原生文本 run。');
       const localStart = left - textRun.startScalar;
       const localEnd = right - textRun.startScalar;
       const pieces = [
@@ -811,10 +804,7 @@ export function applySetTextRangeStyle(
     }
   }
   if (touchedCharacters !== scalarCount(actual.replaceAll('\n', '')))
-    throw new OfficeError(
-      'unsupportedFeature',
-      'The selected text crosses content that cannot be formatted safely.'
-    );
+    throw new OfficeError('unsupportedFeature', '所选文本跨越了无法安全设置格式的内容。');
   parts.set(element.partName, applyBytePatches(source, patches));
   return inverse;
 }
@@ -828,7 +818,7 @@ function patchRunProperties(
   let xml = original ?? `<${name}/>`;
   const setAttribute = (key: string, value: string) => {
     const end = xml.indexOf('>');
-    if (end < 0) throw new OfficeError('fidelityViolation', 'Malformed run properties.');
+    if (end < 0) throw new OfficeError('fidelityViolation', 'run 属性格式错误。');
     const opening = xml.slice(0, end + 1);
     const attribute = new RegExp(`\\s${key}\\s*=\\s*(['"])[\\s\\S]*?\\1`, 'u');
     const next = attribute.test(opening)
@@ -952,19 +942,19 @@ export function applySetParagraphProps(
 ): void {
   const { element } = findElement(model, command.elementId);
   if (element.kind !== 'shape' || element.capability !== 'editableVerified')
-    throw new OfficeError('unsupportedFeature', 'Paragraph formatting requires an editable shape.');
+    throw new OfficeError('unsupportedFeature', '段落格式设置需要可编辑的形状。');
   const bytes = () => parts.get(element.partName)!;
   const shape = () => nativeElement(parts, element);
   const txBody = () => {
     const body = directChildren(shape(), NS.presentation, 'txBody')[0];
-    if (!body) throw new OfficeError('unsupportedFeature', 'This shape has no editable text.');
+    if (!body) throw new OfficeError('unsupportedFeature', '该形状没有可编辑的文本。');
     return body;
   };
   const paragraphIndex = command.paragraphId
     ? element.paragraphs.findIndex((item) => item.paragraphId === command.paragraphId)
     : 0;
   if (paragraphIndex < 0 || !directChildren(txBody(), NS.drawing, 'p')[paragraphIndex])
-    throw new OfficeError('targetMissing', 'The specified paragraphId was not found.');
+    throw new OfficeError('targetMissing', '未找到指定的 paragraphId。');
   const paragraph = () => directChildren(txBody(), NS.drawing, 'p')[paragraphIndex]!;
   const mutate = (fn: (current: Uint8Array) => Uint8Array) =>
     parts.set(element.partName, fn(bytes()));
@@ -1395,11 +1385,10 @@ const SLIDE_SIZES: Record<SetSlideSizeCommand['size'], { cx: number; cy: number 
  * shapes keep their absolute EMU and the reader re-checks the slide. */
 export function applySlideSize(parts: Parts, command: SetSlideSizeCommand): void {
   const presentation = parts.get('ppt/presentation.xml');
-  if (!presentation) throw new OfficeError('packageInvalid', 'Presentation part is missing.');
+  if (!presentation) throw new OfficeError('packageInvalid', '缺少演示文稿部件。');
   const root = parseXml(presentation);
   const sizes = directChildren(root, NS.presentation, 'sldSz');
-  if (sizes.length > 1)
-    throw new OfficeError('packageInvalid', 'Presentation has multiple slide sizes.');
+  if (sizes.length > 1) throw new OfficeError('packageInvalid', '演示文稿包含多个幻灯片尺寸。');
   const size = SLIDE_SIZES[command.size];
   const name = root.prefix ? `${root.prefix}:sldSz` : 'sldSz';
   const markup = `<${name} cx="${size.cx}" cy="${size.cy}"/>`;
@@ -1469,11 +1458,11 @@ export function applyInsertShapes(
   command: InsertTextBoxCommand | InsertDrawingCommand
 ): void {
   const slide = model.slides.find((item) => item.slideId === command.slideId);
-  if (!slide) throw new OfficeError('targetMissing', 'Slide not found.');
+  if (!slide) throw new OfficeError('targetMissing', '未找到幻灯片。');
   const bytes = parts.get(slide.partName)!,
     root = parseXml(bytes);
   const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
-  if (!tree) throw new OfficeError('packageInvalid', 'Shape tree is missing.');
+  if (!tree) throw new OfficeError('packageInvalid', '缺少形状树。');
   const id =
     Math.max(
       1,
@@ -1508,10 +1497,7 @@ export function applyDeleteElement(
 ): void {
   const { element } = findElement(model, command.elementId);
   if (!['shape', 'picture', 'graphicFrame'].includes(element.kind) || element.parentId)
-    throw new OfficeError(
-      'unsupportedFeature',
-      'Only ungrouped shapes, pictures, tables and charts can be deleted.'
-    );
+    throw new OfficeError('unsupportedFeature', '只有未分组的形状、图片、表格和图表可以删除。');
   const bytes = parts.get(element.partName)!,
     root = parseXml(bytes);
   const referenced =
@@ -1522,10 +1508,7 @@ export function applyDeleteElement(
       elementsByNs(root, NS.drawing, type).some((node) => attr(node, 'id') === element.sourceId)
     );
   if (referenced)
-    throw new OfficeError(
-      'unsupportedFeature',
-      'Animated or connected objects must retain their referenced identity.'
-    );
+    throw new OfficeError('unsupportedFeature', '带画或连接的对象必须保留其被引用的标识。');
   const node = nativeElement(parts, element);
   parts.set(
     element.partName,
@@ -1571,19 +1554,18 @@ export function applyElementOrder(
   if (!['shape', 'picture', 'graphicFrame', 'group'].includes(element.kind) || element.parentId)
     throw new OfficeError(
       'unsupportedFeature',
-      'Only ungrouped shapes, pictures, tables, charts and groups can be restacked.'
+      '只有未分组的形状、图片、表格、图表和分组可以调整层级。'
     );
   const bytes = parts.get(element.partName)!;
   const root = parseXml(bytes);
   const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
-  if (!tree) throw new OfficeError('packageInvalid', 'Shape tree is missing.');
+  if (!tree) throw new OfficeError('packageInvalid', '缺少形状树。');
   const siblings = STACKABLE.flatMap((kind) => directChildren(tree, NS.presentation, kind)).sort(
     (left, right) => left.start - right.start
   );
   const node = nativeElement(parts, element);
   const index = siblings.findIndex((sibling) => sibling.start === node.start);
-  if (index < 0)
-    throw new OfficeError('targetMissing', 'Element is not a direct child of the shape tree.');
+  if (index < 0) throw new OfficeError('targetMissing', '元素不是形状树的直接子元素。');
   const order = reorderIds(siblings, index, command.order);
   if (order.every((sibling, slot) => sibling === siblings[slot])) return;
   const slices = siblings.map((sibling) => bytes.subarray(sibling.start, sibling.end));

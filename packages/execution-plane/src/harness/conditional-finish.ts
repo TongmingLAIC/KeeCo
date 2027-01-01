@@ -39,11 +39,7 @@ export function finishRefusal(input: {
   // A finish on its own follows results the model has already seen.
   if (!condition) {
     if (input.interrupted)
-      return refusal(
-        'cancelled',
-        UNMET,
-        'This finish was voided. Address the new user input before finishing.'
-      );
+      return refusal('cancelled', UNMET, '本次结束已作废。请先处理新的用户输入再结束。');
     const message = nativeFinalizationRefusal(runId, calls, callId);
     return message ? refusal('failed', 'finalization_batch_invalid', message) : undefined;
   }
@@ -52,7 +48,7 @@ export function finishRefusal(input: {
     return refusal(
       'failed',
       'finalization_batch_invalid',
-      'With ifVerified, agent.finish must come last and directly after exactly one write. Observe these results, then finish without ifVerified.'
+      '使用 ifVerified 时，agent.finish 必须位于最后一次且紧跟在唯一一次写入之后。请观察这些结果，然后不带 ifVerified 结束。'
     );
 
   const tools = calls.filter((call) => call.kind === 'tool' && call.callId !== `tool:${callId}`);
@@ -60,12 +56,10 @@ export function finishRefusal(input: {
   const result = write?.receipt?.result as ToolExecutionResult | undefined;
   const unmet: string[] = [];
   const unverified: string[] = [];
-  if (write?.receipt?.outcome === 'external-unknown')
-    unverified.push('the outcome of the write is unknown');
+  if (write?.receipt?.outcome === 'external-unknown') unverified.push('写入结果未知');
   else if (write?.receipt?.outcome !== 'succeeded' || !result || result.isError)
-    unmet.push('the write did not take effect');
-  else if (result.verification?.outcome === 'incomplete')
-    unmet.push('reading the write back does not show what was asked');
+    unmet.push('写入未生效');
+  else if (result.verification?.outcome === 'incomplete') unmet.push('回读结果未显示所要求的内容');
   else if (
     result.verification?.outcome !== 'verified' ||
     write.dispatchState !== 'completed' ||
@@ -75,27 +69,24 @@ export function finishRefusal(input: {
     write.intent.sideEffect === 'none' ||
     !input.settles(write.providerOrTool, write.intent.arguments, result.value)
   )
-    unverified.push('reading the write back does not prove all of it');
+    unverified.push('回读结果无法证明全部内容');
   else
     for (const { field, is, value } of condition.expect ?? []) {
       const actual = valueAt(result.value, field);
       const order = compareValues(actual, value);
       if (actual === undefined || (order === undefined && is !== 'equal'))
-        unverified.push(`${field} cannot be compared with ${JSON.stringify(value)}`);
+        unverified.push(`${field} 无法与 ${JSON.stringify(value)} 比较`);
       else if (!(is === 'equal' ? order === 0 : is === 'atMost' ? order! <= 0 : order! >= 0))
-        unmet.push(
-          `${field} is ${JSON.stringify(actual)}, required ${is} ${JSON.stringify(value)}`
-        );
+        unmet.push(`${field} 为 ${JSON.stringify(actual)}，要求 ${is} ${JSON.stringify(value)}`);
     }
-  if (before.plan?.some((step) => step.status !== 'completed'))
-    unmet.push('the plan still has unfinished steps');
+  if (before.plan?.some((step) => step.status !== 'completed')) unmet.push('计划仍有未完成的步骤');
   const others = tools.filter((call) => call !== write);
   if (
     others.some(
       (call) => call.dispatchState !== 'completed' || call.receipt?.outcome === 'external-unknown'
     )
   )
-    unmet.push('an earlier operation has no known outcome yet');
+    unmet.push('先前的操作尚无已知结果');
   // One write per task: several usually mean several requests, and the host cannot tell which are left.
   // A delegation is such a write too, so none can still be running.
   if (
@@ -106,8 +97,8 @@ export function finishRefusal(input: {
         !conversationCalls.has(call.intent?.executionPin?.capability ?? call.providerOrTool)
     )
   )
-    unmet.push('this task has already made another change');
-  if (input.interrupted) unmet.push('the user has added something');
+    unmet.push('此任务已经进行了另一项更改');
+  if (input.interrupted) unmet.push('用户新增了内容');
   if (!unmet.length && !unverified.length) return;
 
   const voidedBefore = others.some((call) =>
@@ -120,14 +111,12 @@ export function finishRefusal(input: {
     'cancelled',
     voidedBefore && !proven ? REPEATED_VOID_FINISH : UNMET,
     [
-      'This finish was voided and its summary was not shown.',
-      ...(unmet.length ? [`Not met: ${unmet.join('; ')}.`] : []),
+      '本次结束已作废，其摘要未显示。',
+      ...(unmet.length ? [`未满足：${unmet.join('; ')}。`] : []),
       ...(unverified.length
-        ? [
-            `Not verified: ${unverified.join('; ')}. Read the current state, or say in the reply what was not verified.`
-          ]
+        ? [`未验证：${unverified.join('; ')}。请读取当前状态，或在回复中说明未验证的内容。`]
         : []),
-      'Handle this first, then finish without ifVerified.'
+      '请先处理这些内容，然后不带 ifVerified 结束。'
     ].join(' ')
   );
 }

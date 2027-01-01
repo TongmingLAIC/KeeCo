@@ -16,11 +16,7 @@ export interface ProtocolPlan {
 function requireDescriptor(protocol: string): ProtocolDescriptor {
   const descriptor = lookupProtocol(protocol);
   if (!descriptor)
-    throw new ProviderHttpError(
-      'provider_unsupported_protocol',
-      0,
-      `model protocol ${protocol} is unsupported`
-    );
+    throw new ProviderHttpError('provider_unsupported_protocol', 0, `不支持的模型协议 ${protocol}`);
   return descriptor;
 }
 
@@ -48,7 +44,7 @@ export function planProtocolExecution(input: {
       throw new ProviderHttpError(
         'provider_native_required',
         0,
-        `model protocol ${ingress.id} cannot translate onto ${upstream.id}`
+        `模型协议 ${ingress.id} 无法转换到 ${upstream.id}`
       );
     if (input.body && typeof input.body === 'object' && !Array.isArray(input.body)) {
       const stream = (input.body as Record<string, unknown>)['stream'];
@@ -56,7 +52,7 @@ export function planProtocolExecution(input: {
         throw new ProviderHttpError(
           'provider_unsupported_protocol',
           0,
-          `model protocol ${ingress.id} does not support streaming`
+          `模型协议 ${ingress.id} 不支持流式传输`
         );
     }
     return { mode: 'native', ingress, upstream, inspection, fallbackProtocols: [] };
@@ -68,7 +64,7 @@ export function planProtocolExecution(input: {
     throw new ProviderHttpError(
       'provider_native_required',
       0,
-      `model protocol ${ingress.id} must stay native for this request`
+      `模型协议 ${ingress.id} 在此请求中必须保持原生`
     );
 
   return { mode: 'translated', ingress, upstream, inspection, fallbackProtocols: [] };

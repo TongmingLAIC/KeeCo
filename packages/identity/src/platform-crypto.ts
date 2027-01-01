@@ -38,10 +38,7 @@ export function assertIdentityCryptoShape(
   candidate: unknown
 ): asserts candidate is IdentityCryptoPort {
   if (typeof candidate !== 'object' || candidate === null) {
-    throw new IdentityCryptoError(
-      'identity_crypto_shape',
-      'Identity crypto capability is not an object'
-    );
+    throw new IdentityCryptoError('identity_crypto_shape', '身份加密能力不是对象');
   }
   const missing = IDENTITY_CRYPTO_MEMBERS.filter(
     (member) => typeof (candidate as Record<string, unknown>)[member] !== 'function'
@@ -49,7 +46,7 @@ export function assertIdentityCryptoShape(
   if (missing.length > 0) {
     throw new IdentityCryptoError(
       'identity_crypto_shape',
-      `Identity crypto capability is missing members: ${missing.join(', ')}`
+      `身份加密能力缺少成员：${missing.join(', ')}`
     );
   }
 }

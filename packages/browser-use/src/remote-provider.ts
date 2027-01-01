@@ -334,7 +334,7 @@ async function remoteRoundTrip<T>(
       });
     throw nodeOffline(outcome.reason);
   }
-  if (outcome.status === 'sent') throw nodeOffline('cancel sent for a command call');
+  if (outcome.status === 'sent') throw nodeOffline('已为命令调用发送取消');
   // The node PUTs the result before settling the effect, so by the time the
   // receipt arrived the payload is staged — a short grace covers transport
   // reordering between the two channels.
@@ -342,8 +342,7 @@ async function remoteRoundTrip<T>(
     invocationId,
     timeoutMs: input.resultGraceMs
   });
-  if (waited.status === 'timeout')
-    throw nodeOffline(`result not delivered for settled invocation ${invocationId}`);
+  if (waited.status === 'timeout') throw nodeOffline(`已结算的调用 ${invocationId} 结果未送达`);
   const entry = waited.entry;
   if (
     entry.result === null ||
@@ -380,21 +379,14 @@ export class RemoteBrowserProvider implements BrowserDriverProvider {
   async describe(): Promise<ProviderCapabilities> {
     const snapshot = this.options.capabilities.snapshot(this.options.nodeId);
     if (snapshot === null)
-      return unavailable(
-        `node ${this.options.nodeId} has not pushed provider capabilities (or they expired)`
-      );
+      return unavailable(`节点 ${this.options.nodeId} 尚未上报提供方能力（或已过期）`);
     const report = snapshot.reports.find((entry) => entry.providerId === this.options.providerId);
     if (report === undefined)
-      return unavailable(
-        `node ${this.options.nodeId} did not report provider ${this.options.providerId}`
-      );
-    if (!report.available)
-      return unavailable(report.availabilityReason ?? `node reports provider unavailable`);
+      return unavailable(`节点 ${this.options.nodeId} 未报告提供方 ${this.options.providerId}`);
+    if (!report.available) return unavailable(report.availabilityReason ?? `节点报告提供方不可用`);
     const parsed = providerCapabilitiesSchema.safeParse(report.capabilities);
     if (!parsed.success)
-      return unavailable(
-        `node capabilities payload failed validation (${parsed.error.issues.length} issues)`
-      );
+      return unavailable(`节点能力载荷未通过校验（${parsed.error.issues.length} 个问题）`);
     // Present the PAIRING ALIAS as this provider's identity: the resource
     // spec built from describe() carries providerId into routing and the
     // store, so it must be the alias the router and registry key on — the

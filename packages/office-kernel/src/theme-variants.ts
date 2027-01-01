@@ -168,7 +168,7 @@ export function themeVariantColors(
 ): ThemeColors | undefined {
   if (variantId === undefined || variantId === '' || variantId === 'default') return undefined;
   const found = OFFICE_THEME_VARIANTS[themeId].find((item) => item.id === variantId);
-  if (!found) throw new OfficeError('operationInvalid', `Unknown color variant ${variantId}.`);
+  if (!found) throw new OfficeError('operationInvalid', `未知的颜色变体 ${variantId}。`);
   return { ink: found.ink, paper: found.paper, accent: found.accent };
 }
 

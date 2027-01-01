@@ -36,7 +36,7 @@ export function registerUserTerminalRoutes(
         return await run(request, user, terminals);
       } catch (error) {
         if (!(error instanceof UserTerminalError) && !(error instanceof z.ZodError))
-          request.log.error({ err: error }, 'User terminal operation failed');
+          request.log.error({ err: error }, '用户终端操作失败');
         const status =
           error instanceof UserTerminalError
             ? error.status

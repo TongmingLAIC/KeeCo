@@ -24,7 +24,7 @@ export type PdfWriteState = { editable: boolean; readOnlyCode?: string; readOnly
 function unsupported(message: string): never {
   throw new OfficeError('operationUnsupported', message);
 }
-function invalid(message = 'Invalid PDF annotation command.'): never {
+function invalid(message = '无效的 PDF 批注命令。'): never {
   throw new OfficeError('operationInvalid', message);
 }
 
@@ -114,20 +114,18 @@ function noteTarget(
   id: unknown
 ): { ref: PDFRef; note: PDFDict; index: number } {
   if (typeof id !== 'string' || !/^\d+R(?:\d+)?$/.test(id))
-    invalid('Use the annotationId returned by inspect.');
+    invalid('请使用 inspect 返回的 annotationId。');
   const list = annotations(page);
   const index =
     list?.asArray().findIndex((item) => item instanceof PDFRef && annotationRefId(item) === id) ??
     -1;
-  if (!list || index < 0)
-    throw new OfficeError('targetMissing', 'PDF note not found on the selected page.');
+  if (!list || index < 0) throw new OfficeError('targetMissing', '在所选页面上未找到 PDF 批注。');
   const ref = list.get(index);
   if (!(ref instanceof PDFRef)) invalid();
   const note = pdf.context.lookup(ref, PDFDict);
-  if (note.get(name('Subtype'))?.toString() !== '/Text')
-    unsupported('Only PDF text notes can be edited.');
+  if (note.get(name('Subtype'))?.toString() !== '/Text') unsupported('只能编辑 PDF 文本批注。');
   const flags = note.lookupMaybe(name('F'), PDFNumber)?.asNumber() ?? 0;
-  if (flags & LOCKED_FLAGS) unsupported('This PDF note is locked or read-only.');
+  if (flags & LOCKED_FLAGS) unsupported('该 PDF 批注已锁定或只读。');
   const occurrences = pdf.getPages().reduce(
     (sum, item) =>
       sum +
@@ -136,7 +134,7 @@ function noteTarget(
         .filter((entry) => entry === ref).length ?? 0),
     0
   );
-  if (occurrences !== 1) unsupported('Shared PDF annotations cannot be edited independently.');
+  if (occurrences !== 1) unsupported('共享 PDF 批注不能独立编辑。');
   return { ref, note, index };
 }
 function writableAnnotations(page: PDFPage): PDFArray {
@@ -152,12 +150,12 @@ export async function applyPdfEdits(
   raw: unknown
 ): Promise<{ content: Uint8Array; createdNotes: { clientRef: string; annotationId: string }[] }> {
   assertOfficeControlBudget(raw);
-  if (!Array.isArray(raw) || raw.length < 1) invalid('PDF edits require at least one command.');
+  if (!Array.isArray(raw) || raw.length < 1) invalid('PDF 编辑至少需要一条命令。');
   let pdf: PDFDocument;
   try {
     pdf = await load(content);
   } catch {
-    return unsupported('This PDF cannot be safely edited.');
+    return unsupported('该 PDF 无法安全编辑。');
   }
   const status = writeState(pdf);
   if (!status.editable) unsupported(status.readOnlyReason!);
@@ -166,7 +164,7 @@ export async function applyPdfEdits(
     if (!record(value) || typeof value['type'] !== 'string') invalid();
     const type = value['type'];
     if (!PDF_NOTE_COMMANDS.includes(type as (typeof PDF_NOTE_COMMANDS)[number]))
-      unsupported(`Unsupported PDF command: ${type}.`);
+      unsupported(`不支持的 PDF 命令：${type}。`);
     const fields =
       type === 'addPdfNote'
         ? ['type', 'page', 'xPt', 'yPt', 'text', 'clientRef']
@@ -177,8 +175,7 @@ export async function applyPdfEdits(
             : type === 'deletePdfPage' || type === 'insertPdfPage'
               ? ['type', 'page']
               : ['type', 'page', 'degrees'];
-    if (Object.keys(value).some((key) => !fields.includes(key)))
-      invalid('Unknown PDF command field.');
+    if (Object.keys(value).some((key) => !fields.includes(key))) invalid('未知的 PDF 命令字段。');
     const number = value['page'];
     if (
       typeof number !== 'number' ||
@@ -186,9 +183,9 @@ export async function applyPdfEdits(
       number < 1 ||
       number > pdf.getPageCount()
     )
-      throw new OfficeError('targetMissing', 'PDF page not found.');
+      throw new OfficeError('targetMissing', '未找到 PDF 页面。');
     if (type === 'deletePdfPage') {
-      if (pdf.getPageCount() <= 1) unsupported('A PDF must keep at least one page.');
+      if (pdf.getPageCount() <= 1) unsupported('PDF 必须至少保留一页。');
       pdf.removePage(number - 1);
       continue;
     }
@@ -206,7 +203,7 @@ export async function applyPdfEdits(
         value['clientRef'] !== undefined &&
         (typeof value['clientRef'] !== 'string' || value['clientRef'].length > 128)
       )
-        invalid('PDF note clientRef must be a string of at most 128 characters.');
+        invalid('PDF 批注 clientRef 必须是长度不超过 128 个字符的字符串。');
       const x = value['xPt'],
         y = value['yPt'];
       const media = page.getMediaBox(),
@@ -227,11 +224,10 @@ export async function applyPdfEdits(
         y < bottom ||
         y > top
       )
-        invalid('PDF note position is outside the page.');
+        invalid('PDF 批注位置超出页面。');
       // PDF.js uses a 22pt icon anchored to the rect's top left.
       // Keep that complete icon inside the visible crop box at page edges.
-      if (right - left < 22 || top - bottom < 22)
-        unsupported('PDF page is too small for a text note.');
+      if (right - left < 22 || top - bottom < 22) unsupported('PDF 页面过小，无法放置文本批注。');
       const width = 22,
         height = 22;
       const noteX = Math.min(x, right - width),
@@ -272,7 +268,7 @@ export async function applyPdfEdits(
           .enumerateIndirectObjects()
           .some(([, obj]) => obj instanceof PDFDict && obj.get(name('IRT')) === ref)
       )
-        unsupported('PDF notes with replies or structure links cannot be removed yet.');
+        unsupported('带回复或结构链接的 PDF 批注尚无法移除。');
       const list = writableAnnotations(page);
       list.remove(index);
       for (let index = list.size() - 1; index >= 0; index--) {
@@ -287,7 +283,7 @@ export async function applyPdfEdits(
     } else {
       const rotation = value['degrees'];
       if (typeof rotation !== 'number' || ![90, 180, 270, -90].includes(rotation))
-        invalid('PDF rotation must be 90, 180, 270 or -90 degrees.');
+        invalid('PDF 旋转角度必须为 90、180、270 或 -90 度。');
       page.setRotation(degrees((page.getRotation().angle + rotation + 360) % 360));
     }
   }

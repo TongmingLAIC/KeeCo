@@ -719,9 +719,7 @@ export class SqliteDatabase {
       });
       worker.once('error', reject);
       worker.once('exit', (code) =>
-        reject(
-          new SqliteOwnerError('sqlite_open_failed', `SQLite worker exited before ready: ${code}`)
-        )
+        reject(new SqliteOwnerError('sqlite_open_failed', `SQLite worker 在就绪前退出：${code}`))
       );
     });
     worker.on('message', (message) => {
@@ -1261,7 +1259,7 @@ export class SqliteDatabase {
     try {
       const answer = await this.send([], { backupPath: target, hostFacts, deadlineMs });
       if (!answer.manifest || answer.manifest.integrity !== 'ok')
-        throw new SqliteOwnerError('sqlite_corrupt', 'backup verification failed');
+        throw new SqliteOwnerError('sqlite_corrupt', '备份校验失败');
       return answer.manifest;
     } catch (error) {
       await rm(target, { force: true });

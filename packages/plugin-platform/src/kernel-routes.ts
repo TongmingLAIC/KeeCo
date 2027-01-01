@@ -70,7 +70,7 @@ export class KernelRoutes implements KernelPort<'routes'> {
           await installations.enter(packageKey);
           const serving = this.serving.get(contract.operation);
           if (!serving)
-            throw new KernelRefusal('unavailable', `${contract.operation} has no handler`);
+            throw new KernelRefusal('unavailable', `${contract.operation} 没有处理程序`);
           return serving;
         });
   }
@@ -97,8 +97,7 @@ export class KernelRoutes implements KernelPort<'routes'> {
         try {
           if (permission === undefined) return await handle(source);
           const admission = this.admission();
-          if (!admission)
-            throw new KernelRefusal('unavailable', 'This host cannot check permissions.');
+          if (!admission) throw new KernelRefusal('unavailable', '此宿主无法检查权限。');
           const served = { ...source, permission };
           return await admission.admit({ plugin, source: served }, () => handle(served));
         } catch (error) {
@@ -132,10 +131,7 @@ export class KernelRoutes implements KernelPort<'routes'> {
             for (const { handler, ...contract } of routes) {
               const { operation, capability } = contract;
               if (capability !== undefined && !this.admission())
-                throw new KernelRefusal(
-                  'unavailable',
-                  `${operation}: this host cannot check a route's capability`
-                );
+                throw new KernelRefusal('unavailable', `${operation}：此宿主无法检查路由所需能力`);
               const serving = { calls, handler };
               if (stated.get(operation) === shape(contract)) {
                 if (this.serving.has(operation)) throw new Error(`路由 ${operation} 已挂载。`);

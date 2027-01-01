@@ -121,7 +121,7 @@ it.each([
 
 it('rejects stale selected text and grapheme splits before changing native bytes', () => {
   expect(() => engine.apply(source(), [{ ...link, expectedText: '😀错误' }])).toThrow(
-    /no longer matches/
+    /不再与其文本匹配/
   );
   const emoji = engine.apply(source(), [
     { type: 'setTextBody', blockId: 'p2', text: 'A👨‍👩‍👧‍👦B' }

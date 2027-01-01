@@ -5,7 +5,7 @@ export class JsonDecimal {
   readonly literal: string;
   constructor(literal: string) {
     if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(literal)) {
-      throw conversionError('json', `invalid numeric literal ${literal}`);
+      throw conversionError('json', `无效的数字字面量 ${literal}`);
     }
     this.literal = literal;
   }
@@ -15,7 +15,7 @@ export function parseJsonLossless(text: string, field: string): unknown {
   const parser = new JsonText(text, field);
   const value = parser.parseValue();
   parser.skipWs();
-  if (!parser.eof()) throw conversionError(field, 'trailing data in JSON text');
+  if (!parser.eof()) throw conversionError(field, 'JSON 文本包含尾随数据');
   return value;
 }
 
@@ -47,7 +47,7 @@ function writeJson(value: unknown, field: string): string {
       .map(([key, item]) => `${JSON.stringify(key)}:${writeJson(item, `${field}.${key}`)}`)
       .join(',')}}`;
   }
-  throw conversionError(field, 'unsupported JSON value');
+  throw conversionError(field, '不支持的 JSON 值');
 }
 
 class JsonText {
@@ -217,7 +217,7 @@ export function adoptJson(value: unknown, field: string): unknown {
     }
     return out;
   }
-  throw conversionError(field, 'unsupported JSON value');
+  throw conversionError(field, '不支持的 JSON 值');
 }
 
 export function asJsonValue(value: unknown, field: string): unknown {

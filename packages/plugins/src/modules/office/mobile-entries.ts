@@ -89,7 +89,7 @@ export async function openTrustedOffice(input: MobileDocumentContext) {
           report({
             resource: 'office-cordis-scope',
             released: false,
-            failure: 'Office scope release failed'
+            failure: 'Office 作用域释放失败'
           });
         }
       }
@@ -98,7 +98,7 @@ export async function openTrustedOffice(input: MobileDocumentContext) {
   const entries = new Map<string, TrustedEntryHandler>();
   entries.set('office.read', async (raw) => {
     const parsed = mobileOfficePayloads['office.read'].safeParse(raw);
-    if (!parsed.success) throw input.invalidPayload('invalid Office read');
+    if (!parsed.success) throw input.invalidPayload('无效的 Office 读取请求');
     const current = await actor();
     const controller = new AbortController();
     reads.add(controller);

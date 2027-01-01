@@ -110,7 +110,7 @@ it.each<[string, CallCorrelationRecord[], Parameters<typeof judge>[1], string]>(
       tool('write', 'move', { receipt: { outcome: 'failed', result: { isError: true } } })
     ],
     {},
-    'did not take effect'
+    '写入未生效'
   ],
   [
     'an unknown outcome',
@@ -119,7 +119,7 @@ it.each<[string, CallCorrelationRecord[], Parameters<typeof judge>[1], string]>(
       tool('write', 'move', { receipt: { outcome: 'external-unknown', result: { isError: true } } })
     ],
     {},
-    'Not verified: the outcome of the write is unknown'
+    '未验证：写入结果未知'
   ],
   [
     'a different read-back',
@@ -128,34 +128,34 @@ it.each<[string, CallCorrelationRecord[], Parameters<typeof judge>[1], string]>(
       tool('write', 'move', {}, { verification: { outcome: 'incomplete', problems: ['x'] } })
     ],
     {},
-    'does not show what was asked'
+    '回读结果未显示所要求的内容'
   ],
-  ['an unreadable result', [together, tool('write', 'move', {}, unknown)], {}, 'Not verified'],
+  ['an unreadable result', [together, tool('write', 'move', {}, unknown)], {}, '未验证'],
   [
     'a read claiming a verified result',
     [model(2, batch(['read', 'read'], ['finish', 'agent.finish'])), tool('read', 'read')],
     {},
-    'Not verified'
+    '未验证'
   ],
   [
     'a receipt for another operation',
     [together, tool('write', 'other', { intent: { sideEffect: 'idempotent' } })],
     {},
-    'Not verified'
+    '未验证'
   ],
   [
     'an operation without a full check',
     [together, tool('write', 'move')],
     { settles: () => false },
-    'Not verified'
+    '未验证'
   ],
   [
     'an unfinished plan',
     [...plan('in_progress'), together, tool('write', 'move')],
     {},
-    'unfinished steps'
+    '未完成的步骤'
   ],
-  ['new user input', [together, tool('write', 'move')], { interrupted: true }, 'user has added'],
+  ['new user input', [together, tool('write', 'move')], { interrupted: true }, '用户新增了内容'],
   [
     'an unresolved earlier call',
     [
@@ -164,25 +164,25 @@ it.each<[string, CallCorrelationRecord[], Parameters<typeof judge>[1], string]>(
       tool('write', 'move')
     ],
     {},
-    'no known outcome'
+    '尚无已知结果'
   ],
   [
     'an earlier write or delegation',
     [tool('old', 'move'), together, tool('write', 'move')],
     {},
-    'already made another change'
+    '已经进行了另一项更改'
   ],
   [
     'a limit that does not hold',
     [together, tool('write', 'move')],
     { args: finish({ field: 'event.guests', is: 'atMost', value: 2 }) },
-    'event.guests is 3'
+    'event.guests 为 3'
   ],
   [
     'a limit that cannot be compared',
     [together, tool('write', 'move')],
     { args: finish({ field: 'event.room', is: 'equal', value: 'A' }) },
-    'Not verified: event.room'
+    '未验证：event.room'
   ]
 ])('voids a finish after %s', (_case, calls, over, reason) => {
   const voided = judge(calls, over);
@@ -412,7 +412,7 @@ it.each([false, true])(
       expect(await h.finishReceipt()).toMatchObject({
         outcome: interrupted ? 'cancelled' : 'succeeded'
       });
-      if (interrupted) expect(JSON.stringify(h.requests[1])).toMatch(/was voided.*顺便通知大家/s);
+      if (interrupted) expect(JSON.stringify(h.requests[1])).toMatch(/已作废.*顺便通知大家/s);
     } finally {
       await h.close();
     }
@@ -513,7 +513,7 @@ it.each([false, true])(
         outcome: spoken ? 'cancelled' : 'succeeded'
       });
       expect(h.requests).toHaveLength(spoken ? 2 : 1);
-      if (spoken) expect(JSON.stringify(h.requests[1])).toMatch(/was voided.*顺便通知大家/s);
+      if (spoken) expect(JSON.stringify(h.requests[1])).toMatch(/已作废.*顺便通知大家/s);
       expect((await h.ledger.loadRunInputs(h.runId)).every((row) => row.processedAt)).toBe(true);
     } finally {
       spy.mockRestore();

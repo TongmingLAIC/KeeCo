@@ -64,9 +64,7 @@ describe('source documents through the Office and Document authority', () => {
       const { service } = setup();
       await expect(
         service.invoke(actor, 'create', JSON.stringify({ title, format: 'code' }), 'wrong-format')
-      ).rejects.toThrow(
-        `Retry create with the same title and format '${format}'; no document was created.`
-      );
+      ).rejects.toThrow(`请使用相同的标题和 format '${format}' 重试 create；未创建任何文档。`);
       const created = await service.invoke(
         actor,
         'create',

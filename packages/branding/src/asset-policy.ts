@@ -46,26 +46,26 @@ export function validateAsset(
 ): ValidatedAsset {
   const limits = limitsFor(slot);
   if (content.byteLength === 0) {
-    throw invalidAsset('branding asset is empty');
+    throw invalidAsset('品牌素材为空');
   }
   if (content.byteLength > limits.bytes) {
-    throw invalidAsset('branding asset exceeds the slot byte limit');
+    throw invalidAsset('品牌素材超出该槽位的字节上限');
   }
 
   const detected = detectRasterContentType(content);
   if (slot === 'favicon' && looksLikeICO(content)) {
     if (contentType !== 'image/x-icon') {
-      throw invalidAsset('declared image type does not match image content');
+      throw invalidAsset('声明的图片类型与实际图片内容不符');
     }
     const { width, height } = icoDimensions(content);
     return validateDimensions('image/x-icon', content.byteLength, width, height, limits);
   }
 
   if (detected !== 'image/png' && detected !== 'image/jpeg' && detected !== 'image/webp') {
-    throw invalidAsset('only PNG, JPEG, WebP, or favicon ICO images are supported');
+    throw invalidAsset('仅支持 PNG、JPEG、WebP 或网站图标 ICO 图片');
   }
   if (contentType !== detected) {
-    throw invalidAsset('declared image type does not match image content');
+    throw invalidAsset('声明的图片类型与实际图片内容不符');
   }
 
   let width: number;
@@ -107,7 +107,7 @@ function validateDimensions(
     height > limits.height ||
     width * height > limits.maxPixels
   ) {
-    throw invalidAsset('image dimensions exceed the slot limit');
+    throw invalidAsset('图片尺寸超出该槽位上限');
   }
   return { contentType, byteSize, width, height };
 }
@@ -173,7 +173,7 @@ function bigEndian32(content: Uint8Array, offset: number): number {
  * directory entry and every payload range must fit inside the actual buffer.
  */
 function icoDimensions(content: Uint8Array): { width: number; height: number } {
-  const malformed = (): BrandingError => invalidAsset('icon content is malformed');
+  const malformed = (): BrandingError => invalidAsset('图标内容格式无效');
   if (content.byteLength < 6) throw malformed();
   const count = littleEndian16(content, 4);
   const directoryEnd = 6 + count * 16;
@@ -207,7 +207,7 @@ function icoDimensions(content: Uint8Array): { width: number; height: number } {
  * header fields decoded below.
  */
 function webPDimensions(content: Uint8Array): { width: number; height: number } {
-  const malformed = (): BrandingError => invalidAsset('WebP content is malformed');
+  const malformed = (): BrandingError => invalidAsset('WebP 内容格式无效');
   if (content.byteLength < 12 || !bytesEqual(content, 0, [0x52, 0x49, 0x46, 0x46])) {
     throw malformed();
   }
@@ -254,14 +254,13 @@ function webPDimensions(content: Uint8Array): { width: number; height: number } 
  * image.DecodeConfig performs: signature, IHDR chunk length, color model
  * table, interlace byte and chunk checksum, with no IDAT requirement. */
 function pngDimensions(content: Uint8Array): { width: number; height: number } {
-  const malformed = (reason: string): BrandingError =>
-    invalidAsset(`PNG content is malformed: ${reason}`);
+  const malformed = (reason: string): BrandingError => invalidAsset(`PNG 内容格式无效：${reason}`);
   // Signature (8) + length (4) + "IHDR" (4) + 13 data bytes + CRC (4).
-  if (content.byteLength < 33) throw malformed('truncated header');
+  if (content.byteLength < 33) throw malformed('文件头被截断');
   const chunkLength = bigEndian32(content, 8);
-  if (chunkLength !== 13) throw malformed('first chunk is not IHDR');
+  if (chunkLength !== 13) throw malformed('首个数据块不是 IHDR');
   const chunkType = String.fromCharCode(content[12]!, content[13]!, content[14]!, content[15]!);
-  if (chunkType !== 'IHDR') throw malformed('first chunk is not IHDR');
+  if (chunkType !== 'IHDR') throw malformed('首个数据块不是 IHDR');
   const width = bigEndian32(content, 16);
   const height = bigEndian32(content, 20);
   const bitDepth = content[24]!;
@@ -270,7 +269,7 @@ function pngDimensions(content: Uint8Array): { width: number; height: number } {
   const filter = content[27]!;
   const interlace = content[28]!;
   if (compression !== 0 || filter !== 0 || interlace > 1) {
-    throw malformed('unsupported header method');
+    throw malformed('不支持的文件头方法');
   }
   // Color model table from image/png: valid (bitDepth, colorType) pairs.
   const validDepth = (depths: number[]): boolean => depths.includes(bitDepth);
@@ -294,11 +293,11 @@ function pngDimensions(content: Uint8Array): { width: number; height: number } {
     default:
       colorOk = false;
   }
-  if (!colorOk) throw malformed('invalid bit depth or color type');
-  if (width === 0 || height === 0) throw malformed('invalid image size');
+  if (!colorOk) throw malformed('位深或颜色类型无效');
+  if (width === 0 || height === 0) throw malformed('图片尺寸无效');
   // Go's png reader verifies the IHDR CRC even for DecodeConfig.
   const expected = crc32(content.subarray(12, 29));
-  if (bigEndian32(content, 29) !== expected) throw malformed('bad checksum');
+  if (bigEndian32(content, 29) !== expected) throw malformed('校验和不匹配');
   return { width, height };
 }
 
@@ -334,10 +333,9 @@ function crc32(bytes: Uint8Array): number {
  * SOS before a frame is malformed; unknown markers are not skipped past.
  */
 function jpegDimensions(content: Uint8Array): { width: number; height: number } {
-  const malformed = (reason: string): BrandingError =>
-    invalidAsset(`JPEG content is malformed: ${reason}`);
+  const malformed = (reason: string): BrandingError => invalidAsset(`JPEG 内容格式无效：${reason}`);
   if (content.byteLength < 4 || !bytesEqual(content, 0, [0xff, 0xd8])) {
-    throw malformed('missing SOI');
+    throw malformed('缺少 SOI 标记');
   }
   // SOF markers whose payload carries the frame header. Only Huffman-coded
   // sequential/progressive frames are supported; C3/C5–C7/C9–CB/CD–CF
@@ -358,49 +356,49 @@ function jpegDimensions(content: Uint8Array): { width: number; height: number } 
     marker === 0xfe;
   let offset = 2;
   while (offset < content.byteLength) {
-    if (content[offset] !== 0xff) throw malformed('expected marker');
+    if (content[offset] !== 0xff) throw malformed('缺少期望的标记');
     // Skip fill bytes between markers.
     while (offset < content.byteLength && content[offset] === 0xff) offset += 1;
-    if (offset >= content.byteLength) throw malformed('truncated marker');
+    if (offset >= content.byteLength) throw malformed('标记被截断');
     const marker = content[offset]!;
     offset += 1;
     if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
       // TEM and standalone RST markers carry no payload.
       continue;
     }
-    if (marker === 0xd9) throw malformed('EOI before frame'); // EOI before any SOF
-    if (marker === 0xda) throw malformed('scan before frame'); // SOS before any SOF
+    if (marker === 0xd9) throw malformed('在帧头之前遇到 EOI'); // EOI before any SOF
+    if (marker === 0xda) throw malformed('在帧头之前遇到扫描段'); // SOS before any SOF
     if (ANY_SOF.has(marker)) {
       if (!SUPPORTED_SOF.has(marker)) {
-        throw malformed('unsupported JPEG coding process');
+        throw malformed('不支持的 JPEG 编码方式');
       }
       // [length:2][precision:1][height:2][width:2][ncomp:1][3·ncomp bytes]
-      if (offset + 8 > content.byteLength) throw malformed('truncated frame header');
+      if (offset + 8 > content.byteLength) throw malformed('帧头被截断');
       const segmentLength = bigEndian16(content, offset);
       const precision = content[offset + 2]!;
       const height = bigEndian16(content, offset + 3);
       const width = bigEndian16(content, offset + 5);
       const componentCount = content[offset + 7]!;
-      if (precision !== 8) throw malformed('unsupported sample precision');
+      if (precision !== 8) throw malformed('不支持的采样精度');
       if (componentCount !== 1 && componentCount !== 3 && componentCount !== 4) {
-        throw malformed('unsupported component count');
+        throw malformed('不支持的组件数量');
       }
       if (segmentLength !== 8 + 3 * componentCount) {
-        throw malformed('frame length does not match component data');
+        throw malformed('帧长度与组件数据不匹配');
       }
       // The complete component table must actually be present.
       if (offset + segmentLength > content.byteLength) {
-        throw malformed('truncated frame segment');
+        throw malformed('帧段被截断');
       }
-      if (width === 0 || height === 0) throw malformed('invalid image size');
+      if (width === 0 || height === 0) throw malformed('图片尺寸无效');
       return { width, height };
     }
-    if (!KNOWN_SEGMENT(marker)) throw malformed('unknown marker');
-    if (offset + 2 > content.byteLength) throw malformed('truncated segment length');
+    if (!KNOWN_SEGMENT(marker)) throw malformed('未知标记');
+    if (offset + 2 > content.byteLength) throw malformed('段长度被截断');
     const segmentLength = bigEndian16(content, offset);
-    if (segmentLength < 2) throw malformed('invalid segment length');
+    if (segmentLength < 2) throw malformed('段长度无效');
     offset += segmentLength;
-    if (offset > content.byteLength) throw malformed('truncated segment');
+    if (offset > content.byteLength) throw malformed('段被截断');
   }
-  throw malformed('no frame header');
+  throw malformed('缺少帧头');
 }

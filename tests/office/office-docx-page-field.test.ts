@@ -75,7 +75,7 @@ it('rejects a stale expectedText or an out-of-range caret', () => {
   ).toThrow(/expectedText/i);
   expect(() =>
     engine.apply(doc(), [{ type: 'insertPageField', blockId: 'p2', at: 4, expectedText: '第一段' }])
-  ).toThrow(/exceeds/i);
+  ).toThrow(/超出/i);
 });
 
 it('validates the command shape', () => {
@@ -83,7 +83,7 @@ it('validates the command shape', () => {
     engine.apply(doc(), [
       { type: 'insertPageField', blockId: 'p2', expectedText: '第一段', at: -1 }
     ])
-  ).toThrow(/caret offset/i);
+  ).toThrow(/插入点偏移量/i);
   expect(() =>
     engine.apply(doc(), [{ type: 'insertPageField', blockId: 'x', expectedText: '第一段' }])
   ).toThrow(/caret offset|blockId/i);

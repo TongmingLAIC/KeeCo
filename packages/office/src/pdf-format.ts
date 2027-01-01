@@ -13,12 +13,12 @@ interface PdfResult {
   metadata: Record<string, unknown>;
 }
 
-function invalid(message = 'PDF cannot be parsed within the supported limits.'): never {
+function invalid(message = 'PDF 无法在支持的限值内解析。'): never {
   throw new OfficeError('packageInvalid', message);
 }
 
 function unsupported(operation: string): never {
-  throw new OfficeError('operationUnsupported', `PDF ${operation} is not available yet.`);
+  throw new OfficeError('operationUnsupported', `PDF ${operation} 尚不可用。`);
 }
 
 function finitePositive(value: number): boolean {
@@ -211,9 +211,9 @@ export class PdfFormatEngine {
       count < 1 ||
       count > 4
     )
-      invalid('Select one to four PDF pages per read.');
+      invalid('每次读取请选择一到四页 PDF。');
     return withPdf(content, async (pdf) => {
-      if (fromPage > pdf.numPages) invalid('PDF page is out of range.');
+      if (fromPage > pdf.numPages) invalid('PDF 页码超出范围。');
       const { createCanvas, GlobalFonts } = await import('@napi-rs/canvas');
       // Node canvas cannot resolve the browser's local() CJK substitutions.
       // Alias the standard unembedded Simplified Chinese font to a real host
@@ -355,7 +355,7 @@ export class PdfFormatEngine {
           }
         }
       },
-      note: 'PDF supports native Text notes, page rotation, deleting a page and inserting a blank page after a page (sized to match it). xPt/yPt are PDF crop-page coordinates in points, with the native bottom-left origin. Use page and annotationId from inspect for updates/removal. Signed/encrypted files are read-only. Deleting the last remaining page is refused. Body editing, OCR and PDF creation are not supported.'
+      note: 'PDF 支持原生文本批注、页面旋转、删除页面以及在页面后插入空白页（尺寸与该页一致）。xPt/yPt 是 PDF 裁剪页坐标（单位为磅），采用原生的左下角原点。更新/移除时请使用 inspect 返回的 page 和 annotationId。已签名/加密的文件为只读。拒绝删除最后一个剩余页面。不支持正文编辑、OCR 和创建 PDF。'
     };
   }
 
@@ -366,7 +366,7 @@ export class PdfFormatEngine {
   async inspect(content: Uint8Array, rawTarget?: PdfInspectTarget): Promise<PdfResult> {
     const target = parsePdfInspectTarget(rawTarget);
     if (target === undefined)
-      throw new OfficeError('operationInvalid', 'Invalid PDF inspect target.');
+      throw new OfficeError('operationInvalid', '无效的 PDF inspect 目标。');
     const { pdfWriteState } = await import('./pdf-edits.js');
     const writable = await pdfWriteState(content);
     return withPdf(content, async (pdf) => {
@@ -397,10 +397,10 @@ export class PdfFormatEngine {
           !finitePositive(xMax - xMin) ||
           !finitePositive(yMax - yMin)
         )
-          invalid('PDF page geometry is invalid.');
+          invalid('PDF 页面几何无效。');
         const viewport = page.getViewport({ scale: 1 });
         if (!finitePositive(viewport.width) || !finitePositive(viewport.height))
-          invalid('PDF display geometry is invalid.');
+          invalid('PDF 显示几何无效。');
         const rawAnnotations = await page.getAnnotations();
         assertDocumentResources(Buffer.byteLength(JSON.stringify(rawAnnotations)), 'PDF 注释读取');
         const annotations = rawAnnotations.map((raw) => {
@@ -492,10 +492,7 @@ export class PdfFormatEngine {
             // and synthetic item separators participate in the scalar offsets.
             const characters = [...text.join('')];
             if (target.endCharacter > characters.length)
-              throw new OfficeError(
-                'operationInvalid',
-                'PDF text selection is outside the selected page.'
-              );
+              throw new OfficeError('operationInvalid', 'PDF 文本选择超出所选页面。');
             pageMetadata['text'] = characters
               .slice(target.startCharacter, target.endCharacter)
               .join('');
@@ -512,20 +509,20 @@ export class PdfFormatEngine {
       const info = metadata.info as Record<string, unknown>;
       if (target !== null) {
         const selected = pages.find((page) => page['page'] === target.page);
-        if (!selected) throw new OfficeError('targetMissing', 'PDF page not found.');
+        if (!selected) throw new OfficeError('targetMissing', '未找到 PDF 页面。');
         if (target.region) {
           if (
             target.region.xMaxPt > (selected['displayWidthPt'] as number) ||
             target.region.yMaxPt > (selected['displayHeightPt'] as number)
           )
-            throw new OfficeError('operationInvalid', 'PDF region is outside the selected page.');
+            throw new OfficeError('operationInvalid', 'PDF 区域超出所选页面。');
           selected['annotations'] = [];
         }
         if (target.annotationId) {
           const annotation = (selected['annotations'] as Array<Record<string, unknown>>).find(
             (item) => item['annotationId'] === target.annotationId
           );
-          if (!annotation) throw new OfficeError('targetMissing', 'PDF annotation not found.');
+          if (!annotation) throw new OfficeError('targetMissing', '未找到 PDF 批注。');
           selected['annotations'] = [annotation];
         }
       }

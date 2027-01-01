@@ -119,5 +119,5 @@ test('rejects ungrouping a shape that is not a group', () => {
   const [title] = topShapes(opened);
   expect(() =>
     applyCommands(opened, [{ type: 'ungroupElement', elementId: title!.elementId }], testHost)
-  ).toThrow(/only a group can be ungrouped/i);
+  ).toThrow(/只有分组可以取消分组/i);
 });

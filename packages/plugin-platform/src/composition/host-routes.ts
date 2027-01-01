@@ -133,7 +133,7 @@ export function serveKernelRoutes(app: FastifyInstance, routes: KernelRoutes): v
           },
           invalid: () => new RouteError(400, 'invalid_request', '请求内容无效。'),
           failure: (error) => {
-            request.log.error({ err: error }, 'plugin route failed');
+            request.log.error({ err: error }, '插件路由执行失败');
             return new RouteError(500, 'plugin_request_failed', '插件未能完成这次请求。');
           }
         },

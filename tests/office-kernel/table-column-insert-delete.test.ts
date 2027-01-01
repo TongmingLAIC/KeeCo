@@ -71,7 +71,7 @@ it('rejects a column outside the table and refuses to remove the last column', (
       [{ type: 'deleteTableColumn', elementId: table.elementId, column: 99 }],
       testHost
     )
-  ).toThrow('outside');
+  ).toThrow('超出');
   // Collapse to a single column, then refuse the final delete.
   let opened = source;
   while (viewOf(opened).tableGeometry!.columnWidths.length > 1) {
@@ -90,5 +90,5 @@ it('rejects a column outside the table and refuses to remove the last column', (
       [{ type: 'deleteTableColumn', elementId: table.elementId, column: 0 }],
       testHost
     )
-  ).toThrow(/retain one column/);
+  ).toThrow(/至少保留一列/);
 });

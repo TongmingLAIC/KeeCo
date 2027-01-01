@@ -372,7 +372,7 @@ export function registerOutboundEnrollmentRoutes(
             error.code,
             error.statusCode,
             `目标端配对成功，但本地注册未保存：${error.message}`,
-            { remoteConsumed: true, enrolled: false, recovery: 'issue a new pairing invitation' }
+            { remoteConsumed: true, enrolled: false, recovery: '签发新的配对邀请' }
           );
         throw error;
       }
@@ -455,7 +455,7 @@ export function registerOutboundEnrollmentRoutes(
             error.code,
             error.statusCode,
             `目标端已轮换凭据，但本地注册未更新：${error.message}`,
-            { remoteRotated: true, rotationPersisted: false, recovery: 'revoke and re-enroll' }
+            { remoteRotated: true, rotationPersisted: false, recovery: '撤销并重新注册' }
           );
         throw error;
       }

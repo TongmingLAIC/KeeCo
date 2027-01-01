@@ -378,11 +378,7 @@ export class CuaProvider implements Provider {
 
   async open(spec: TrustedResourceSpec, _signal: AbortSignal): Promise<ResourceBindingOpen> {
     if (spec.kind !== 'computer')
-      throw interactionError(
-        'capability_unavailable',
-        'the cua provider serves computer resources only',
-        false
-      );
+      throw interactionError('capability_unavailable', 'cua 提供方仅支持 computer 资源', false);
     const desktop =
       !!this.deps.native &&
       spec.launchMode === 'attach' &&
@@ -393,11 +389,7 @@ export class CuaProvider implements Provider {
       !spec.attachEndpointUrl &&
       !spec.attachEndpointRef;
     if (spec.launchMode === 'attach' && !desktop)
-      throw interactionError(
-        'capability_unavailable',
-        'Only an explicitly connected local desktop can be attached',
-        false
-      );
+      throw interactionError('capability_unavailable', '只能连接显式连接的本地桌面', false);
     // Desktop scope (no appRef): no launch, the resource observes the whole
     // display. App scope: launch an isolated instance so concurrent resources
     // never clobber one shared window (driver guidance for single-instance apps).
@@ -428,7 +420,7 @@ export class CuaProvider implements Provider {
                 : { name: appRef }),
               creates_new_application_instance: true
             },
-            'app launch refused'
+            '应用启动被拒绝'
           )
         );
       pid = numberOr(body['pid'], null);
@@ -450,13 +442,9 @@ export class CuaProvider implements Provider {
       // The window may not exist the instant the process does (launch_state);
       // observe() resolves it lazily via list_windows before first use.
     } else if (desktop) {
-      await this.expect(
-        'attach_desktop',
-        { desktop_id: spec.resourceId },
-        'desktop connection refused'
-      );
+      await this.expect('attach_desktop', { desktop_id: spec.resourceId }, '桌面连接被拒绝');
     } else {
-      const size = await this.expect('get_screen_size', {}, 'desktop probe refused');
+      const size = await this.expect('get_screen_size', {}, '桌面探测被拒绝');
       if (numberOr(unwrap(size)['width'], null) === null)
         throw new Error('get_screen_size 未返回宽度。');
     }
@@ -546,7 +534,7 @@ export class CuaProvider implements Provider {
           max_image_dimension: OBSERVATION_IMAGE_MAX_EDGE_PX,
           screenshot_out_file: `${staged}/shot.png`
         },
-        'live capture refused'
+        '实时捕获被拒绝'
       );
       const body = unwrap(result);
       if (session.desktop && body.unchanged === true) return null;
@@ -601,11 +589,7 @@ export class CuaProvider implements Provider {
     );
     const image = fresh.parts.find((part) => part.mode === 'image');
     if (!image || image.transform.transformRevision !== action.transformRevision)
-      throw interactionError(
-        'observation_stale',
-        'window geometry changed before human input',
-        false
-      );
+      throw interactionError('observation_stale', '人工输入前窗口几何已变化', false);
     return {
       ...action,
       frameRef: image.frameRef,
@@ -631,7 +615,7 @@ export class CuaProvider implements Provider {
     if (!wantsAx && !wantsImage)
       throw interactionError(
         'capability_unavailable',
-        'dom observation mode is not available on native surfaces — use ax or image',
+        '原生界面不支持 dom 观察模式，请使用 ax 或 image',
         false
       );
     const parts: ObservationPart[] = [];
@@ -658,7 +642,7 @@ export class CuaProvider implements Provider {
               this.expect(
                 session.desktop ? 'get_desktop_state' : 'get_window_state',
                 snapshotArgs,
-                'window snapshot refused'
+                '窗口快照被拒绝'
               );
             snapshot = await (this.deps.native && session.desktop && !catalogOnly
               ? this.deps.native.runAction(envelope, _signal, read)
@@ -697,14 +681,10 @@ export class CuaProvider implements Provider {
           snapshot = await this.expect(
             'get_window_state',
             { ...snapshotArgs, timeout_ms: 5000 },
-            'window snapshot refused'
+            '窗口快照被拒绝'
           );
           if (unwrap(snapshot)['degraded'] === true)
-            throw interactionError(
-              'target_changed',
-              'native window accessibility is not ready',
-              true
-            );
+            throw interactionError('target_changed', '原生窗口的无障碍尚未就绪', true);
         }
         const body = unwrap(snapshot);
         session.surfaceRevision += 1;
@@ -726,7 +706,7 @@ export class CuaProvider implements Provider {
             max_image_dimension: request.imageLongEdgePx ?? OBSERVATION_IMAGE_MAX_EDGE_PX,
             screenshot_out_file: `${staged}/shot.png`
           },
-          'desktop capture refused'
+          '桌面捕获被拒绝'
         );
         const body = unwrap(shot);
         session.surfaceRevision += 1;
@@ -737,18 +717,14 @@ export class CuaProvider implements Provider {
       }
     } else {
       // Desktop-scope ax: light no-TCC discovery read (apps + windows).
-      const tree = await this.expect('get_accessibility_tree', {}, 'desktop tree refused');
+      const tree = await this.expect('get_accessibility_tree', {}, '桌面无障碍树读取被拒绝');
       const body = unwrap(tree);
       session.surfaceRevision += 1;
       parts.push(this.desktopAxPart(body));
     }
 
     if (parts.length === 0)
-      throw interactionError(
-        'capability_unavailable',
-        'no observation mode applied to this resource scope',
-        false
-      );
+      throw interactionError('capability_unavailable', '此资源范围没有可用的观察模式', false);
     const observationId = newEntityId();
     this.rememberObservation(session, observationId);
     return {
@@ -831,7 +807,7 @@ export class CuaProvider implements Provider {
         leftovers.push({
           kind: 'process',
           ref: session.resourceId,
-          note: 'desktop disconnect unconfirmed'
+          note: '桌面断开未确认'
         });
     }
     if (session.launched && session.pid !== null) {
@@ -845,7 +821,7 @@ export class CuaProvider implements Provider {
         leftovers.push({
           kind: 'process',
           ref: `pid:${String(session.pid)}`,
-          note: `kill_app refused (${kill.message}) — reason ${reason}`
+          note: `kill_app 被拒绝（${kill.message}），原因 ${reason}`
         });
     }
     // The CLI lifecycle belongs to this provider, not one resource. Ending
@@ -862,7 +838,7 @@ export class CuaProvider implements Provider {
 
   async applications(): Promise<Array<{ appRef: string; name: string }>> {
     if (this.windows) return [];
-    const body = unwrap(await this.expect('list_apps', {}, 'application list refused'));
+    const body = unwrap(await this.expect('list_apps', {}, '应用列表读取被拒绝'));
     const apps = Array.isArray(body['apps']) ? body['apps'] : [];
     const seen = new Set<string>();
     return apps
@@ -946,7 +922,7 @@ export class CuaProvider implements Provider {
       await this.expect(
         'bring_to_front',
         { pid: session.pid, window_id: session.windowId },
-        'window activation refused'
+        '窗口激活被拒绝'
       );
     } catch (error) {
       // Across macOS Spaces the exact window can be AX-focused without being
@@ -1293,53 +1269,33 @@ export class CuaProvider implements Provider {
       capturedAt !== undefined &&
       (capturedAt !== target.revision || capturedAt !== session.surfaceRevision)
     )
-      return interactionError(
-        'observation_stale',
-        'use one current observation for the entire target',
-        false
-      );
+      return interactionError('observation_stale', '整个目标必须使用同一条最新观察', false);
     if (capturedAt === undefined)
-      return interactionError(
-        'target_changed',
-        'quoted observation is no longer live — re-observe',
-        false
-      );
+      return interactionError('target_changed', '引用的观察已失效，请重新观察', false);
     if (action.kind === 'pointer' || action.kind === 'drag') {
       const capture = session.captures.get(action.frameRef);
       if (!capture)
         return interactionError(
           'target_changed',
-          'frame capture no longer live — re-observe for a fresh image part',
+          '帧捕获已失效，请重新观察以获取新的图像部分',
           false
         );
       const liveDesktop = human && session.desktop && capture.displayOnly && !!capture.captureId;
       if (capture.displayOnly && !liveDesktop)
-        return interactionError(
-          'observation_stale',
-          'preview frames must be freshly grounded before input',
-          false
-        );
+        return interactionError('observation_stale', '预览帧在输入前必须重新定位', false);
       if (
         (!liveDesktop && capture.revision !== capturedAt) ||
         (this.deps.native &&
           target.targetRef !==
             (session.desktop ? 'desktop' : `win:${session.pid}:${session.windowId}`))
       )
-        return interactionError(
-          'observation_stale',
-          'use the window and frame from a single observation',
-          false
-        );
+        return interactionError('observation_stale', '窗口与帧必须来自同一条观察', false);
       if (capture.transformRevision !== action.transformRevision)
-        return interactionError(
-          'observation_stale',
-          'coordinate transform superseded — the frame was resized/recaptured',
-          false
-        );
+        return interactionError('observation_stale', '坐标变换已失效，帧已被缩放或重新捕获', false);
       if (capture.windowId === null && (!session.desktop || !capture.captureId))
         return interactionError(
           'capability_unavailable',
-          'pixel actions require a trusted capture of the selected surface',
+          '像素操作需要所选界面的受信任捕获',
           false
         );
       return null;
@@ -1355,17 +1311,9 @@ export class CuaProvider implements Provider {
     }
     const entry = session.elements.get(target.targetRef);
     if (!entry)
-      return interactionError(
-        'target_changed',
-        'element ref not in the live snapshot registry — re-observe',
-        false
-      );
+      return interactionError('target_changed', '元素引用不在当前快照注册表中，请重新观察', false);
     if (entry.revision !== target.revision)
-      return interactionError(
-        'observation_stale',
-        'element was registered at an older surface revision — re-observe',
-        false
-      );
+      return interactionError('observation_stale', '元素注册于较旧的界面版本，请重新观察', false);
     return null;
   }
 
@@ -1395,7 +1343,7 @@ export class CuaProvider implements Provider {
         const result = await send(
           'click',
           { ...targetWindow, delivery_mode: 'background', element_token: descriptor.token },
-          'activate refused'
+          '激活操作被拒绝'
         );
         return { effect: effectOf(unwrap(result)) };
       }
@@ -1412,7 +1360,7 @@ export class CuaProvider implements Provider {
               delivery_mode: 'background',
               text: action.text
             },
-            'focused text input refused'
+            '焦点文本输入被拒绝'
           );
           return { effect: effectOf(unwrap(result)) };
         }
@@ -1427,22 +1375,18 @@ export class CuaProvider implements Provider {
                   element_token: descriptor.token,
                   value: action.text
                 },
-                'set_text refused'
+                '文本设置被拒绝'
               )
             : await send(
                 'type_text',
                 { ...targetWindow, element_token: descriptor.token, text: action.text },
-                'set_text refused'
+                '文本设置被拒绝'
               );
         return { effect: effectOf(unwrap(result)) };
       }
       case 'select': {
         if (action.values.length > 1)
-          throw interactionError(
-            'capability_unavailable',
-            'multi-value select is not implemented for native surfaces',
-            false
-          );
+          throw interactionError('capability_unavailable', '原生界面不支持多值选择', false);
         const descriptor = this.descriptorOf(session, action.target.targetRef);
         const result = await send(
           'set_value',
@@ -1452,7 +1396,7 @@ export class CuaProvider implements Provider {
             element_token: descriptor.token,
             value: action.values[0]
           },
-          'select refused'
+          '选择操作被拒绝'
         );
         return { effect: effectOf(unwrap(result)) };
       }
@@ -1489,7 +1433,7 @@ export class CuaProvider implements Provider {
             direction,
             amount
           },
-          'scroll refused'
+          '滚动操作被拒绝'
         );
         return { effect: effectOf(unwrap(result)) };
       }
@@ -1503,7 +1447,7 @@ export class CuaProvider implements Provider {
               delivery_mode: 'foreground',
               ...parsed.args
             },
-            `key ${token} refused`
+            `按键 ${token} 被拒绝`
           );
         }
         // A chord has no driver read-back — honest 'possible'.
@@ -1524,7 +1468,7 @@ export class CuaProvider implements Provider {
             button: 'left',
             ...(capture.captureId !== undefined ? { capture_id: capture.captureId } : {})
           },
-          'pointer refused'
+          '指针操作被拒绝'
         );
         return { effect: effectOf(unwrap(result)) };
       }
@@ -1546,7 +1490,7 @@ export class CuaProvider implements Provider {
             // (background_unavailable) and so do we, explicitly.
             delivery_mode: 'foreground'
           },
-          'drag refused'
+          '拖拽操作被拒绝'
         );
         return { effect: effectOf(unwrap(result)) };
       }

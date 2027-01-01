@@ -225,9 +225,8 @@ export class HarnessGeneration {
       const signature = issues.join('\n');
       if (signature === this.healthSignature) return;
       this.healthSignature = signature;
-      if (issues.length)
-        this.rootCtx.logger.error('generation %s unavailable: %s', this.id, signature);
-      else this.rootCtx.logger.info('generation %s required capabilities recovered', this.id);
+      if (issues.length) this.rootCtx.logger.error('generation %s 不可用：%s', this.id, signature);
+      else this.rootCtx.logger.info('generation %s 所需能力已恢复', this.id);
     });
   }
 
@@ -254,7 +253,7 @@ export class HarnessGeneration {
       if (!entry.disabled) inspect(`entry ${entry.id}`, this.entryFibers.get(entry.id));
     }
     for (const name of this.spec.requiredServices ?? defaultRequiredServices) {
-      if (!this.hasService(name)) issues.push(`required service ${name}: unavailable`);
+      if (!this.hasService(name)) issues.push(`所需服务 ${name}：不可用`);
     }
     return issues;
   }
@@ -373,7 +372,7 @@ export class HarnessGeneration {
       return true;
     } catch (cause) {
       await fiber?.dispose();
-      this.rootCtx.logger.warn('optional plugin %s unavailable: %s', name, sanitizeReason(cause));
+      this.rootCtx.logger.warn('可选插件 %s 不可用：%s', name, sanitizeReason(cause));
       return false;
     }
   }

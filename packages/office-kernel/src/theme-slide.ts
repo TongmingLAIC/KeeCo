@@ -44,7 +44,7 @@ export interface LayoutGeometry {
 const stored: KernelHost = {
   sha256: () => 'stored-theme',
   inflate() {
-    throw new OfficeError('packageInvalid', 'Theme packages are stored uncompressed.');
+    throw new OfficeError('packageInvalid', '主题包以未压缩方式存储。');
   }
 };
 
@@ -277,7 +277,7 @@ export function tableSizeAttributes(
   // Table row heights and grid widths are native dimensions, not children
   // scaled by the graphic frame. Update both so preview and PowerPoint agree.
   const grid = directChildren(table, NS.drawing, 'tblGrid')[0];
-  if (!grid) throw new OfficeError('unsupportedFeature', 'Table has no explicit column grid.');
+  if (!grid) throw new OfficeError('unsupportedFeature', '表格没有显式列网格。');
   for (const [nodes, name, target] of [
     [directChildren(table, NS.drawing, 'tr'), 'h', cy],
     [directChildren(grid, NS.drawing, 'gridCol'), 'w', cx]
@@ -289,7 +289,7 @@ export function tableSizeAttributes(
       !Number.isSafeInteger(total) ||
       sizes.some((value) => !Number.isSafeInteger(value) || value <= 0)
     ) {
-      throw new OfficeError('unsupportedFeature', 'Table has incomplete native dimensions.');
+      throw new OfficeError('unsupportedFeature', '表格的原生尺寸不完整。');
     }
     let cumulative = 0,
       previous = 0;
@@ -299,11 +299,7 @@ export function tableSizeAttributes(
       const boundary =
         index === nodes.length - 1 ? target : Math.round(target * (cumulative / total));
       const size = boundary - previous;
-      if (size < 1)
-        throw new OfficeError(
-          'operationInvalid',
-          'Table is too small to retain all rows and columns.'
-        );
+      if (size < 1) throw new OfficeError('operationInvalid', '表格过小，无法保留所有行和列。');
       pairs.push([nodes[index]!, name, size]);
       previous = boundary;
     }
@@ -682,11 +678,11 @@ export function applySetSlideLayout(
   if (!geometry) throw new OfficeError('targetMissing', `版式 ${layoutName} 不存在。`);
   const relName = `${slidePart.replace(/^(ppt\/slides\/)/, 'ppt/slides/_rels/')}.rels`;
   const current = parts.get(relName);
-  if (!current) throw new OfficeError('packageInvalid', 'Slide has no relationships.');
+  if (!current) throw new OfficeError('packageInvalid', '幻灯片没有关系。');
   const rels = new TextDecoder().decode(current);
   const target = `../slideLayouts/${geometry.part.split('/').pop()}`;
   const next = rels.replace(/(Type="[^"]*\/slideLayout" Target=")[^"]+(")/, `$1${target}$2`);
-  if (next === rels) throw new OfficeError('packageInvalid', 'Slide has no layout relationship.');
+  if (next === rels) throw new OfficeError('packageInvalid', '幻灯片没有布局关系。');
   parts.set(relName, utf8Encode(next));
   adoptLayoutTypeSize(parts, slidePart);
   const unmatched: string[] = [];
@@ -806,7 +802,7 @@ export function readStoredPackage(bytes: Uint8Array): Map<string, Uint8Array> {
 export function deckFromTheme(theme: Uint8Array, title: string): Uint8Array {
   const parts = readStoredPackage(theme);
   const geometry = layoutGeometry(parts, 'cover');
-  if (!geometry) throw new OfficeError('unsupportedFeature', 'Theme package has no cover layout.');
+  if (!geometry) throw new OfficeError('unsupportedFeature', '主题包没有封面布局。');
   parts.set('ppt/slides/slide1.xml', placeholderSlideXml(geometry, { title }));
   parts.set(
     'ppt/slides/_rels/slide1.xml.rels',

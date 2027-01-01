@@ -663,7 +663,7 @@ export class IdentityAuthorizationService {
       }
       const access = await this.actorAccess(actor, tx);
       if (!access.permissions.includes(permission)) {
-        throw new RoleAdministrationError('forbidden', 'forbidden', `${permission} is required`);
+        throw new RoleAdministrationError('forbidden', 'forbidden', `需要 ${permission} 权限`);
       }
       // D7 presentation cut at the governance boundary: member/role
       // administration concepts do not exist in a personal space — this is
@@ -697,7 +697,7 @@ export class IdentityAuthorizationService {
     return this.track(async () => {
       const actorAccess = await this.actorAccess(actor);
       if (!actorAccess.permissions.includes('role.read')) {
-        throw new RoleAdministrationError('forbidden', 'forbidden', 'role.read is required');
+        throw new RoleAdministrationError('forbidden', 'forbidden', '需要 role.read 权限');
       }
       return this.effectiveFor(userId, { kind: 'tenant', tenantId: actor.tenantId });
     });
@@ -839,7 +839,7 @@ export class IdentityAuthorizationService {
       !access.permissions.includes('role.read') &&
       !access.permissions.includes('workspace.access')
     ) {
-      throw new RoleAdministrationError('forbidden', 'forbidden', 'role.read is required');
+      throw new RoleAdministrationError('forbidden', 'forbidden', '需要 role.read 权限');
     }
   }
 

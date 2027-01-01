@@ -161,14 +161,11 @@ const boundedText = (max: number) =>
   z
     .string()
     .max(max)
-    .refine((value) => !CONTROL_CHARS.test(value), 'control characters are not allowed');
+    .refine((value) => !CONTROL_CHARS.test(value), '不允许包含控制字符');
 
 const schemaNameSchema = z
   .string()
-  .regex(
-    /^[A-Za-z][A-Za-z0-9]{0,127}$/,
-    'schema name must be alphanumeric, starting with a letter'
-  );
+  .regex(/^[A-Za-z][A-Za-z0-9]{0,127}$/, 'schema 名称必须以字母开头且只能包含字母数字');
 
 const SCHEMA_TYPES = ['string', 'integer', 'number', 'boolean', 'object', 'array'] as const;
 

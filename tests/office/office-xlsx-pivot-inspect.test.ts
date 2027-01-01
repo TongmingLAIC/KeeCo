@@ -253,7 +253,7 @@ test('locks the source sheet of a pivot workbook, matching the write guard', () 
     engine.apply(sourceAndPivotFixture(), [
       { type: 'setTableCell', sheetId: String(source['sheetId']), cell: 'A1', number: 5 }
     ])
-  ).toThrow(/structured content|protected/i);
+  ).toThrow(/受保护或结构化内容/i);
 });
 
 test('keeps a sheet read-only when its own cells feed the pivot cache', () => {

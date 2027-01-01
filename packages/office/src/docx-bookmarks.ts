@@ -99,21 +99,18 @@ export function applyWordBookmark(
   usedIds?: ReadonlySet<number>
 ): Uint8Array {
   if (!validWordBookmarkName(command.name))
-    throw new OfficeError('operationInvalid', 'Word bookmark name is invalid.');
+    throw new OfficeError('operationInvalid', 'Word 书签名称无效。');
   const text = textOf(paragraph),
     chars = [...text],
     end = command.start + command.count;
   if (end > chars.length || chars.slice(command.start, end).join('') !== command.expectedText)
-    throw new OfficeError('operationInvalid', 'Word bookmark range no longer matches its text.');
+    throw new OfficeError('operationInvalid', 'Word 书签范围不再与其文本匹配。');
   if (
     [...wordParagraphBookmarks(paragraph, textOf)].some(
       (bookmark) => bookmark.name.toLowerCase() === command.name.toLowerCase()
     )
   )
-    throw new OfficeError(
-      'operationInvalid',
-      `Bookmark "${command.name}" already exists in this paragraph.`
-    );
+    throw new OfficeError('operationInvalid', `书签 "${command.name}" 已存在于该段落中。`);
 
   const id = nextBookmarkId(paragraph, usedIds);
   const startName = paragraph.prefix ? `${paragraph.prefix}:bookmarkStart` : 'bookmarkStart';
@@ -173,10 +170,7 @@ export function applyWordBookmark(
         continue;
       }
       if (!canSplit(run))
-        throw new OfficeError(
-          'operationUnsupported',
-          'The bookmark range splits a picture or unsupported run content.'
-        );
+        throw new OfficeError('operationUnsupported', '书签范围分割了图片或不支持的 run 内容。');
       let cursor = 0;
       for (const at of splitAt) {
         const local = at - from;
@@ -233,7 +227,7 @@ export function applyWordBookmark(
     inner.push(raw(node));
   }
   if (offset !== chars.length)
-    throw new OfficeError('operationInvalid', 'Word bookmark position exceeds its paragraph.');
+    throw new OfficeError('operationInvalid', 'Word 书签位置超出其段落。');
   // A range that ends at the paragraph's text end has no following run to carry
   // the end marker, so append it after the last child. A caret at the very end
   // (start === end === length) is handled here too, emitting one marker pair.
@@ -259,7 +253,7 @@ export function insertWordRunAt(
   const text = textOf(paragraph),
     length = [...text].length;
   if (offsetChars < 0 || offsetChars > length)
-    throw new OfficeError('operationInvalid', 'Word note position exceeds its paragraph.');
+    throw new OfficeError('operationInvalid', 'Word 批注位置超出其段落。');
   const raw = (node: XmlElement) => decode(bytes.subarray(node.start, node.end));
   let offset = 0;
   let placed = false;
@@ -326,8 +320,7 @@ export function insertWordRunAt(
     }
     inner.push(raw(node));
   }
-  if (offset !== length)
-    throw new OfficeError('operationInvalid', 'Word note position exceeds its paragraph.');
+  if (offset !== length) throw new OfficeError('operationInvalid', 'Word 批注位置超出其段落。');
   if (!placed) inner.push(runMarkup);
   return applyBytePatches(bytes, [
     { start: paragraph.openEnd, end: paragraph.closeStart, bytes: encode(inner.join('')) }

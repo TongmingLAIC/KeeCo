@@ -425,7 +425,7 @@ describe('native Word grid and embedded media', () => {
       engine.apply(content, [
         { type: 'setRunStyle', blockId: 'p2', startCharacter: 11, endCharacter: 15, bold: true }
       ])
-    ).toThrow(/For a partial selection provide start, count and expectedText/);
+    ).toThrow(/部分选择时请提供 start、count/);
   });
 
   test('bulk replacement edits separate text regions but refuses an ambiguous match across an image', () => {
@@ -452,7 +452,7 @@ describe('native Word grid and embedded media', () => {
       engine.apply(content, [
         { type: 'replaceTextRange', blockId: 'p2', start: 2, count: 2, text: '不要扁平化图片' }
       ])
-    ).toThrow(/crosses a picture/);
+    ).toThrow(/跨越了图片/);
     expect(() =>
       engine.apply(content, [
         {

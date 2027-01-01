@@ -250,7 +250,7 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
     if (content.sourceCandidate && content.target)
       throw new CreatorError(
         'creator_source_target_conflict',
-        'An upstream reference applies to a new derived agent, not a target edit'
+        '上游引用适用于新建的派生智能体，而不是目标编辑'
       );
     if (
       input.previous &&

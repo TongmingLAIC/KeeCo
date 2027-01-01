@@ -364,21 +364,15 @@ export async function workerCommand(
         await officeComposition.dispose();
         officeCompositions.delete(officeComposition);
       } catch (releaseError) {
-        throw new AggregateError(
-          [cause, releaseError],
-          'Office candidate activation and cleanup both failed',
-          { cause: releaseError }
-        );
+        throw new AggregateError([cause, releaseError], 'Office 候选激活与清理均失败', {
+          cause: releaseError
+        });
       }
       throw cause;
     }
   };
   const bootstrapPool = config.database
-    ? createPool(
-        config.database,
-        () => console.error('Database connection lost'),
-        config.runtime.authority
-      )
+    ? createPool(config.database, () => console.error('数据库连接丢失'), config.runtime.authority)
     : null;
   const notifications = bootstrapPool && openNotificationDelivery(postgresEngine(bootstrapPool));
   if (notifications) kernel.notifications.connect(notifications);
@@ -1379,14 +1373,11 @@ export async function workerCommand(
         [compositionFailure, harnessFailure, rateRedisFailure, poolFailure].filter(
           (error) => error !== undefined
         ),
-        'Worker bootstrap cleanup failed'
+        'Worker 引导清理失败'
       );
   }
   if (workerFailed && cleanupFailure)
-    throw new AggregateError(
-      [workerFailure, cleanupFailure],
-      'Worker execution and bootstrap cleanup failed'
-    );
+    throw new AggregateError([workerFailure, cleanupFailure], 'Worker 执行与引导清理均失败');
   if (workerFailed) throw workerFailure;
   if (cleanupFailure) throw cleanupFailure;
 }

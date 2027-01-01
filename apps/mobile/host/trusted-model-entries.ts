@@ -72,13 +72,13 @@ export function buildTrustedModelEntries(
     if (localOwner === null) {
       throw new TrustedEntryFailure(
         'trusted_entry_failed',
-        'no live local owner session; bootstrap first'
+        '没有活跃的本地所有者会话，请先完成引导'
       );
     }
     if (localOwner.scope === null) {
       throw new TrustedEntryFailure(
         'trusted_entry_failed',
-        'the local owner has no user scope; the model entries require one'
+        '本地所有者没有用户范围；模型条目需要用户范围'
       );
     }
     return {
@@ -186,7 +186,7 @@ export function buildTrustedModelEntries(
     payload: {
       safeParse(raw) {
         const parsed = mobileModelSettingsSaveSchema.safeParse(raw);
-        if (!parsed.success) failInvalid('model.settings.save invalid payload');
+        if (!parsed.success) failInvalid('model.settings.save 载荷无效');
         return parsed;
       }
     },
@@ -251,7 +251,7 @@ export function buildTrustedModelEntries(
    */
   const agentCatalog: TrustedEntryHandler = async (payload) => {
     if (payload !== null && payload !== undefined) {
-      failInvalid('agent.catalog takes no payload');
+      failInvalid('agent.catalog 不接受载荷');
     }
     const facts = await executionFacts();
     if (isModelRefusal(facts)) return facts;

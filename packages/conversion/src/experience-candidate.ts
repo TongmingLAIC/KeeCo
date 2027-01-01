@@ -134,10 +134,7 @@ export function extractSkillCandidate(
   candidate.title = samples[0]?.patternTitle ?? '';
   if (candidate.title.trim() === '') {
     candidate.status = 'evidence_insufficient';
-    throw new EvidenceInsufficientError(
-      'conversion: samples carry no reusable pattern title',
-      candidate
-    );
+    throw new EvidenceInsufficientError('conversion: 样本没有可复用的模式标题', candidate);
   }
   return candidate;
 }

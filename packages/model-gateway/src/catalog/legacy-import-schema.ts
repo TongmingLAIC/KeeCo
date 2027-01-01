@@ -24,7 +24,7 @@ export function assertSchemaIdent(name: string, role: 'source' | 'target'): stri
   if (!SCHEMA_IDENT.test(name)) {
     throw new LegacyImportError(
       'invalid_schema',
-      `${role} schema must match /^[a-z_][a-z0-9_]{0,62}$/`
+      `${role} schema 必须匹配 /^[a-z_][a-z0-9_]{0,62}$/`
     );
   }
   return name;
@@ -32,14 +32,14 @@ export function assertSchemaIdent(name: string, role: 'source' | 'target'): stri
 
 export function quoteIdent(name: string): string {
   if (!SCHEMA_IDENT.test(name)) {
-    throw new LegacyImportError('invalid_schema', 'invalid SQL identifier');
+    throw new LegacyImportError('invalid_schema', '无效的 SQL 标识符');
   }
   return `"${name}"`;
 }
 
 export function qualifyTable(schema: string, table: string): string {
   if (!SCHEMA_IDENT.test(table)) {
-    throw new LegacyImportError('invalid_schema', `invalid table identifier`);
+    throw new LegacyImportError('invalid_schema', `无效的表标识符`);
   }
   return `${quoteIdent(schema)}."${table}"`;
 }
@@ -48,15 +48,12 @@ export function assertDistinctSchemas(sourceSchema: string, targetSchema: string
   const source = assertSchemaIdent(sourceSchema, 'source');
   const target = assertSchemaIdent(targetSchema, 'target');
   if (source === target) {
-    throw new LegacyImportError(
-      'source_target_identical',
-      'source and target schemas must be distinct; source stays read-only'
-    );
+    throw new LegacyImportError('source_target_identical', '源与目标 schema 必须不同；源保持只读');
   }
   if (target === 'public') {
     throw new LegacyImportError(
       'invalid_schema',
-      'target schema cannot be public; isolation rehearsal and cutover write only owned schemas'
+      '目标 schema 不能是 public；隔离演练与切换只写入自有 schema'
     );
   }
 }

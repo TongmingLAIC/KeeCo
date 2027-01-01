@@ -2,11 +2,7 @@ import type { ModelContentPart, ModelGenerateRequest, ModelMessage } from '@keec
 import { ProviderHttpError } from './errors.js';
 
 function unsupported(): never {
-  throw new ProviderHttpError(
-    'provider_native_required',
-    400,
-    'This content requires a compatible native model protocol'
-  );
+  throw new ProviderHttpError('provider_native_required', 400, '此内容需要兼容的原生模型协议');
 }
 
 /** Resolves only trusted attachment IDs, without altering the stored message or context digest. */
@@ -26,18 +22,10 @@ export async function materializeModelInput(
             unsupported();
           if (part.source.kind !== 'attachment') return part;
           if (!request.resolveMedia)
-            throw new ProviderHttpError(
-              'provider_native_required',
-              400,
-              'Attachment reader is unavailable'
-            );
+            throw new ProviderHttpError('provider_native_required', 400, '附件读取器不可用');
           const source = await request.resolveMedia(part.source, request.signal);
           if (source.mediaType !== part.source.mediaType)
-            throw new ProviderHttpError(
-              'provider_invalid_response',
-              400,
-              'Attachment media type changed'
-            );
+            throw new ProviderHttpError('provider_invalid_response', 400, '附件媒体类型已变化');
           if (part.type === 'text') return part;
           return { ...part, source };
         })
