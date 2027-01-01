@@ -22,6 +22,23 @@ import { createIsolatedPeerHost } from './helpers/peer-host.js';
 
 type IsolatedPeerHost = Awaited<ReturnType<typeof createIsolatedPeerHost>>;
 
+/**
+ * The owner's session loop revokes a bare ledger row (no session authority)
+ * on its next pass; hold it while the directory reads such a fixture.
+ */
+async function withSessionLoopHeld<T>(host: IsolatedPeerHost, read: () => Promise<T>) {
+  const loop = host.sessionLoopForTesting;
+  if (!loop) throw new Error('Missing personal-local session loop');
+  await loop.pause();
+  try {
+    return await read();
+  } finally {
+    // Both calls are synchronous; resume reopens kicks before start rearms interval ticks.
+    loop.resume();
+    loop.start();
+  }
+}
+
 async function withIsolatedModel(
   host: IsolatedPeerHost,
   run: (calls: () => number) => Promise<void>
@@ -173,30 +190,34 @@ it('allows a client-only paired device to use the desktop owner identity after o
     });
     expect(assigned.statusCode, assigned.body).toBe(200);
     const runId = newEntityId();
-    await insertLedgerRun(db, viewer.id, runId);
-    await db.query(
-      "UPDATE agent_runs SET session_id=?,run_role='root',status='pending' WHERE id=?",
-      [viewer.id, runId]
-    );
-    const directory = (await command('sessions-list')) as { groups: PeerSessionDirectoryGroup[] };
-    expect(directory.groups[0]?.sessions).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: session.id,
-          grantId: pairingId,
-          project: { id: owner.projectId, name: 'owner' },
-          actions: expect.arrayContaining(['input.submit'])
-        }),
-        expect.objectContaining({
-          id: viewer.id,
-          grantId: pairingId,
-          actions: ['read'],
-          liveRun: { status: 'queued' }
-        })
-      ])
-    );
-    expect(directory.groups[0]?.sessions).toHaveLength(2);
-    expect(directory.groups[0]?.canCreateSession).toBe(true);
+    await withSessionLoopHeld(owner, async () => {
+      await insertLedgerRun(db, viewer.id, runId);
+      await db.query(
+        "UPDATE agent_runs SET session_id=?,run_role='root',status='pending' WHERE id=?",
+        [viewer.id, runId]
+      );
+      const directory = (await command('sessions-list')) as {
+        groups: PeerSessionDirectoryGroup[];
+      };
+      expect(directory.groups[0]?.sessions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: session.id,
+            grantId: pairingId,
+            project: { id: owner.projectId, name: 'owner' },
+            actions: expect.arrayContaining(['input.submit'])
+          }),
+          expect.objectContaining({
+            id: viewer.id,
+            grantId: pairingId,
+            actions: ['read'],
+            liveRun: { status: 'queued' }
+          })
+        ])
+      );
+      expect(directory.groups[0]?.sessions).toHaveLength(2);
+      expect(directory.groups[0]?.canCreateSession).toBe(true);
+    });
     const refresh = async (id: string) =>
       (
         (await command('sessions-list')) as { groups: PeerSessionDirectoryGroup[] }
@@ -631,25 +652,28 @@ it('reads authorized remote sessions through TLS, scopes original drafts, denies
     ).toBe(404);
     const liveId = newEntityId();
     const db = b.runtime.runtime.context.sqliteDatabase;
-    await insertLedgerRun(db, id, liveId);
-    await db.query(
-      "UPDATE agent_runs SET session_id=?,run_role='root',status='pending' WHERE id=?",
-      [id, liveId]
-    );
-    const initial = await request(`/api/v1/sessions/${id}`);
-    expect(initial.statusCode, initial.body).toBe(200);
-    expect(initial.json().status, initial.body).toBe(200);
-    expect(initial.json().body.session.remoteAccess.viewerDeviceId).toBe(pair.localDeviceId);
-    const list = await a.command<{
-      groups: { deviceId: string; sessions: { id: string; title: string }[] }[];
-    }>('sessions-list');
-    expect(list.groups).toHaveLength(1);
-    expect((await directory({ deviceId: pair.peerDeviceId })).groups[0]).toMatchObject({
-      state: 'available',
-      sessionsState: 'ready',
-      sessions: [
-        { id, pairingId, grantId: grant.id, actions: ['read'], liveRun: { status: 'queued' } }
-      ]
+    const list = await withSessionLoopHeld(b, async () => {
+      await insertLedgerRun(db, id, liveId);
+      await db.query(
+        "UPDATE agent_runs SET session_id=?,run_role='root',status='pending' WHERE id=?",
+        [id, liveId]
+      );
+      const initial = await request(`/api/v1/sessions/${id}`);
+      expect(initial.statusCode, initial.body).toBe(200);
+      expect(initial.json().status, initial.body).toBe(200);
+      expect(initial.json().body.session.remoteAccess.viewerDeviceId).toBe(pair.localDeviceId);
+      const list = await a.command<{
+        groups: { deviceId: string; sessions: { id: string; title: string }[] }[];
+      }>('sessions-list');
+      expect(list.groups).toHaveLength(1);
+      expect((await directory({ deviceId: pair.peerDeviceId })).groups[0]).toMatchObject({
+        state: 'available',
+        sessionsState: 'ready',
+        sessions: [
+          { id, pairingId, grantId: grant.id, actions: ['read'], liveRun: { status: 'queued' } }
+        ]
+      });
+      return list;
     });
     expect(list.groups[0]?.sessions[0]).not.toHaveProperty('project');
     await db.query("UPDATE agent_runs SET status='succeeded' WHERE id=?", [liveId]);

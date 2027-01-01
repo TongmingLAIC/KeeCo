@@ -1279,7 +1279,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
       await d.sessionLoop?.stop();
       await Promise.all([capabilityRevisionWork, bridgeAdoption]);
     });
-    d.sessionLoop = createPersonalLocalSessionLoop({
+    const sessionLoop = createPersonalLocalSessionLoop({
       ...(d.pluginLifecycle
         ? { pluginLifecycle: interruptedPluginRelease(d.pluginLifecycle) }
         : {}),
@@ -1373,8 +1373,10 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
         app.log.warn({ err, sessionId }, 'personal-local 会话推进失败'),
       onError: (error, phase) => app.log.warn(error, `personal-local 会话循环 ${phase} 轮次失败`)
     });
-    d.sessionLoop.start();
-    d.sessionLoop.kick();
+    d.sessionLoop = sessionLoop;
+    d.options.onSessionLoopForTesting?.(sessionLoop);
+    sessionLoop.start();
+    sessionLoop.kick();
   }
   return {
     sessionTitles,

@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { expect } from 'vitest';
 import { configSchema } from '@keeco/config';
 import type { PeerConnectionsStatus, HostNetworkAddress } from '@keeco/contracts';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
+import {
+  startPersonalLocal,
+  type PersonalLocalOptions,
+  type PersonalLocalRuntime
+} from '../../apps/api/src/local-entry.js';
 import { allocateLoopbackPort } from '../../apps/desktop/src/config-bootstrap.js';
 export async function createIsolatedPeerHost(
   root: string,
@@ -18,6 +22,8 @@ export async function createIsolatedPeerHost(
   const port = uiUpstream ? await allocateLoopbackPort() : undefined;
   const origin = port ? `http://127.0.0.1:${port}` : 'http://127.0.0.1';
   let runtime: PersonalLocalRuntime;
+  let sessionLoopForTesting:
+    Parameters<NonNullable<PersonalLocalOptions['onSessionLoopForTesting']>>[0] | undefined;
   const config = configSchema.parse({
     identity: {
       mode: 'local-default',
@@ -30,7 +36,7 @@ export async function createIsolatedPeerHost(
     ...(port ? { server: { port } } : {}),
     ...(uiUpstream ? { dev: { ui: { upstream: uiUpstream } } } : {})
   });
-  const options = {
+  const options: PersonalLocalOptions = {
     admissionRuns: true,
     userTerminalHome: join(directory, 'home'),
     hostKey: {
@@ -53,7 +59,10 @@ export async function createIsolatedPeerHost(
         }
       ]
     },
-    peerAdvertisement: { start: async () => ({ close: async () => {} }) }
+    peerAdvertisement: { start: async () => ({ close: async () => {} }) },
+    onSessionLoopForTesting: (loop) => {
+      sessionLoopForTesting = loop;
+    }
   };
   runtime = await startPersonalLocal(config, options);
   const boot = await runtime.owners.bootstrap({
@@ -100,6 +109,9 @@ export async function createIsolatedPeerHost(
     post,
     get runtime() {
       return runtime;
+    },
+    get sessionLoopForTesting() {
+      return sessionLoopForTesting;
     },
     get service() {
       return runtime.runtime.context.peerConnections.service;
