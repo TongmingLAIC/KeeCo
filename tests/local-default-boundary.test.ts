@@ -13,7 +13,7 @@ import { openTestLocalOwner } from './helpers/local-owner.js';
 
 describe('composition-owned identity startup boundary', () => {
   it('requires persistent identity storage at the Web runtime entrypoint', () => {
-    expect(() => assertRuntimeIdentityStorage(null)).toThrow('Persistent identity storage');
+    expect(() => assertRuntimeIdentityStorage(null)).toThrow('需要持久身份存储');
     expect(() => assertRuntimeIdentityStorage({})).not.toThrow();
   });
 

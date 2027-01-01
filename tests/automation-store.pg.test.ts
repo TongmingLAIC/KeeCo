@@ -479,7 +479,7 @@ describePg('automation durable owner-scoped work', () => {
         client.release();
       }
     };
-    await expect(purge()).rejects.toThrow('active work');
+    await expect(purge()).rejects.toThrow('进行中的任务');
     expect(await store.get(actor, task.id)).toBeTruthy();
     expect(await store.finish(claimed, 'failed', 'agent_revoked')).toBe(true);
     expect(await purge()).toMatchObject({ status: 'completed' });

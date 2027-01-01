@@ -239,7 +239,7 @@ describe('Office through the sealed plugin execution target', () => {
       )
     );
     expect(conflicting.outcome).toBe('failed');
-    expect(conflicting.error?.message).toContain('idempotency');
+    expect(conflicting.error?.message).toContain('幂等键');
   });
 
   it('keeps document access on the sealed actor and denies model self-approval', async () => {

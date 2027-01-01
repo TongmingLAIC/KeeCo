@@ -235,5 +235,5 @@ it('omits empty denyRead and aligns filtered "/" root indices in Seatbelt profil
       writeRoots: ['/', '/tmp/write-a'],
       privateSocketWriteRoot: 0
     })
-  ).toThrow(/private socket root cannot be \//);
+  ).toThrow(/私有 socket 根目录不能是 \//);
 });

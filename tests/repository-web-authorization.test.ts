@@ -47,10 +47,10 @@ it('loads product authorization only from a private startup credential file', as
     await writeFile(file, JSON.stringify(config), { mode: 0o600 });
     expect(loadRepositoryOAuthFile(file)).toEqual(config);
     await chmod(file, 0o644);
-    expect(() => loadRepositoryOAuthFile(file)).toThrow('credentials unavailable');
+    expect(() => loadRepositoryOAuthFile(file)).toThrow('凭据不可用');
     await chmod(file, 0o600);
     await writeFile(file, '{bad');
-    expect(() => loadRepositoryOAuthFile(file)).toThrow('credentials unavailable');
+    expect(() => loadRepositoryOAuthFile(file)).toThrow('凭据不可用');
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

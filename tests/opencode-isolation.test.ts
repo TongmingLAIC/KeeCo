@@ -16,8 +16,8 @@ import { seatbeltStdioProfile } from '../packages/agent-runtime/src/execution/sa
 it('rejects invalid internal ports without widening the default policy', () => {
   const base = { denyRead: [], readRoots: ['/tmp'], writeRoots: ['/tmp'] };
   expect(seatbeltStdioProfile(base)).not.toContain('(allow network-bind');
-  expect(() => seatbeltStdioProfile({ ...base, loopbackListenPorts: [0] })).toThrow('TCP port');
-  expect(() => seatbeltStdioProfile({ ...base, loopbackListenPorts: [65536] })).toThrow('TCP port');
+  expect(() => seatbeltStdioProfile({ ...base, loopbackListenPorts: [0] })).toThrow('TCP 端口');
+  expect(() => seatbeltStdioProfile({ ...base, loopbackListenPorts: [65536] })).toThrow('TCP 端口');
 });
 
 it.skipIf(!probePlatformIsolation().osIsolation)(

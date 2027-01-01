@@ -46,7 +46,7 @@ it('refuses a package record whose digest differs from the compiled trusted regi
     digest: `sha256:${'b'.repeat(64)}`
   } as PluginPackageRecord;
   await expect(activator.activate(pkg, {} as PluginInstallationRecord)).rejects.toThrow(
-    'no trusted module registered'
+    '注册受信任模块'
   );
   expect(applied).toBe(false);
   expect(root.registry.size).toBe(0);

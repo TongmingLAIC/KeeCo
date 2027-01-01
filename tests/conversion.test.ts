@@ -201,7 +201,7 @@ describe('experience sealing (legacy digest vector)', () => {
       ...fixtureSnapshot(),
       acceptance: { ...fixtureSnapshot().acceptance, summary: '  ' }
     };
-    expect(() => sealExperience(incomplete)).toThrow('incomplete experience evidence');
+    expect(() => sealExperience(incomplete)).toThrow('经验证据不完整');
   });
 
   it('embeds the sealed snapshot into the experience prompts as inert data', () => {
@@ -1143,7 +1143,7 @@ describe('skill candidate distillation and replay', () => {
         [sample('r1'), sample('r2', { tenantId: 'tenant-2' })],
         FIXED_NOW
       )
-    ).toThrow('cross-tenant');
+    ).toThrow('拒绝跨租户样本');
     expect(() =>
       extractSkillCandidate(
         'tenant-1',
@@ -1152,7 +1152,7 @@ describe('skill candidate distillation and replay', () => {
         [sample('r1', { appliesWhen: [] }), sample('r2', { appliesWhen: [] })],
         FIXED_NOW
       )
-    ).toThrow('no shared applicability condition');
+    ).toThrow('没有共同的适用条件');
   });
 
   it('distills a constrained candidate from consistent samples', () => {
@@ -1214,7 +1214,7 @@ describe('skill candidate distillation and replay', () => {
         () => 1,
         0.5
       )
-    ).rejects.toThrow('replay unavailable');
+    ).rejects.toThrow('候选重放不可用');
     const { candidate: evaluated, results } = await replayCandidate(
       'tenant-1',
       'user-1',

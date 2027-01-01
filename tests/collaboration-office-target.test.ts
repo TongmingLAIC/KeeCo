@@ -195,7 +195,7 @@ describe('Session Cordis Office dispatch gate', () => {
       outcome: 'failed',
       error: {
         code: 'invalid_request',
-        message: expect.stringContaining('Pass the array directly')
+        message: expect.stringContaining('请直接传数组')
       }
     });
   });

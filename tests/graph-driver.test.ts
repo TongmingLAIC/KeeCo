@@ -372,7 +372,7 @@ describe('durable graph state transitions', () => {
     );
     expect(() =>
       driver.accept(accepted.state, receipt(fresh, json('{"value":"conflict"}')))
-    ).toThrow(/different data/);
+    ).toThrow(/不同数据/);
     expect(advance(driver, accepted.state).output).toEqual(json('"fresh"'));
   });
 
@@ -380,7 +380,7 @@ describe('durable graph state transitions', () => {
     const source = definition([start(), end()], [edge('start', 'end')]);
     source.graph.nodes[1]!.inputs = [];
     const driver = new GraphDriver(compile(source));
-    expect(() => begin(driver, '42')).toThrow(/schema/);
+    expect(() => begin(driver, '42')).toThrow(/模式/);
     const state = advance(driver, begin(driver));
     expect(state.status).toBe('failed'); // Start emitted an envelope; interface requires a string.
     expect(state.failures.at(-1)?.code).toBe('graph_schema_mismatch');
@@ -429,7 +429,7 @@ describe('durable graph state transitions', () => {
       saved = JSON.stringify(initial);
     advance(driver, initial);
     expect(JSON.stringify(initial)).toBe(saved);
-    expect(() => driver.advance({ ...initial, planDigest: 'wrong' })).toThrow(/plan/);
+    expect(() => driver.advance({ ...initial, planDigest: 'wrong' })).toThrow(/计划/);
     let touched = false;
     const corrupt = { ...initial };
     Object.defineProperty(corrupt, 'ready', {
@@ -546,7 +546,7 @@ describe('durable graph state transitions', () => {
     expect(encodeGraphValue(reduce(['9007199254740993', '1']))).toBe('9007199254740994');
     expect(encodeGraphValue(reduce(['0.1', '0.2']))).toBe('3e-1');
     expect(encodeGraphValue(reduce(['1e400', '-1e400', '7']))).toBe('7');
-    expect(() => reduce(['1e1000000', '1'])).toThrow(/budget/);
+    expect(() => reduce(['1e1000000', '1'])).toThrow(/预算/);
     expect(
       reduceGraphLoopValues({ outputName: 'last', mode: 'last', sourceReference: 'n.v' }, [])
     ).toEqual(json('null'));

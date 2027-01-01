@@ -444,7 +444,7 @@ it.each(['cordis', 'connector'] as const)(
         expect(Object.keys(port)).toEqual(['register']);
         expect(() => port.register(secondModule, [capability.id])).toThrow('owner_mismatch');
         await selected.dispose();
-        await expect(beforeWithdrawal.validate!()).rejects.toThrow('withdrawn');
+        await expect(beforeWithdrawal.validate!()).rejects.toThrow('已撤回');
         expect(() => port.register(firstModule, [capability.id])).toThrow('owner_mismatch');
         expect(firstModule.root.get('sessionPrivate')).toBeUndefined();
         expect(secondModule.root.get('sessionPrivate')).toBe('B');

@@ -88,7 +88,7 @@ it('persists unique send and input claims across reopen, with tenant rollback', 
     approvals.transact(input.scope[0]!, (state) => {
       state.approvals.push({ id: newEntityId(), tenantId: newEntityId() } as never);
     })
-  ).rejects.toThrow('tenant');
+  ).rejects.toThrow('租户');
   await db.close();
   db = await SqliteDatabase.open(join(root, 'db.sqlite'));
   intents = await openSqliteMcpIntentStore(db);
