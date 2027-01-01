@@ -48,6 +48,29 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
   let adminAccount = '';
   let principal: SessionPrincipal | null;
 
+  const seedNodeCredential = async (
+    nodeId: string,
+    accountId: string,
+    revokedAt: Date | null = null
+  ) => {
+    await pool.query(
+      `INSERT INTO interaction_node_credentials
+         (node_id, account_id, device_id, kinds, providers, authority_domain,
+          secret_digest, sealed_secret, revoked_at, revocation_reason, created_at, updated_at)
+       VALUES ($1, $2, $3, '["browser"]', '["playwright"]', 'test.keeco.local',
+               $4, $5, $6, $7, now(), now())`,
+      [
+        nodeId,
+        accountId,
+        `device-${nodeId.slice(0, 8)}`,
+        randomBytes(32).toString('hex'),
+        'sealed-test-secret',
+        revokedAt,
+        revokedAt ? 'revoked-in-test' : null
+      ]
+    );
+  };
+
   const asPrincipal = (
     user: { id: string; tenantId: string } | null,
     accountId: string
@@ -205,6 +228,7 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
 
   it('only manages the signed enterprise and the exact selected device registration', async () => {
     const nodeId = newEntityId();
+    await seedNodeCredential(nodeId, adminAccount);
     const url = '/api/v1/interactions/enterprise-devices';
     principal = asPrincipal({ id: ORG_ADMIN_ID, tenantId: ORG_A }, adminAccount);
     expect((await server.inject({ method: 'GET', url })).json().manageableTenantId).toBe(ORG_A);
@@ -250,6 +274,7 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
 
   it('registration is a collective-tenant tenant_admin act; discovery is member-scoped; revocation is immediate', async () => {
     const node = newEntityId();
+    await seedNodeCredential(node, adminAccount);
     // Admin of the organization registers.
     principal = asPrincipal({ id: ORG_ADMIN_ID, tenantId: ORG_A }, adminAccount);
     const created = await server.inject({
@@ -421,5 +446,38 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
     ).toBe(false);
     await pool.query('UPDATE identity_tenants SET sso_required=false WHERE id=$1', [ORG_B]);
     await store.revoke({ tenantId: ORG_B, nodeId: node });
+  });
+
+  it('registration requires an active node credential paired to the calling admin account', async () => {
+    const foreignNode = newEntityId();
+    const unknownNode = newEntityId();
+    const revokedNode = newEntityId();
+    await seedNodeCredential(foreignNode, memberAccount);
+    await seedNodeCredential(revokedNode, adminAccount, new Date());
+
+    principal = asPrincipal({ id: ORG_ADMIN_ID, tenantId: ORG_A }, adminAccount);
+    const foreignRes = await server.inject({
+      method: 'POST',
+      url: '/api/v1/interactions/enterprise-devices',
+      payload: { nodeId: foreignNode, label: 'foreign-node' }
+    });
+    expect(foreignRes.statusCode).toBe(404);
+    expect(foreignRes.json().error.code).toBe('node_not_found');
+
+    const unknownRes = await server.inject({
+      method: 'POST',
+      url: '/api/v1/interactions/enterprise-devices',
+      payload: { nodeId: unknownNode, label: 'unknown-node' }
+    });
+    expect(unknownRes.statusCode).toBe(404);
+    expect(unknownRes.json().error.code).toBe('node_not_found');
+
+    const revokedRes = await server.inject({
+      method: 'POST',
+      url: '/api/v1/interactions/enterprise-devices',
+      payload: { nodeId: revokedNode, label: 'revoked-node' }
+    });
+    expect(revokedRes.statusCode).toBe(409);
+    expect(revokedRes.json().error.code).toBe('node_revoked');
   });
 });
