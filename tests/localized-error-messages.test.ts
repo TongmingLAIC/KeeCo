@@ -17116,13 +17116,15 @@ describe('localized round5 package, runtime and client messages', () => {
       multiple: Schema.number().step(2)
     });
     expect(() => schema({})).toThrow('缺少必填值');
-    expect(() => schema({ name: 1 })).toThrow('期望字符串，实际为 1');
-    expect(() => schema({ name: 'a', count: 'x' })).toThrow('期望数字，实际为 x');
+    expect(() => schema({ name: 1 } as never)).toThrow('期望字符串，实际为 1');
+    expect(() => schema({ name: 'a', count: 'x' } as never)).toThrow('期望数字，实际为 x');
     expect(() => schema({ name: 'a', count: 0 })).toThrow('$.count 期望 数字 >= 1，实际为 0');
-    expect(() => schema({ name: 'a', flag: 'yes' })).toThrow('期望布尔值，实际为 yes');
-    expect(() => schema({ name: 'a', list: 'x' })).toThrow('期望数组，实际为 x');
-    expect(() => schema({ name: 'a', list: [1] })).toThrow('期望字符串，实际为 1');
-    expect(() => schema({ name: 'a', choice: 'c' })).toThrow('$.choice 期望 "a" | "b"，实际为 "c"');
+    expect(() => schema({ name: 'a', flag: 'yes' } as never)).toThrow('期望布尔值，实际为 yes');
+    expect(() => schema({ name: 'a', list: 'x' } as never)).toThrow('期望数组，实际为 x');
+    expect(() => schema({ name: 'a', list: [1] } as never)).toThrow('期望字符串，实际为 1');
+    expect(() => schema({ name: 'a', choice: 'c' } as never)).toThrow(
+      '$.choice 期望 "a" | "b"，实际为 "c"'
+    );
     expect(() => schema({ name: 'a', pattern: 'A' })).toThrow('字符串必须匹配正则 /^[a-z]+$/');
     expect(() => schema({ name: 'a', multiple: 3 })).toThrow('期望数字为 2 的倍数，实际为 3');
     expect(() => Schema.date()('bad')).toThrow('期望 Date | string，实际为 "bad"');
@@ -17211,13 +17213,13 @@ describe('localized round5 package, runtime and client messages', () => {
     });
     const drafts = createMobileDrafts({
       store: {
-        get: async () => null,
-        put: async () => 'created',
         list: async () => [],
-        remove: async () => false,
-        clear: async () => 0,
+        read: async () => null,
+        put: async () => 'created',
+        remove: async () => {},
         prune: async () => 0
-      }
+      },
+      now: () => 0
     });
     expect(await drafts.save({ target: '', body: 'x' })).toMatchObject({
       ok: false,
@@ -17245,6 +17247,7 @@ describe('localized round5 package, runtime and client messages', () => {
     const [segments] = parseXfyunRTASRMessage(
       JSON.stringify({ action: 'result', data: '{"not":"an array"}' })
     );
+    if (!segments) throw new Error('expected an ASR error segment');
     expect(segments.kind).toBe('error');
     expect((segments as { cause: AsrProviderError }).cause.message).toContain('结果段格式错误');
     const { assertOwnTables } = await import('../packages/plugin-platform/src/kernel-sql.ts');
