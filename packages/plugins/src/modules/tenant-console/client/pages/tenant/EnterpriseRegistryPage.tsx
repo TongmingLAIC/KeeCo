@@ -35,6 +35,8 @@ export interface RegistryRow {
   tenantId: string;
   tenantKind: string;
   createdAt: string;
+  /** Devices only: the node credential is revoked or gone. Members never receive such rows. */
+  credentialActive?: boolean;
 }
 
 interface Discovery {
@@ -205,9 +207,11 @@ function RegistryContent<Fields extends object>({
   const openDetail = (id: string) => setParams({ [DETAIL]: id });
   const closeDetail = () => setParams({ [DETAIL]: null });
   const manageable = (row: RegistryRow) => canManage && row.tenantId === tenantId;
-  const registrationStatus =
+  const registrationStatus = (row: RegistryRow) =>
     loading || loadError ? (
       <DeviceStatusTag>待验证</DeviceStatusTag>
+    ) : row.credentialActive === false ? (
+      <DeviceStatusTag color="warning">凭据已失效</DeviceStatusTag>
     ) : (
       <DeviceStatusTag color="success">生效中</DeviceStatusTag>
     );
@@ -327,6 +331,9 @@ function RegistryContent<Fields extends object>({
                       <Icon size={18} aria-hidden />
                       {row.name || (devices ? '未标注设备' : '—')}
                     </span>
+                    {row.credentialActive === false && (
+                      <DeviceStatusTag color="warning">凭据已失效</DeviceStatusTag>
+                    )}
                   </ListItemButton>,
                   ...(devices
                     ? [
@@ -341,7 +348,7 @@ function RegistryContent<Fields extends object>({
                   <time dateTime={row.createdAt} title={time}>
                     {time === '—' ? time : registrationDate.format(new Date(row.createdAt))}
                   </time>,
-                  ...(!devices ? [registrationStatus] : []),
+                  ...(!devices ? [registrationStatus(row)] : []),
                   <Button
                     type="link"
                     inline
@@ -508,7 +515,7 @@ function RegistryContent<Fields extends object>({
         {detail ? (
           <>
             <p className="device-console-caption">
-              {detail.tenantName || detail.tenantId} · {registrationStatus}
+              {detail.tenantName || detail.tenantId} · {registrationStatus(detail)}
             </p>
             <FieldGrid
               columns={1}
@@ -547,7 +554,9 @@ function RegistryContent<Fields extends object>({
             />
             <StatusNotice tone="info">
               {devices
-                ? '本企业有效成员可使用该节点；节点是否在线以运行状态为准。撤销只结束这项企业授权，节点配对和个人资源保留。'
+                ? detail.credentialActive === false
+                  ? '节点凭据已失效，成员无法使用该节点。撤销这项企业授权即可清理记录；节点配对和个人资源保留。'
+                  : '本企业有效成员可使用该节点；节点是否在线以运行状态为准。撤销只结束这项企业授权，节点配对和个人资源保留。'
                 : '本企业有效成员可通过引用名称打开此端点。撤销后后续访问立即被拒绝，已打开的资源将清理。'}
             </StatusNotice>
           </>

@@ -961,6 +961,8 @@ export interface EnterpriseDevice {
   tenantName: string;
   tenantKind: string;
   createdAt: string;
+  /** 节点凭据仍有效。成员看不到失效行；管理企业的管理员能看到并撤销。 */
+  credentialActive: boolean;
 }
 
 export const enterpriseDevicesApi = {

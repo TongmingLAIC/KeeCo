@@ -42,6 +42,7 @@ const device = (overrides: Partial<EnterpriseDevice> = {}): EnterpriseDevice => 
   tenantName: '示例团队',
   tenantKind: 'team',
   createdAt: '2026-10-17T04:00:00Z',
+  credentialActive: true,
   ...overrides
 });
 
@@ -114,6 +115,20 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
     renderPage(`/tenant/interaction-devices?registerNode=${NODE_ID}`);
     const field = await screen.findByRole('textbox', { name: '节点 ID' });
     expect((field as HTMLInputElement).value).toBe(NODE_ID);
+  });
+
+  it('flags a registration whose node credential was revoked and keeps it revocable', async () => {
+    api.list.mockResolvedValue({
+      manageableTenantId: managed,
+      devices: [device({ credentialActive: false })]
+    });
+    renderPage();
+    expect(await screen.findByText('凭据已失效')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: '查看设备 前台 MacBook' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByText('凭据已失效')).toBeDefined();
+    expect(drawer.getByText(/节点凭据已失效，成员无法使用该节点/)).toBeDefined();
+    expect(drawer.getByRole('button', { name: '撤销设备' })).toBeDefined();
   });
 
   it('registers with a trimmed label when provided', async () => {
