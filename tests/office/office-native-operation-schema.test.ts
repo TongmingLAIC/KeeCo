@@ -36,7 +36,7 @@ it('rejects a mistyped digest as an argument error before authorization or concu
     commands: [{ type: 'setTextBody', blockId: 'p1', text: '保存内容' }]
   };
   expect(tool('transact').schema.safeParse({ arguments: args }).success).toBe(false);
-  expect(() => parseInvocation('transact', JSON.stringify(args))).toThrow('received 63');
+  expect(() => parseInvocation('transact', JSON.stringify(args))).toThrow('实际收到 63 位');
   expect(
     tool('transact').schema.safeParse({ arguments: { ...args, baseDigest: 'a'.repeat(64) } })
       .success
@@ -328,7 +328,7 @@ it('refuses a catalog key in create.theme instead of silently generating an unth
       title: 'Theme contract',
       theme: `builtin.office.theme.briefing.${format}`
     };
-    expect(() => parseInvocation('create', JSON.stringify(invalid))).toThrow('short theme id');
+    expect(() => parseInvocation('create', JSON.stringify(invalid))).toThrow('简短的主题 id');
     expect(tool('create').schema.safeParse({ arguments: invalid }).success).toBe(false);
     expect(() =>
       parseInvocation('create', JSON.stringify({ ...invalid, theme: 'briefing' }))

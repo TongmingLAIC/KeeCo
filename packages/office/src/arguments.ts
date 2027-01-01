@@ -482,10 +482,10 @@ export function parseInvocation(
     if (!` ${allowed} `.includes(` ${field} `))
       throw new OfficeArgumentError(
         field === 'operation'
-          ? 'office: operation belongs at the top level of the tool call, outside arguments. Remove arguments.operation and keep the top-level operation.'
+          ? 'office: operation 属于工具调用的顶层，不在 arguments 内。请移除 arguments.operation 并保留顶层 operation。'
           : typedOperation === 'compose' && field === 'replaceExisting'
-            ? 'office: compose arguments accept only documentId, baseVersion, baseDigest and plan. Put replaceExisting inside plan: {kind:"docx",title:"Report",replaceExisting:true,blocks:[...]}; false appends, true replaces the body.'
-            : `office: ${typedOperation} arguments accept only these fields: ${allowed || '(none)'}. Remove other fields.`
+            ? 'office: compose 参数仅接受 documentId、baseVersion、baseDigest 和 plan。请把 replaceExisting 放进 plan：{kind:"docx",title:"Report",replaceExisting:true,blocks:[...]}；false 表示追加，true 表示替换正文。'
+            : `office: ${typedOperation} 参数仅接受这些字段：${allowed || '（无）'}。请移除其他字段。`
       );
   }
   const themeChoicePreview =
@@ -528,9 +528,7 @@ export function parseInvocation(
     parsed['format'] !== undefined &&
     (typeof parsed['format'] !== 'string' || !isOfficeFormat(parsed['format']))
   )
-    throw new OfficeArgumentError(
-      'office: capabilities format must be a supported document format.'
-    );
+    throw new OfficeArgumentError('office: capabilities 的 format 必须是受支持的文档格式。');
   // DisallowUnknownFields on the Arguments struct: every field must be one of
   // the declared controls even when the operation lists it.
   const declared = new Set([
@@ -592,7 +590,7 @@ export function parseInvocation(
     )
   )
     throw new OfficeArgumentError(
-      'create.theme must be a short theme id: briefing, launch, defense, civic, studio or plain. A catalog key is not a theme id; use template: {templateId} for catalog entries.'
+      'create.theme 必须是简短的主题 id：briefing、launch、defense、civic、studio 或 plain。目录键不是主题 id；目录条目请使用 template: {templateId}。'
     );
   if (args.overwrite !== undefined && typeof args.overwrite !== 'boolean') throw invalidRequest();
   if (args.resumeReview !== undefined && typeof args.resumeReview !== 'boolean')
@@ -611,11 +609,11 @@ export function parseInvocation(
         typeof args.template.preserveStructure !== 'boolean'))
   )
     throw new OfficeArgumentError(
-      'office: template requires templateId, optional revisionId and optional boolean preserveStructure.'
+      'office: template 需要 templateId、可选的 revisionId 以及可选的布尔值 preserveStructure。'
     );
   if (args.baseDigest !== undefined && !/^[a-f0-9]{64}$/.test(args.baseDigest))
     throw new OfficeArgumentError(
-      `office: baseDigest must be exactly 64 lowercase hexadecimal characters; received ${args.baseDigest.length}. No document change occurred. Copy the complete digest from the latest inspect or successful write receipt without changing its version.`
+      `office: baseDigest 必须是恰好 64 位小写十六进制字符；实际收到 ${args.baseDigest.length} 位。未修改任何文档。请从最新的 inspect 或成功写入回执中完整复制摘要，不要更改其版本。`
     );
 
   const sourcePartialConfirm = Object.prototype.hasOwnProperty.call(parsed, 'acceptedPatchIndexes');
@@ -780,7 +778,7 @@ export function parseInvocation(
       throw invalidRequest();
     if (hasPreviewCommands && !commandsOnlyThemeMutations(args.commands))
       throw new OfficeArgumentError(
-        `office: render commands must contain 1–16 theme commands (${[...THEME_COMMANDS].join(', ')}). Content edits require transact. A failed render is not a preview or confirmation.`
+        `office: render 的 commands 必须包含 1–16 条主题命令（${[...THEME_COMMANDS].join(', ')}）。内容编辑需要使用 transact。失败的 render 不是预览或确认。`
       );
     const hasPreflight = Object.prototype.hasOwnProperty.call(parsed, 'preflight');
     const hasSlideId = Object.prototype.hasOwnProperty.call(parsed, 'slideId');
@@ -828,7 +826,7 @@ export function parseInvocation(
       if (!isPlainObject(outline)) throw new Error('outline 必须是对象。');
       validateOutline(outline as unknown as GenerationOutline);
     } catch (error) {
-      throw new OfficeArgumentError(error instanceof Error ? error.message : 'invalid outline');
+      throw new OfficeArgumentError(error instanceof Error ? error.message : 'outline 无效');
     }
   }
 

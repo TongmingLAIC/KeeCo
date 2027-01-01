@@ -172,10 +172,10 @@ describe('mobile M1/M2 tier requirements', () => {
   });
 
   it('names the real external blocker for each unimplemented tier', () => {
-    expect(mobileTierBlocker('M1').blocker).toMatch(/toolchain/u);
+    expect(mobileTierBlocker('M1').blocker).toMatch(/工具链/u);
     expect(mobileTierBlocker('M1').blocker).toMatch(/本地持久数据/u);
     expect(mobileTierBlocker('M2').blocker).toMatch(/已支持的独立执行/u);
-    expect(mobileTierBlocker('M2').blocker).toMatch(/device-local Run/u);
+    expect(mobileTierBlocker('M2').blocker).toMatch(/设备本地 Run/u);
   });
 });
 

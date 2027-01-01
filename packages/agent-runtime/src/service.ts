@@ -348,14 +348,14 @@ export function runDeclaredToolsAdmissionPolicy(): ToolAdmissionPolicy {
         return {
           admitted: false,
           code: 'tool_not_allowed',
-          message: `Tool ${request.capabilityId} is not in the run's allowed tool set`
+          message: `工具 ${request.capabilityId} 不在本次运行允许的工具集合中`
         };
       }
       if (request.registryVersion !== null && request.declaredVersion !== request.registryVersion) {
         return {
           admitted: false,
           code: 'capability_version_mismatch',
-          message: `Tool ${request.capabilityId} was recorded at version ${request.declaredVersion} but the registry now declares ${request.registryVersion}`
+          message: `工具 ${request.capabilityId} 记录于版本 ${request.declaredVersion}，但注册表现在声明为 ${request.registryVersion}`
         };
       }
       return { admitted: true };
@@ -713,7 +713,7 @@ export class AgentRunService {
         level: 'warn',
         component: 'agent-runtime',
         name: 'run.history_refused',
-        message: `History refused: ${validated.reason} (${validated.message})`
+        message: `历史记录被拒绝：${validated.reason}（${validated.message}）`
       });
       return { outcome: 'refused', reason, message: validated.message };
     }
@@ -991,7 +991,7 @@ export class AgentRunService {
       level: 'info',
       component: 'agent-runtime',
       name: 'run.submitted',
-      message: `Run accepted in workspace ${this.scopeValue.workspaceId}`,
+      message: `运行已在工作区 ${this.scopeValue.workspaceId} 中被接受`,
       runId: run.id
     });
     // F02.1: 'harness' runs stay pending — the bridge's atomic claim performs
@@ -1073,7 +1073,7 @@ export class AgentRunService {
         level: 'warn',
         component: 'agent-runtime',
         name: 'run.submission_refused',
-        message: `Submission refused: ${resolution.reason} (${resolution.message})`
+        message: `提交被拒绝：${resolution.reason}（${resolution.message}）`
       });
       return { outcome: 'refused', reason: resolution.reason, message: resolution.message };
     }
@@ -1434,7 +1434,7 @@ export class AgentRunService {
             level: 'info',
             component: 'agent-context',
             name: 'context.compacted',
-            message: `${assembled.compactedEntryCount} transcript entries compacted with ${assembled.strategyVersion}`,
+            message: `已按 ${assembled.strategyVersion} 压缩 ${assembled.compactedEntryCount} 条记录`,
             runId,
             callId: created.call.id
           });
@@ -1526,7 +1526,7 @@ export class AgentRunService {
                 ? {
                     preDispatchError: {
                       code: 'tool_not_allowed',
-                      message: `Tool ${capabilityId} is not in the run's allowed tool set`
+                      message: `工具 ${capabilityId} 不在本次运行允许的工具集合中`
                     }
                   }
                 : {}),
@@ -2383,7 +2383,7 @@ export class AgentRunService {
         level: 'info',
         component: 'agent-runtime',
         name: 'dispatch.debug_throttled',
-        message: `debug attempt capacity reached (${this.inFlightDebug} in flight); queued debug runs wait for a free slot`
+        message: `已达到调试尝试容量上限（${this.inFlightDebug} 个进行中）；排队的调试运行等待空闲槽位`
       });
     }
     return false;
@@ -2552,7 +2552,7 @@ export class AgentRunService {
         level: 'warn',
         component: 'agent-runtime',
         name: 'attempt.refused',
-        message: `Dispatch refused: ${recheck.reason} (${recheck.message})`,
+        message: `派发被拒绝：${recheck.reason}（${recheck.message}）`,
         runId: claim.run.id,
         callId: claim.call.id
       });
@@ -2601,7 +2601,7 @@ export class AgentRunService {
           outcome: 'failed',
           error: {
             code: 'execution_target_unavailable',
-            message: `Claimed execution target ${claimed.id} (${claimed.kind}) is unavailable for ${claim.command.capabilityId}; refusing instead of falling back to another target`
+            message: `已认领的执行目标 ${claimed.id}（${claimed.kind}）无法用于 ${claim.command.capabilityId}；拒绝执行而不是回退到其他目标`
           }
         },
         now: this.now()
@@ -2618,7 +2618,7 @@ export class AgentRunService {
         level: 'warn',
         component: 'agent-runtime',
         name: 'attempt.refused',
-        message: `Dispatch refused: ${refusal.error?.code ?? 'admission'}`,
+        message: `派发被拒绝：${refusal.error?.code ?? 'admission'}`,
         runId: claim.run.id,
         callId: claim.call.id
       });
@@ -2712,7 +2712,7 @@ export class AgentRunService {
       level: 'info',
       component: 'agent-runtime',
       name: 'attempt.dispatched',
-      message: `Attempt dispatched to ${executor.id}`,
+      message: `尝试已派发到 ${executor.id}`,
       runId: claim.run.id,
       callId: claim.call.id
     });
@@ -2744,7 +2744,7 @@ export class AgentRunService {
     const executionTimer =
       boundedTool || modelExecutionMs !== null
         ? setTimeout(
-            () => controller.abort(new DOMException('Execution deadline exceeded', 'TimeoutError')),
+            () => controller.abort(new DOMException('已超过执行截止时间', 'TimeoutError')),
             Math.max(1, executionBudgetMs)
           )
         : undefined;
@@ -3013,8 +3013,8 @@ export class AgentRunService {
           code: 'context_predispatch_refused',
           message:
             error instanceof ReferenceMaterialChangedError
-              ? 'Context source kept changing before dispatch'
-              : 'Context validation or reassembly was refused before dispatch'
+              ? '派发前上下文来源持续变化'
+              : '派发前上下文校验或重新组装被拒绝'
         }
       };
     }
@@ -3428,10 +3428,7 @@ export class AgentRunService {
         verdict.kind === 'ask' &&
         !(principal?.subject.kind === 'user' && approval.decidedBy === principal.subject.id)
       )
-        return failed(
-          'tool_approval_pending',
-          'Current permission requires confirmation before dispatch'
-        );
+        return failed('tool_approval_pending', '当前权限要求在派发前确认');
     }
     const decision = await this.admission.check({
       runId: claim.run.id,
@@ -3457,10 +3454,7 @@ export class AgentRunService {
       // a new read classified as 'none' can never turn into a write here.
       capability.sideEffect !== claim.call.sideEffect
     ) {
-      return failed(
-        'tool_effect_changed',
-        'Tool side-effect declaration changed after call admission'
-      );
+      return failed('tool_effect_changed', '工具副作用声明在调用准入后发生变化');
     }
     // E01 round-5 per-call operation bound: a plugin capability executes ONE
     // sealed operation per call — the model cannot smuggle a different (or
@@ -3480,8 +3474,8 @@ export class AgentRunService {
         return failed(
           'plugin_operation_revoked',
           typeof operation === 'string'
-            ? `operation ${operation} is not within the sealed operations of ${claim.command.capabilityId}; call refused`
-            : `plugin capability ${claim.command.capabilityId} requires an 'operation' argument; call refused`
+            ? `operation ${operation} 不在 ${claim.command.capabilityId} 的封存操作范围内；调用被拒绝`
+            : `插件能力 ${claim.command.capabilityId} 需要 'operation' 参数；调用被拒绝`
         );
     }
     if (capability?.inputSchema) {
@@ -3558,7 +3552,7 @@ export class AgentRunService {
         level: 'warn',
         component: 'agent-runtime',
         name: 'receipt.archived',
-        message: `Late or inactive receipt archived (${applied.reason})`,
+        message: `迟到或已失效的回执已归档（${applied.reason}）`,
         callId: applied.call.id
       });
       return;
@@ -3726,7 +3720,7 @@ export class AgentRunService {
         return {
           toolCallId: pending.toolCallId,
           succeeded: false,
-          output: 'tool result unavailable'
+          output: '工具结果不可用'
         };
       const sessionRole = run.binding?.tools.find(
         (tool) => tool.capability === call.capabilityId
@@ -4113,7 +4107,7 @@ export class AgentRunService {
         level: 'info',
         component: 'agent-runtime',
         name: 'run.rewound',
-        message: `Run rewound to checkpoint (generation ${result.run.leaseGeneration})`,
+        message: `运行已回退到检查点（代次 ${result.run.leaseGeneration}）`,
         runId
       });
       await this.step(runId);

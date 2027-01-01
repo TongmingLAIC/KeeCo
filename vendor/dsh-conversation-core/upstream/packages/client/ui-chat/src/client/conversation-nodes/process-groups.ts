@@ -50,7 +50,7 @@ function structureChanged(previous: ChatNode | undefined, current: ChatNode): bo
 
 function readNode(input: ProcessInput, key: NodeKey): ChatNode {
   const node = input.readNode(key) as ChatNode | undefined
-  if (node === undefined) throw new Error(`Chat grouping input is missing Node ${key}`)
+  if (node === undefined) throw new Error(`聊天分组输入缺少 Node ${key}`)
   return node
 }
 
@@ -192,7 +192,7 @@ class TurnGroups {
 
 function readPosition(input: ProcessInput, key: NodeKey) {
   const position = input.readPosition(key)
-  if (position === undefined) throw new Error(`Chat grouping order is missing position for Node ${key}`)
+  if (position === undefined) throw new Error(`聊天分组顺序缺少 Node ${key} 的位置`)
   return position
 }
 
@@ -281,7 +281,7 @@ export class ProcessState {
       const turn = readPosition(input, key).turn
       if (turn === undefined) return [{ kind: 'node', key }]
       const groups = this.turns.get(turn)
-      if (groups === undefined) throw new Error(`Chat grouping order is missing Turn ${turn}`)
+      if (groups === undefined) throw new Error(`聊天分组顺序缺少 Turn ${turn}`)
       return groups.references(key)
     })
   }

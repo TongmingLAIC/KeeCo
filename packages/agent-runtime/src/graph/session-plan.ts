@@ -67,7 +67,7 @@ function valueSchema(schema: Schema, path: string): ValueSchema {
   const branches = alternatives(schema);
   const [node, ...others] = branches.filter(({ type }) => type !== 'null');
   if (!node || others.length || typeof node.type !== 'string')
-    return refuse('field_unsupported', `${path}. Its declared structure is not a single type.`);
+    return refuse('field_unsupported', `${path}。其声明的结构不是单一类型。`);
   const nullable = branches.length > 1 ? { nullable: true } : {};
   const base = { ...nullable, enum: [], properties: [], required: [] };
   if (['string', 'boolean', 'integer', 'number'].includes(node.type))
@@ -76,7 +76,7 @@ function valueSchema(schema: Schema, path: string): ValueSchema {
     return { ...base, type: 'array', items: valueSchema(node.items, `${path}[]`) };
   const fields = Object.entries(propertiesOf(node));
   if (node.type !== 'object' || !fields.length)
-    return refuse('field_unsupported', `${path}. Its fields are not declared.`);
+    return refuse('field_unsupported', `${path}。其字段未声明。`);
   return {
     ...base,
     type: 'object',
@@ -103,7 +103,7 @@ function select(source: Source, path: readonly string[], label: string): Source 
     if (!Object.hasOwn(fields, name))
       return refuse(
         'unknown_field',
-        `${label}. ${name} is not declared here; the fields are: ${Object.keys(fields).join(', ') || 'none'}.`
+        `${label}。此处未声明 ${name}；可用字段：${Object.keys(fields).join(', ') || '无'}。`
       );
     return {
       ...current,
@@ -138,7 +138,7 @@ function entryOf(schema: Schema, path: string, label: string): Source {
     optional: false,
     service: null
   } as Source);
-  return lists ? row : refuse('list_required', `${label}. ${path} is not a list.`);
+  return lists ? row : refuse('list_required', `${label}。${path} 不是列表。`);
 }
 
 function computedSchema(spec: SessionPlanCompute, result: Schema, label: string): Schema {
@@ -151,7 +151,7 @@ function computedSchema(spec: SessionPlanCompute, result: Schema, label: string)
     );
     const accepted = spec.sum ? ['integer', 'number'] : ['integer', 'number', 'string'];
     if (types.length !== 1 || !accepted.includes(types[0]!))
-      refuse('type_mismatch', `${label} takes a field of type ${accepted.join(' or ')}.`);
+      refuse('type_mismatch', `${label} 需要 ${accepted.join(' 或 ')} 类型的字段。`);
     return spec.sum ? { type: 'number' } : { type: [types[0], 'null'] };
   }
   return {
@@ -190,10 +190,7 @@ export function sessionPlanOutput(call: SessionPlanCall, operation: SessionPlanO
   const fields = propertiesOf(result);
   for (const [name] of computed)
     if (Object.hasOwn(fields, name))
-      refuse(
-        'compute_conflict',
-        `${call.id}.${name}. The result already has a field of this name.`
-      );
+      refuse('compute_conflict', `${call.id}.${name}。结果中已有同名字段。`);
   return closed(
     {
       ...fields,
@@ -256,7 +253,7 @@ export function compileSessionPlan(
     if (!entry || (entry.call && !path.length))
       return refuse(
         'unavailable_reference',
-        `${reference}. Use "Node.field" of an earlier call in the same branch, or a join export name.`
+        `${reference}。请使用同一分支中较早调用的 "Node.field"，或 join 的导出名。`
       );
     const { call: _call, ...source } = entry;
     return select(source, path, reference);
@@ -276,7 +273,7 @@ export function compileSessionPlan(
       return refuse('operation_unbound', call.op);
     const operation =
       operations[call.op] ??
-      refuse('operation_unsupported', `${call.op} is not a read with a declared result.`);
+      refuse('operation_unsupported', `${call.op} 不是带有已声明结果的读取操作。`);
     pins.set(call.op, pin);
     const service = pin.connector?.connectorId ?? null;
     const parameters = propertiesOf(operation.inputSchema);
@@ -288,10 +285,7 @@ export function compileSessionPlan(
             (Object.keys(propertiesOf(items)).length ||
               ['string', 'integer', 'number', 'boolean'].includes(String(items.type)))
             ? { ...list, schema: items, optional: false }
-            : refuse(
-                'each_requires_list',
-                `${call.id}. ${call.each.from} is not a list of records or scalar values.`
-              );
+            : refuse('each_requires_list', `${call.id}。${call.each.from} 不是记录或标量值列表。`);
         })()
       : null;
     const typesFit = (from: readonly string[], to: readonly string[]) =>
@@ -305,7 +299,7 @@ export function compileSessionPlan(
           refuse('unknown_input', value.input);
         const fixed = 'input' in value ? proposal.inputs[value.input]! : value.literal;
         if (!typesFit([Number.isInteger(fixed) ? 'integer' : typeof fixed], accepted))
-          refuse('type_mismatch', `${label} takes ${accepted.join(' or ')}.`);
+          refuse('type_mismatch', `${label} 需要 ${accepted.join(' 或 ')}。`);
         return;
       }
       const source =
@@ -314,19 +308,19 @@ export function compileSessionPlan(
           : item
             ? value.item === '$'
               ? item.schema.type === 'object'
-                ? refuse('field_unsupported', label + ' requires a field of the record.')
+                ? refuse('field_unsupported', label + ' 需要记录中的字段。')
                 : item
               : select(item, value.item.split('.'), `${label} item ${value.item}`)
             : refuse('item_requires_each', label);
       if (!typesFit(typesOf(source.schema), accepted))
         refuse(
           'type_mismatch',
-          `${label} takes ${accepted.join(' or ')}, not ${typesOf(source.schema).join(' or ')}.`
+          `${label} 需要 ${accepted.join(' 或 ')}，而不是 ${typesOf(source.schema).join(' 或 ')}。`
         );
       if (sent && service && source.service !== service)
         refuse(
           'transfer_unsupported',
-          `${label}. A plan does not send data from one application to ${service}. Return the value and call ${call.op} directly.`
+          `${label}。计划不会把一个应用的数据发送到 ${service}。请返回值并直接调用 ${call.op}。`
         );
     };
     for (const [name, value] of Object.entries(call.args))
@@ -335,7 +329,7 @@ export function compileSessionPlan(
         parameters[name] ??
           refuse(
             'unknown_argument',
-            `${call.id}.${name}. ${call.op} takes: ${Object.keys(parameters).join(', ') || 'no arguments'}.`
+            `${call.id}.${name}。${call.op} 接受参数：${Object.keys(parameters).join(', ') || '无参数'}。`
           ),
         `${call.id}.${name}`,
         true
@@ -353,7 +347,7 @@ export function compileSessionPlan(
           (ordered || test === 'contains') &&
           !typesFit(typesOf(target), ordered ? ['string', 'number'] : ['string'])
         )
-          refuse('type_mismatch', `${name} has no ${test} comparison.`);
+          refuse('type_mismatch', `${name} 不支持 ${test} 比较。`);
         if (test !== 'in') check(value, target, name);
         else if (Array.isArray(value))
           for (const literal of value) check({ literal }, target, name);
@@ -362,7 +356,7 @@ export function compileSessionPlan(
             ({ type }) => type === 'array'
           )?.items;
           if (!isSchema(items) || !typesFit(typesOf(items), typesOf(target)))
-            refuse('type_mismatch', `${name}. ${value.from} is not a list of its values.`);
+            refuse('type_mismatch', `${name}。${value.from} 不是其值列表。`);
         }
       }
     };
@@ -397,7 +391,7 @@ export function compileSessionPlan(
       };
     });
     if (new Set(outputs.map(({ name }) => name)).size !== outputs.length)
-      refuse('field_unsupported', `${call.id}. Two of its fields differ only by letter case.`);
+      refuse('field_unsupported', `${call.id}。有两个字段仅大小写不同。`);
     nodes.push({
       ...base(id),
       // The ledger redelivers a read whose worker was lost under the same call.

@@ -471,6 +471,15 @@ import { parseLegacyImportCliArgs } from '@keeco/model-gateway';
 import { parseLegacyArchiveCliArgs } from '@keeco/traces';
 import { parseLegacyUsageImportCliArgs } from '@keeco/usage';
 import { ConversationGroupStore } from '@keeco/dsh-conversation-core';
+import { JsonDomainError, jsonDomainDeepEqual } from '@keeco/contracts/json-domain';
+import { validateDelegationResult } from '@keeco/session';
+import {
+  createMobileDrafts,
+  createMobileReadSurface,
+  resolveMobileEntry,
+  resolveMobileTier
+} from '../apps/mobile/src/index.js';
+import Schema from '@keeco/schemastery';
 import { agendaTools } from '@keeco/plugins/agenda';
 
 import { RouteError } from '@keeco/contracts/host-route';
@@ -533,6 +542,12 @@ import {
 import {
   ToolRuntime,
   ToolExecutionError,
+  JsonSchemaError,
+  ToolNotFoundError,
+  ToolOutputError,
+  assertSupportedJsonSchema,
+  assertObjectJsonSchema,
+  validateArgs,
   defineTool,
   type ToolDefinition
 } from '@keeco/harness/runtime/tools';
@@ -17038,5 +17053,207 @@ describe('localized round4 package, sync and client messages', () => {
     expect(parsed.success).toBe(false);
     if (!parsed.success)
       expect(parsed.error.issues[0]?.message).toBe('查询范围不能为空，且跨度不能超过 366 天。');
+  });
+});
+
+describe('localized round5 package, runtime and client messages', () => {
+  it('localizes JSON schema and value schema DSL diagnostics', () => {
+    expect(() =>
+      assertSupportedJsonSchema({ type: 'object', additionalProperties: 'yes' })
+    ).toThrow('不支持的 JSON schema：schema.additionalProperties 必须是布尔值');
+    expect(() =>
+      assertSupportedJsonSchema({ type: 'object', required: ['missing'], properties: {} })
+    ).toThrow('不支持的 JSON schema：schema.required 列出了 "missing"，但它不在 properties 中');
+    expect(() => assertSupportedJsonSchema({ oneOf: [{ type: 'string' }] })).toThrow(
+      '不支持的 JSON schema：schema.oneOf 必须是至少包含两个 schema 的数组'
+    );
+    expect(() => assertSupportedJsonSchema({ type: 'object', pattern: 'x' })).toThrow(
+      '不是支持的关键字（支持子集：type/oneOf/properties/required/additionalProperties/items/enum/const + 注解）'
+    );
+    expect(() => assertSupportedJsonSchema({ type: ['string'] })).toThrow(
+      'schema.type 必须是单个类型字符串（不支持类型数组）'
+    );
+    expect(() => assertObjectJsonSchema({ type: 'string' })).toThrow(
+      'schema.type 必须是 "object"（结构化输出以对象为根）'
+    );
+    expect(() =>
+      assertSupportedJsonSchema({
+        type: 'object',
+        properties: { a: { type: 'string' } },
+        additionalProperties: false,
+        required: ['b']
+      })
+    ).toThrow(JsonSchemaError);
+  });
+
+  it('localizes tool lookup, output and argument diagnostics', () => {
+    expect(new ToolNotFoundError('missing').message).toBe('未知工具 "missing"');
+    expect(new ToolNotFoundError('hidden', '由其他工具代理').message).toBe(
+      '未知工具 "hidden"：由其他工具代理'
+    );
+    expect(new ToolOutputError('t', ['a', 'b', 'c', 'd', 'e', 'f', 'g']).message).toBe(
+      '工具 "t" 返回了无效输出：a; b; c; d; e; 另有 2 项'
+    );
+    expect(validateArgs({ limit: { type: 'integer', required: true } }, { limit: 1.5 })).toEqual([
+      '"limit" 必须是整数'
+    ]);
+    expect(validateArgs({ title: { type: 'string', required: true } }, { title: 3 })).toEqual([
+      '"title" 必须是字符串'
+    ]);
+    expect(
+      validateArgs({ count: { type: 'number', required: true } }, { count: Number.NaN })
+    ).toEqual(['"count" 必须是有限的 JSON 数字']);
+  });
+
+  it('localizes schemastery validation messages', () => {
+    const schema = Schema.object({
+      name: Schema.string().required(),
+      count: Schema.number().min(1),
+      flag: Schema.boolean(),
+      list: Schema.array(Schema.string()),
+      choice: Schema.union(['a', 'b']),
+      pattern: Schema.string().pattern(/^[a-z]+$/),
+      multiple: Schema.number().step(2)
+    });
+    expect(() => schema({})).toThrow('缺少必填值');
+    expect(() => schema({ name: 1 } as never)).toThrow('期望字符串，实际为 1');
+    expect(() => schema({ name: 'a', count: 'x' } as never)).toThrow('期望数字，实际为 x');
+    expect(() => schema({ name: 'a', count: 0 })).toThrow('$.count 期望 数字 >= 1，实际为 0');
+    expect(() => schema({ name: 'a', flag: 'yes' } as never)).toThrow('期望布尔值，实际为 yes');
+    expect(() => schema({ name: 'a', list: 'x' } as never)).toThrow('期望数组，实际为 x');
+    expect(() => schema({ name: 'a', list: [1] } as never)).toThrow('期望字符串，实际为 1');
+    expect(() => schema({ name: 'a', choice: 'c' } as never)).toThrow(
+      '$.choice 期望 "a" | "b"，实际为 "c"'
+    );
+    expect(() => schema({ name: 'a', pattern: 'A' })).toThrow('字符串必须匹配正则 /^[a-z]+$/');
+    expect(() => schema({ name: 'a', multiple: 3 })).toThrow('期望数字为 2 的倍数，实际为 3');
+    expect(() => Schema.date()('bad')).toThrow('期望 Date | string，实际为 "bad"');
+  });
+
+  it('localizes JSON comparison domain diagnostics', () => {
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    expect(() => jsonDomainDeepEqual(cyclic, cyclic)).toThrow(JsonDomainError);
+    expect(() => jsonDomainDeepEqual(cyclic, cyclic)).toThrow('值超出 JSON 比较域：left.self');
+    expect(() => jsonDomainDeepEqual(new Date(), {})).toThrow('的原型不是普通对象原型');
+    const getter = {};
+    Object.defineProperty(getter, 'a', { get: () => 1, enumerable: true });
+    expect(() => jsonDomainDeepEqual(getter, {})).toThrow('是访问器属性');
+    expect(() => jsonDomainDeepEqual({ s: 1, [Symbol('x')]: 1 }, {})).toThrow('带有 Symbol 键属性');
+    expect(() => jsonDomainDeepEqual(Number.NaN, 0)).toThrow('left 为 NaN');
+  });
+
+  it('localizes delegation result schema diagnostics', () => {
+    const schema = {
+      type: 'object' as const,
+      required: ['summary'],
+      properties: {
+        summary: { type: 'string' as const },
+        tags: { type: 'array' as const, items: { type: 'number' as const } }
+      }
+    };
+    expect(validateDelegationResult(schema, { summary: 'ok', extra: true })).toEqual({ ok: true });
+    expect(validateDelegationResult(schema, { summary: 1 })).toEqual({
+      ok: false,
+      path: '$.summary',
+      message: '应为字符串'
+    });
+    expect(validateDelegationResult(schema, {})).toEqual({
+      ok: false,
+      path: '$',
+      message: "缺少必填属性 'summary'"
+    });
+    expect(validateDelegationResult(schema, { summary: 's', tags: [2, 'a'] })).toEqual({
+      ok: false,
+      path: '$.tags[1]',
+      message: '应为数字'
+    });
+    expect(validateDelegationResult({ type: 'boolean' }, 'x')).toEqual({
+      ok: false,
+      path: '$',
+      message: '应为布尔值'
+    });
+    expect(validateDelegationResult({ type: 'null' }, 'x')).toEqual({
+      ok: false,
+      path: '$',
+      message: '应为 null'
+    });
+    expect(validateDelegationResult({ type: 'object' }, [])).toEqual({
+      ok: false,
+      path: '$',
+      message: '应为对象'
+    });
+    expect(validateDelegationResult({ type: 'array' }, {})).toEqual({
+      ok: false,
+      path: '$',
+      message: '应为数组'
+    });
+  });
+
+  it('localizes mobile draft, read-surface and tier messages', async () => {
+    expect(
+      resolveMobileTier({ secureContext: false, online: true, shell: 'pwa' }, 'M0')
+    ).toMatchObject({
+      ok: false,
+      detail: '移动外壳需要安全上下文（HTTPS）；拒绝明文 HTTP。'
+    });
+    expect(
+      resolveMobileTier(
+        { secureContext: true, online: true, shell: 'pwa', localBackend: true },
+        'M0'
+      )
+    ).toMatchObject({ ok: false, detail: '移动客户端绝不托管本地 KeeCo 后端或 Cordis 运行时。' });
+    expect(
+      resolveMobileEntry({ secureContext: true, online: true, shell: 'native' })
+    ).toMatchObject({
+      ok: false,
+      reason: 'mobile_native_claims_unverified',
+      detail:
+        '原生外壳必须满足 M1 要求（已验证的移动运行时、本地 SQLite、私有文件、系统安全存储、待同步队列）；目前均未实现或配置。'
+    });
+    const drafts = createMobileDrafts({
+      store: {
+        list: async () => [],
+        read: async () => null,
+        put: async () => 'created',
+        remove: async () => {},
+        prune: async () => 0
+      },
+      now: () => 0
+    });
+    expect(await drafts.save({ target: '', body: 'x' })).toMatchObject({
+      ok: false,
+      detail: 'target 必须是非空字符串，且长度不超过 200 个字符'
+    });
+    expect(await drafts.save({ target: 'a', body: '' })).toMatchObject({
+      ok: false,
+      detail: '空正文应使用 clear，而不是草稿；请调用 clear(target)'
+    });
+    const surface = createMobileReadSurface({
+      environment: { secureContext: true, online: false, shell: 'pwa' },
+      request: async () => ({}),
+      now: () => 0,
+      cache: { read: async () => undefined, write: async () => {} }
+    });
+    const offline = await surface.read('/api/v1/status', (value) => Number(value));
+    expect(offline).toMatchObject({
+      ok: false,
+      reason: 'mobile_read_offline_uncached',
+      detail: '/api/v1/status 没有缓存副本；离线读取无缓存时会被拒绝，而不是显示为空。'
+    });
+  });
+
+  it('localizes xfyun result framing and plugin SQL refusals', async () => {
+    const [segments] = parseXfyunRTASRMessage(
+      JSON.stringify({ action: 'result', data: '{"not":"an array"}' })
+    );
+    if (!segments) throw new Error('expected an ASR error segment');
+    expect(segments.kind).toBe('error');
+    expect((segments as { cause: AsrProviderError }).cause.message).toContain('结果段格式错误');
+    const { assertOwnTables } = await import('../packages/plugin-platform/src/kernel-sql.ts');
+    expect(() => assertOwnTables('select * from missing', new Set())).toThrow(
+      '插件 SQL 使用了未声明的表 missing：select * from missing'
+    );
+    expect(() => assertOwnTables('-- hi\nselect 1', new Set())).toThrow('包含注释');
   });
 });

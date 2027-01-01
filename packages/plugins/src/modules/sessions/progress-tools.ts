@@ -41,10 +41,10 @@ const planSteps = z
   .min(1)
   .max(50)
   .refine((steps) => steps.filter((step) => step.status === 'in_progress').length <= 1, {
-    message: 'Work through one in_progress plan step at a time.'
+    message: '一次只推进一个 in_progress 计划步骤。'
   })
   .refine((steps) => new Set(steps.flatMap((step) => step.editPaths ?? [])).size <= 64, {
-    message: 'Keep at most 64 distinct local edit targets in the plan.'
+    message: '计划中最多保留 64 个不同的本地编辑目标。'
   });
 
 const finishDescription =
@@ -93,7 +93,7 @@ export function sessionProgressTools(
             )
         })
         .refine((input) => !input.changeReason || !!input.steps, {
-          message: 'Supply the revised steps with changeReason.'
+          message: '提供 changeReason 时必须同时提供修改后的步骤。'
         }),
       async run(input, run) {
         if (input['steps']) {
@@ -108,7 +108,7 @@ export function sessionProgressTools(
               .filter((path) => !next.has(path));
             if (dropped.length)
               throw new Error(
-                `Missing planned edits ${JSON.stringify(dropped.slice(0, 3))}. Keep paths on completed steps or supply changeReason with the revised plan.`
+                `缺少已计划的编辑 ${JSON.stringify(dropped.slice(0, 3))}。请把路径保留在已完成步骤上，或提供 changeReason 和修改后的计划。`
               );
           }
           return { steps };
@@ -169,13 +169,13 @@ export function sessionProgressTools(
               code: 'custom',
               path: ['summary'],
               message:
-                'Supply summary with the final answer, or set reuseCheckpointReply=true to reuse the checkpoint reply.'
+                '请提供包含最终答案的 summary，或设置 reuseCheckpointReply=true 以复用检查点回复。'
             });
           else if (value.summary !== undefined && !value.summary.trim())
             ctx.addIssue({
               code: 'custom',
               path: ['summary'],
-              message: 'summary must not be blank.'
+              message: 'summary 不能为空。'
             });
           if (
             value.ifVerified &&

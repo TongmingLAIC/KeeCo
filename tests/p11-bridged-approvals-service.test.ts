@@ -817,7 +817,7 @@ describe('P11 BridgeApprovalService — cards nobody waits on', () => {
     };
     expect(await service.check(execFor(), facts)).toEqual({
       kind: 'deny',
-      reason: 'tool "p11.tool" requires approval, but no approval channel is available'
+      reason: '工具 "p11.tool" 需要审批，但没有可用的审批通道。'
     });
   });
 

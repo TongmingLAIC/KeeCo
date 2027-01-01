@@ -314,7 +314,7 @@ export class BridgeApprovalService implements ApprovalService {
         if (signal.aborted || hold.abort.signal.aborted || hold.lost) return { kind: 'cancel' };
         return {
           kind: 'deny',
-          reason: `tool "${toolName}" requires approval, but no approval channel is available`
+          reason: `工具 "${toolName}" 需要审批，但没有可用的审批通道。`
         };
       }
       if (signal.aborted || hold.abort.signal.aborted || hold.lost) return { kind: 'cancel' };
@@ -329,7 +329,7 @@ export class BridgeApprovalService implements ApprovalService {
       if (signal.aborted || hold.abort.signal.aborted || hold.lost) return { kind: 'cancel' };
       return {
         kind: 'deny',
-        reason: `tool "${toolName}" requires approval, but no approval channel is available`
+        reason: `工具 "${toolName}" 需要审批，但没有可用的审批通道。`
       };
     }
     if (signal.aborted || hold.abort.signal.aborted || hold.lost) return { kind: 'cancel' };
@@ -342,7 +342,7 @@ export class BridgeApprovalService implements ApprovalService {
     if (latest.toolName !== toolName || latest.argumentsDigest !== requestDigest)
       return {
         kind: 'deny',
-        reason: `tool "${toolName}" requires approval, but no approval channel is available`
+        reason: `工具 "${toolName}" 需要审批，但没有可用的审批通道。`
       };
     return {
       kind: 'ask',
@@ -582,7 +582,7 @@ function existingApprovalDecision(
     if (record.toolName !== toolName || record.argumentsDigest !== argumentsDigest)
       return {
         kind: 'deny',
-        reason: `tool "${toolName}" requires approval, but no approval channel is available`
+        reason: `工具 "${toolName}" 需要审批，但没有可用的审批通道。`
       };
     return undefined;
   }
@@ -599,7 +599,7 @@ function existingApprovalDecision(
       };
     return {
       kind: 'deny',
-      reason: `tool "${toolName}" requires approval, but no approval channel is available`
+      reason: `工具 "${toolName}" 需要审批，但没有可用的审批通道。`
     };
   }
   if (record.decidedBy === 'expired' || Date.parse(record.expiresAt) <= Date.now())
@@ -609,7 +609,7 @@ function existingApprovalDecision(
     };
   return {
     kind: 'deny',
-    reason: `tool "${toolName}" requires approval, but no approval channel is available`
+    reason: `工具 "${toolName}" 需要审批，但没有可用的审批通道。`
   };
 }
 

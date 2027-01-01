@@ -137,14 +137,14 @@ export function createMobileDrafts(options: MobileDraftsOptions): MobileDrafts {
       return {
         ok: false,
         reason: 'mobile_draft_invalid_target',
-        detail: `target must be a non-empty string of at most ${MAX_TARGET_LENGTH} characters`
+        detail: `target 必须是非空字符串，且长度不超过 ${MAX_TARGET_LENGTH} 个字符`
       };
     }
     if (typeof input.body !== 'string' || input.body.length === 0) {
       return {
         ok: false,
         reason: 'mobile_draft_empty',
-        detail: 'an empty body is a clear, not a draft; call clear(target)'
+        detail: '空正文应使用 clear，而不是草稿；请调用 clear(target)'
       };
     }
     const bytes = utf8Bytes(input.body);
@@ -152,7 +152,7 @@ export function createMobileDrafts(options: MobileDraftsOptions): MobileDrafts {
       return {
         ok: false,
         reason: 'mobile_draft_too_large',
-        detail: `one draft of ${bytes} bytes exceeds the ${maxBodyBytes}-byte limit`
+        detail: `单条草稿 ${bytes} 字节，超过 ${maxBodyBytes} 字节上限`
       };
     }
     const existing = await store.read(input.target);
@@ -161,14 +161,14 @@ export function createMobileDrafts(options: MobileDraftsOptions): MobileDrafts {
       return {
         ok: false,
         reason: 'mobile_draft_conflict',
-        detail: `${input.target} has no draft at version ${wanted}`
+        detail: `${input.target} 在版本 ${wanted} 下没有草稿`
       };
     }
     if (existing !== null && wanted === null) {
       return {
         ok: false,
         reason: 'mobile_draft_conflict',
-        detail: `${input.target} already has a draft at version ${existing.version}`,
+        detail: `${input.target} 已存在版本 ${existing.version} 的草稿`,
         currentVersion: existing.version
       };
     }
@@ -176,7 +176,7 @@ export function createMobileDrafts(options: MobileDraftsOptions): MobileDrafts {
       return {
         ok: false,
         reason: 'mobile_draft_conflict',
-        detail: `${input.target} moved to version ${existing.version} while editing`,
+        detail: `${input.target} 在编辑期间已变更为版本 ${existing.version}`,
         currentVersion: existing.version
       };
     }
@@ -186,7 +186,7 @@ export function createMobileDrafts(options: MobileDraftsOptions): MobileDrafts {
         return {
           ok: false,
           reason: 'mobile_drafts_full',
-          detail: `drafts hold ${all.length} of ${maxDrafts} targets; clear one before adding another`
+          detail: `草稿已占用 ${maxDrafts} 个目标中的 ${all.length} 个；请先清除一个再添加`
         };
       }
     }
@@ -210,7 +210,7 @@ export function createMobileDrafts(options: MobileDraftsOptions): MobileDrafts {
       return {
         ok: false,
         reason: 'mobile_draft_conflict',
-        detail: `${input.target} changed while saving; reload the draft and retry`,
+        detail: `${input.target} 在保存期间已变更；请重新加载草稿后重试`,
         ...(current === null ? {} : { currentVersion: current.version })
       };
     }

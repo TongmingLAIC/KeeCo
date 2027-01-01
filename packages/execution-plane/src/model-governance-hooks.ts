@@ -133,11 +133,11 @@ export function createSpendCappedRecorder(
       });
       if (!decision.allowed)
         onError?.(
-          `provider ${binding.provider.id} daily spend window is over (resets in ${decision.retryAfterMs}ms); the completed call stays billed, the next call is refused`
+          `provider ${binding.provider.id} 的每日支出窗口已超限（${decision.retryAfterMs}ms 后重置）；已完成的调用仍计费，下一次调用被拒绝`
         );
     } catch (error) {
       onError?.(
-        `provider ${binding.provider.id} spend accounting write failed (${String(error)}); cost not charged to the cap`
+        `provider ${binding.provider.id} 的支出记账写入失败（${String(error)}）；该费用未计入上限`
       );
     }
   };
@@ -201,10 +201,10 @@ export function createTpmAccountingClient(
       });
       if (!decision.allowed)
         onError?.(
-          `provider ${binding.provider.id} tpm window is over (resets in ${decision.retryAfterMs}ms); the completed call is recorded, the next call is refused`
+          `provider ${binding.provider.id} 的 TPM 窗口已超限（${decision.retryAfterMs}ms 后重置）；已完成的调用已记录，下一次调用被拒绝`
         );
     } catch (error) {
-      onError?.(`provider tpm accounting write failed (${String(error)}); tokens not recorded`);
+      onError?.(`provider 的 TPM 记账写入失败（${String(error)}）；token 未记录`);
     }
   };
   return {

@@ -2303,7 +2303,7 @@ export class AgentRunBridge {
             }
             if (failures.length === 1) throw failures[0];
             if (failures.length > 1)
-              throw new AggregateError(failures, `bridged run ${ownership.runId} disposal failed`);
+              throw new AggregateError(failures, `桥接运行 ${ownership.runId} 释放失败`);
             fullyDisposed = true;
             this.runDisposers.delete(ownedHandle);
           })().finally(() => {
@@ -2747,7 +2747,7 @@ export class AgentRunBridge {
     this.detachToolDispatch();
     this.detachPreparation?.();
     if (failures.length === 1) throw failures[0];
-    if (failures.length > 1) throw new AggregateError(failures, 'agent bridge disposal failed');
+    if (failures.length > 1) throw new AggregateError(failures, 'agent 桥接释放失败');
   }
 
   /**
@@ -3642,7 +3642,7 @@ function attachDurableDispatch(
             type: 'finish',
             reason: {
               kind: 'aborted',
-              failure: { message: receipt.reason ?? 'replayed cancellation', code: 'CANCELLED' }
+              failure: { message: receipt.reason ?? '重放的取消', code: 'CANCELLED' }
             }
           };
           return;

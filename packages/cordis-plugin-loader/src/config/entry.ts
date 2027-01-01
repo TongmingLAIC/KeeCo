@@ -143,7 +143,7 @@ export class Entry {
 
   /** Merge new options, restart as needed, and persist through the parent tree. */
   async update(options: Partial<EntryOptions>, create = false, force = false) {
-    if (this.removing) throw new Error(`Entry ${this.id} is being removed`);
+    if (this.removing) throw new Error(`条目 ${this.id} 正在移除`);
     const revision = ++this.revision;
 
     // step 1: update options
@@ -221,13 +221,13 @@ export class Entry {
         fiber.ctx.waterfall(fiber, 'internal/config', raw, () => raw)
       );
     } catch (error) {
-      this.ctx.logger.warn('volatile config update failed for %C', this.options.id);
+      this.ctx.logger.warn('%C 的 volatile 配置更新失败', this.options.id);
       this.ctx.logger.warn(error);
       return true;
     }
     if (!deepEqual(fiber.config, candidate, true)) {
       this.ctx.logger.debug(
-        'ordinary config values of %C changed with its volatile values; applying the ordinary update',
+        '%C 的普通配置值与其 volatile 值一同变化；正在应用普通更新',
         this.options.id
       );
       return false;

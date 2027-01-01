@@ -1025,7 +1025,7 @@ async function runGroup(
         break;
       /* v8 ignore next -- closed-union exhaustiveness guard */
       default:
-        assertNever(prepared, 'tool-call scheduler prepare result');
+        assertNever(prepared, '工具调用调度器准备结果');
     }
   };
 
@@ -1096,10 +1096,10 @@ function appendSkippedToolCall(
     step,
     block,
     {
-      content: [{ type: 'text', text: 'Error: tool call aborted before dispatch' }],
+      content: [{ type: 'text', text: 'Error: 工具调用在派发前已中止' }],
       isError: true,
       error: {
-        message: 'tool call aborted before dispatch',
+        message: '工具调用在派发前已中止',
         info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH }
       }
     },
@@ -2010,7 +2010,7 @@ export class ReactLoopAgent implements Agent {
           /* eslint-disable preserve-caught-error -- the outer-scope stream failure is the root cause; the caught settlement failure is already carried in errors[]. */
           throw new AggregateError(
             [error, settlementError],
-            'Assistant stream failed and its durable settlement was rejected',
+            'Assistant 流失败，且其持久化结算被拒绝',
             { cause: error }
           );
           /* eslint-enable preserve-caught-error */
@@ -2746,7 +2746,7 @@ export class AgentLoop extends Service implements AgentFactory {
   ): void {
     if (!this.ownership.isActive()) return;
     this.ctx.logger.warn(
-      `agent "${configId}": config-driven ${action} of "${sessionId}" failed: ${errorChain(error)}`
+      `agent "${configId}"：配置驱动的 ${action}（会话 "${sessionId}"）失败：${errorChain(error)}`
     );
     const args: unknown[] = ['agent-loop/config-start-failed', { sessionId, error }];
     for (const callback of this.ctx.events.dispatch('emit', args)) {
@@ -2754,12 +2754,12 @@ export class AgentLoop extends Service implements AgentFactory {
         const returned: unknown = callback(...args);
         void Promise.resolve(returned).catch((listenerError: unknown) => {
           this.ctx.logger.warn(
-            `agent "${configId}": config-start-failed listener rejected: ${errorChain(listenerError)}`
+            `agent "${configId}"：config-start-failed 监听器被拒绝：${errorChain(listenerError)}`
           );
         });
       } catch (listenerError: unknown) {
         this.ctx.logger.warn(
-          `agent "${configId}": config-start-failed listener threw: ${errorChain(listenerError)}`
+          `agent "${configId}"：config-start-failed 监听器抛出异常：${errorChain(listenerError)}`
         );
       }
     }
@@ -2932,7 +2932,7 @@ export class AgentLoop extends Service implements AgentFactory {
         }
         if (failures.length === 1) throw failures[0];
         if (failures.length > 1) {
-          throw new AggregateError(failures, `agent "${id}" disposal failed`);
+          throw new AggregateError(failures, `agent "${id}" 释放失败`);
         }
       })().catch((error: unknown) => {
         disposing = undefined;
@@ -3415,7 +3415,7 @@ export class AgentLoop extends Service implements AgentFactory {
             preparation = SessionPreparation.create(
               this.runtime.ctx.sessions.prepare(id, {
                 seed: [...persisted, ...closers],
-                meta: detachedJson(handle.header, `stored header of session "${id}"`),
+                meta: detachedJson(handle.header, `会话 "${id}" 的存储头`),
                 inheritedEventCount: handle.inheritedEventCount,
                 eventState: 'detached'
               })

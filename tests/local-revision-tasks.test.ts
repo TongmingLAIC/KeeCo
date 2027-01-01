@@ -196,12 +196,12 @@ it('reconciles only affected inputs, preserves stable outputs and refuses obsole
     await submit('compare', [], [String(typed.delegationId)]);
     const invalid = {
       state: 'failed',
-      failure: { code: 'result_schema_invalid', message: '$.rate: expected a number' }
+      failure: { code: 'result_schema_invalid', message: '$.rate: 应为数字' }
     };
     Object.assign(upstream, invalid);
     await host.advance();
     const repair = records.at(-1)!;
-    expect(repair.taskPrompt).toContain('$.rate: expected a number');
+    expect(repair.taskPrompt).toContain('$.rate: 应为数字');
     expect(repair.resultSchema).toEqual(resultSchema);
     host = new LocalRevisionTasks(options);
     await host.initialize();
@@ -220,7 +220,7 @@ it('reconciles only affected inputs, preserves stable outputs and refuses obsole
     const rejected = Object.assign(records.at(-1)!, invalid);
     await host.advance();
     expect(records.at(-1)).toBe(rejected);
-    await expect(host.beforePublish(run)).rejects.toThrow('$.rate: expected a number');
+    await expect(host.beforePublish(run)).rejects.toThrow('$.rate: 应为数字');
     allowFile = false;
     docVersion++;
     await host.advance();

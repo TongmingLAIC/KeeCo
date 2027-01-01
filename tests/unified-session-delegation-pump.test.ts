@@ -204,7 +204,7 @@ describe('US11 delegation pump lane', () => {
                 result: null,
                 failure: {
                   code: 'result_schema_invalid',
-                  message: '$.values[1]: expected a number'
+                  message: '$.values[1]: 应为数字'
                 }
               }
         ]

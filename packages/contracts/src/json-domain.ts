@@ -44,7 +44,7 @@ const MAX_NODES = 65_536;
 
 export class JsonDomainError extends Error {
   constructor(readonly detail: string) {
-    super(`value is outside the JSON comparison domain: ${detail}`);
+    super(`值超出 JSON 比较域：${detail}`);
     this.name = 'JsonDomainError';
   }
 }
@@ -77,10 +77,10 @@ function ownDataProperty(holder: object, key: string): unknown {
 
 function assertInDomain(value: unknown, where: string, depth: number, budget: Budget): void {
   if (depth > MAX_DEPTH) {
-    throw new JsonDomainError(`${where} exceeds the maximum depth ${MAX_DEPTH}`);
+    throw new JsonDomainError(`${where} 超过最大深度 ${MAX_DEPTH}`);
   }
   if (++budget.nodes > MAX_NODES) {
-    throw new JsonDomainError(`${where} exceeds the maximum node count ${MAX_NODES}`);
+    throw new JsonDomainError(`${where} 超过最大节点数 ${MAX_NODES}`);
   }
   if (value === null) return;
   const type = typeof value;
@@ -88,12 +88,12 @@ function assertInDomain(value: unknown, where: string, depth: number, budget: Bu
   if (type === 'undefined') return; // tolerated symmetric leaf (see header)
   if (type === 'number') {
     if (!Number.isFinite(value)) {
-      throw new JsonDomainError(`${where} is ${String(value)}`);
+      throw new JsonDomainError(`${where} 为 ${String(value)}`);
     }
     return;
   }
   if (type !== 'object') {
-    throw new JsonDomainError(`${where} has type ${type}`);
+    throw new JsonDomainError(`${where} 的类型为 ${type}`);
   }
   if (Array.isArray(value)) {
     const array = value as unknown[];
@@ -121,7 +121,7 @@ function assertInDomain(value: unknown, where: string, depth: number, budget: Bu
   }
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) {
-    throw new JsonDomainError(`${where} has a non-plain prototype`);
+    throw new JsonDomainError(`${where} 的原型不是普通对象原型`);
   }
   const record = value as Record<string, unknown>;
   checkOwnProperties(record, where, { isArray: false });
@@ -138,17 +138,17 @@ function assertInDomain(value: unknown, where: string, depth: number, budget: Bu
  */
 function checkOwnProperties(value: object, where: string, kind: { isArray: boolean }): void {
   if (Object.getOwnPropertySymbols(value).length > 0) {
-    throw new JsonDomainError(`${where} carries a symbol-keyed property`);
+    throw new JsonDomainError(`${where} 带有 Symbol 键属性`);
   }
   for (const key of Object.getOwnPropertyNames(value)) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (descriptor === undefined) continue;
     if (kind.isArray && key === 'length') continue; // intrinsic, not data
     if (!descriptor.enumerable) {
-      throw new JsonDomainError(`${where}.${key} is not enumerable`);
+      throw new JsonDomainError(`${where}.${key} 不可枚举`);
     }
     if (!('value' in descriptor)) {
-      throw new JsonDomainError(`${where}.${key} is an accessor property`);
+      throw new JsonDomainError(`${where}.${key} 是访问器属性`);
     }
   }
 }

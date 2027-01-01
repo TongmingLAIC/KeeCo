@@ -191,7 +191,7 @@ export function applyJournal(
       applyChanges(options, record.changes, (key) => filter(id, key));
       const parent = record.parent ?? null;
       if (!place(data, options, parent, record.position)) {
-        warn('cannot place entry %C: group %C not found', id, parent);
+        warn('无法放置条目 %C：找不到分组 %C', id, parent);
       }
       continue;
     }
@@ -202,7 +202,7 @@ export function applyJournal(
     ) {
       detach(data, id);
       if (!place(data, flat.options, record.parent, record.position)) {
-        warn('cannot move entry %C: group %C not found', id, record.parent);
+        warn('无法移动条目 %C：找不到分组 %C', id, record.parent);
         place(data, flat.options, flat.parent, flat.position);
       }
     }
@@ -240,7 +240,7 @@ export function reconcile(
       } else if (!b || !deepEqual(t.options, b.options)) {
         conflicts.push({
           id,
-          reason: b ? 'modified in file, removed at runtime' : 'added in file, removed at runtime'
+          reason: b ? '文件中已修改，运行时已移除' : '文件中已新增，运行时已移除'
         });
         journal.delete(id);
       }
@@ -248,7 +248,7 @@ export function reconcile(
     }
     if (!t) {
       if (b) {
-        conflicts.push({ id, reason: 'removed in file, modified at runtime' });
+        conflicts.push({ id, reason: '文件中已移除，运行时已修改' });
         journal.delete(id);
       }
       // else: created at runtime, nothing in the file to conflict with
@@ -260,11 +260,11 @@ export function reconcile(
       const bv = b?.options[key];
       const tv = t.options[key];
       if (deepEqual(bv, tv) || deepEqual(tv, record.changes[key])) continue;
-      conflicts.push({ id, reason: `key "${key}" modified both in file and at runtime` });
+      conflicts.push({ id, reason: `键 "${key}" 在文件和运行时中都被修改` });
       delete record.changes[key];
     }
     if (record.parent !== undefined && b && t.parent !== b.parent && t.parent !== record.parent) {
-      conflicts.push({ id, reason: 'moved both in file and at runtime' });
+      conflicts.push({ id, reason: '在文件和运行时中都被移动' });
       record.parent = undefined;
     }
     const moved =

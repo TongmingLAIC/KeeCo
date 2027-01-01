@@ -660,7 +660,7 @@ class StreamingBlocks {
         if (part.type === 'text') block = { type: 'text', text: part.text };
         else {
           if (part.type === 'native' || part.source.kind !== 'attachment')
-            throw new UnsupportedContentError(part.type, 'unpersisted assistant output');
+            throw new UnsupportedContentError(part.type, '未持久化的助手输出');
           block = {
             type: part.type === 'image' ? 'image' : 'file',
             attachment: {

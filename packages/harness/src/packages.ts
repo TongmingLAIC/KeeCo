@@ -596,7 +596,7 @@ export class PackageStore {
           {
             code: HarnessErrorCode.recoveryManual,
             phase: 'release',
-            reason: `publication ${publication} closure unreadable; sweep aborted: ${sanitizeReason(error)}`,
+            reason: `无法读取发布 ${publication} 的闭包；已中止清理：${sanitizeReason(error)}`,
             retryable: true
           },
           error
@@ -789,7 +789,7 @@ export class ModuleResolver {
       throw new HarnessOperationError({
         code: HarnessErrorCode.hostIncompatible,
         phase: 'validate',
-        reason: `package ${descriptor.name} does not support ${this.expectedPlatform}`,
+        reason: `插件包 ${descriptor.name} 不支持 ${this.expectedPlatform}`,
         retryable: false
       });
     const devOnly = descriptor.source === 'local-dev';

@@ -1704,8 +1704,8 @@ describe('native tools use durable intent and receipt under the held writer', ()
       });
       const [notice, original] = first.content;
       expect(notice).toMatchObject({ type: 'text' });
-      expect((notice as { text: string }).text).toContain('Do not run it again');
-      expect((notice as { text: string }).text).toContain('compare event.title');
+      expect((notice as { text: string }).text).toContain('请不要重复执行');
+      expect((notice as { text: string }).text).toContain('比对 event.title');
       expect(original).toEqual({ type: 'text', text: JSON.stringify({ event: {}, ok: true }) });
       expect(await send('calendar.write')).toEqual(first);
       expect(invoke.mock.calls.filter(([id]) => id === 'calendar.write')).toHaveLength(1);
@@ -1836,9 +1836,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
       expect(result.isError).toBe(false);
       expect(result.isError ? undefined : result.verification?.outcome).toBe(outcome);
       const notice = JSON.stringify(result.content[0]);
-      expect(notice.includes('Do not run it again')).toBe(
-        outcome === 'incomplete' || outcome === 'unknown'
-      );
+      expect(notice.includes('请不要')).toBe(outcome === 'incomplete' || outcome === 'unknown');
     } finally {
       await h.close();
     }
@@ -1878,9 +1876,9 @@ describe('native tools use durable intent and receipt under the held writer', ()
       expect(await send('short', [{ title: 'A' }, { done: false }, { title: 'C' }])).toEqual({
         outcome: 'incomplete',
         problems: [
-          'items must contain exactly 3 results',
-          'items.2.title is missing, asked for "C"',
-          'items.1.done is missing, asked for false'
+          'items 必须恰好包含 3 个结果',
+          'items.2.title 当前为 缺失，期望 "C"',
+          'items.1.done 当前为 缺失，期望 false'
         ]
       });
     } finally {

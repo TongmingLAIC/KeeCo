@@ -24,14 +24,14 @@ function content(value: unknown): EmbeddingContent {
   if (item?.['type'] === 'text' && typeof item['text'] === 'string' && item['text'].length)
     return { type: 'text', text: item['text'] };
   if (!item || !['image', 'audio', 'video', 'document'].includes(String(item['type'])))
-    return invalid('Unsupported embedding content');
+    return invalid('不支持的嵌入内容');
   const source = asRecord(item['source']);
   if (source?.['type'] === 'url' && typeof source['url'] === 'string') {
     let url: URL;
     try {
       url = new URL(source['url']);
     } catch {
-      return invalid('Invalid embedding media URL');
+      return invalid('嵌入媒体 URL 无效');
     }
     if (
       source['url'].length > 4096 ||
@@ -40,7 +40,7 @@ function content(value: unknown): EmbeddingContent {
       url.password ||
       url.hash
     )
-      return invalid('Embedding media requires an HTTPS URL without credentials');
+      return invalid('嵌入媒体需要不含凭据的 HTTPS URL');
     return {
       type: item['type'] as 'image' | 'audio' | 'video' | 'document',
       source: { type: 'url', url: url.href }
@@ -51,23 +51,23 @@ function content(value: unknown): EmbeddingContent {
     typeof source['data'] !== 'string' ||
     typeof source['media_type'] !== 'string'
   )
-    return invalid('Embedding media requires base64 data or a URL');
+    return invalid('嵌入媒体需要 base64 数据或 URL');
   const data = source['data'];
   if (
     !data ||
     data.length > Math.ceil(EMBEDDING_ITEM_BYTES / 3) * 4 ||
     !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)
   )
-    return invalid('Invalid or oversized embedding media');
+    return invalid('嵌入媒体无效或过大');
   if (decodeBase64Text(data).byteLength > EMBEDDING_ITEM_BYTES)
-    return invalid('Embedding media exceeds 8 MiB');
+    return invalid('嵌入媒体超过 8 MiB');
   const mime = source['media_type'].toLowerCase();
   const expected = item['type'] === 'document' ? 'application/pdf' : `${String(item['type'])}/`;
   if (
     (item['type'] === 'document' ? mime !== expected : !mime.startsWith(expected)) ||
     !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)
   )
-    return invalid('Embedding media type does not match its content kind');
+    return invalid('嵌入媒体类型与其内容种类不匹配');
   return {
     type: item['type'] as 'image' | 'audio' | 'video' | 'document',
     source: { type: 'base64', data, media_type: mime }
@@ -80,31 +80,31 @@ export function multimodalEmbeddingItems(body: Record<string, unknown>): Multimo
       (key) => !['model', 'input', 'dimensions', 'encoding_format', 'task'].includes(key)
     )
   )
-    return invalid('Unsupported multimodal embedding parameter');
+    return invalid('不支持的多模态嵌入参数');
   const input = body['input'];
   if (!Array.isArray(input) || !input.length || input.length > 32)
-    return invalid('Multimodal embeddings require between 1 and 32 input items');
+    return invalid('多模态嵌入需要 1 到 32 个输入项');
   let bytes = 0;
   const check = (value: unknown) => {
     const part = content(value);
     if (part.type === 'text') bytes += new TextEncoder().encode(part.text).byteLength;
     else if (part.source.type === 'base64') bytes += decodeBase64Text(part.source.data).byteLength;
-    if (bytes > EMBEDDING_TOTAL_BYTES) invalid('Embedding input exceeds 16 MiB');
+    if (bytes > EMBEDDING_TOTAL_BYTES) invalid('嵌入输入超过 16 MiB');
     return part;
   };
-  if (body['stream'] === true) invalid('Embeddings do not stream');
+  if (body['stream'] === true) invalid('嵌入不支持流式传输');
   if (
     body['dimensions'] !== undefined &&
     (!Number.isSafeInteger(body['dimensions']) ||
       Number(body['dimensions']) < 1 ||
       Number(body['dimensions']) > 65536)
   )
-    invalid('Invalid embedding dimensions');
+    invalid('嵌入维度无效');
   if (
     body['encoding_format'] !== undefined &&
     !['float', 'base64'].includes(String(body['encoding_format']))
   )
-    invalid('Invalid embedding encoding');
+    invalid('嵌入编码无效');
   if (
     body['task'] !== undefined &&
     ![
@@ -115,12 +115,12 @@ export function multimodalEmbeddingItems(body: Record<string, unknown>): Multimo
       'semantic_similarity'
     ].includes(String(body['task']))
   )
-    invalid('Invalid embedding task');
+    invalid('嵌入任务无效');
   return input.map((value) => {
     const item = asRecord(value);
     if (item?.['type'] !== 'multimodal') return check(value);
     if (!Array.isArray(item['content']) || !item['content'].length || item['content'].length > 32)
-      return invalid('Invalid fused embedding content');
+      return invalid('融合嵌入内容无效');
     return { type: 'multimodal', content: item['content'].map(check) };
   });
 }
@@ -135,15 +135,14 @@ export async function resolveEmbeddingMedia(
   const resolve = async (part: EmbeddingContent): Promise<EmbeddingContent> => {
     if (part.type === 'text') {
       remaining -= new TextEncoder().encode(part.text).byteLength;
-      if (remaining < 0) invalid('Embedding input exceeds 16 MiB');
+      if (remaining < 0) invalid('嵌入输入超过 16 MiB');
       return part;
     }
     if (part.source.type === 'url') {
-      if (!read || remaining <= 0)
-        return invalid('Embedding media reader is unavailable or the byte budget is exhausted');
+      if (!read || remaining <= 0) return invalid('嵌入媒体读取器不可用或字节预算已耗尽');
       const result = await read(part.source.url, Math.min(remaining, EMBEDDING_ITEM_BYTES));
       if (!result.bytes.length || result.bytes.length > Math.min(remaining, EMBEDDING_ITEM_BYTES))
-        return invalid('Embedding media exceeds its byte budget');
+        return invalid('嵌入媒体超过其字节预算');
       part = content({
         type: part.type,
         source: {
@@ -153,9 +152,9 @@ export async function resolveEmbeddingMedia(
         }
       }) as Exclude<EmbeddingContent, { type: 'text' }>;
     }
-    if (part.source.type !== 'base64') return invalid('Embedding media was not resolved');
+    if (part.source.type !== 'base64') return invalid('嵌入媒体尚未解析');
     remaining -= decodeBase64Text(part.source.data).byteLength;
-    if (remaining < 0) invalid('Embedding input exceeds 16 MiB');
+    if (remaining < 0) invalid('嵌入输入超过 16 MiB');
     return part;
   };
   const resolved: MultimodalEmbeddingItem[] = [];
@@ -182,17 +181,16 @@ export function prepareMultimodalEmbeddingRequest(
   const items = multimodalEmbeddingItems(request.body);
   if (upstream === 'ark.multimodal.embeddings') {
     if (items.length !== 1)
-      return invalid('Ark returns one vector per request. Send one item or one fused group.');
-    if (request.body['task'] !== undefined)
-      return invalid('Ark does not implement the shared embedding task parameter');
+      return invalid('Ark 每个请求只返回一个向量。请发送单个项或单个融合组。');
+    if (request.body['task'] !== undefined) return invalid('Ark 未实现共享的嵌入任务参数');
     const dimensions = request.body['dimensions'];
     if (dimensions !== undefined && dimensions !== 1024 && dimensions !== 2048)
-      return invalid('Ark supports embedding dimensions 1024 and 2048');
+      return invalid('Ark 支持嵌入维度 1024 和 2048');
     const item = items[0]!;
     const input = (item.type === 'multimodal' ? item.content : [item]).map((part) => {
       if (part.type === 'text') return { type: 'text', text: part.text };
       if ((part.type !== 'image' && part.type !== 'video') || part.source.type !== 'base64')
-        return invalid('Ark embeddings accept text, images and video');
+        return invalid('Ark 嵌入接受文本、图像和视频');
       const type = part.type === 'image' ? 'image_url' : 'video_url';
       return { type, [type]: { url: `data:${part.source.media_type};base64,${part.source.data}` } };
     });
@@ -209,8 +207,7 @@ export function prepareMultimodalEmbeddingRequest(
   }
   const part = (item: EmbeddingContent): Record<string, unknown> => {
     if (item.type === 'text') return { text: item.text };
-    if (item.source.type !== 'base64')
-      return invalid('Embedding media must be resolved before dispatch');
+    if (item.source.type !== 'base64') return invalid('嵌入媒体必须在派发前解析');
     const { data, media_type } = item.source;
     if (upstream === 'gemini.embeddings') return { inlineData: { mimeType: media_type, data } };
     const uri = `data:${media_type};base64,${data}`;
@@ -293,8 +290,7 @@ export function normalizeMultimodalEmbeddingResponse(
   model: string
 ): Record<string, unknown> {
   const body = asRecord(value);
-  if (!body)
-    throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid embedding response');
+  if (!body) throw new ProviderHttpError('provider_invalid_response', 502, '嵌入响应无效');
   let data: unknown = body['data'];
   let usage: unknown = body['usage'];
   if (upstream === 'ark.multimodal.embeddings') {
@@ -304,7 +300,7 @@ export function normalizeMultimodalEmbeddingResponse(
       !vector.length ||
       !vector.every((value) => typeof value === 'number' && Number.isFinite(value))
     )
-      throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid Ark embedding');
+      throw new ProviderHttpError('provider_invalid_response', 502, 'Ark 嵌入响应无效');
     data = [{ index: 0, embedding: vector }];
   }
   if (upstream === 'gemini.embeddings') {

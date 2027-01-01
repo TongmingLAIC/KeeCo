@@ -202,7 +202,7 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
       return {
         ok: false,
         reason: 'mobile_queue_invalid_entry',
-        detail: 'id, key and target must be non-empty bounded strings; body must be a string.'
+        detail: 'id、key 和 target 必须是有长度上限的非空字符串；body 必须是字符串。'
       };
     }
     const entries = await store.list();
@@ -217,7 +217,7 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
         : {
             ok: false,
             reason: 'mobile_queue_identity_conflict',
-            detail: `${input.id} already queued different content; a write identity is immutable.`
+            detail: `${input.id} 已排队了不同内容；写入标识不可变。`
           };
     }
     const bodyBytes = utf8Bytes(input.body);
@@ -225,14 +225,14 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
       return {
         ok: false,
         reason: 'mobile_queue_full',
-        detail: `one write of ${bodyBytes} bytes exceeds the ${maxBytes}-byte queue budget`
+        detail: `单次写入 ${bodyBytes} 字节，超过 ${maxBytes} 字节的队列预算`
       };
     }
     if (entries.length >= maxEntries) {
       return {
         ok: false,
         reason: 'mobile_queue_full',
-        detail: `queue holds ${entries.length} of ${maxEntries} entries; the host must drain or resolve it.`
+        detail: `队列已占用 ${maxEntries} 条中的 ${entries.length} 条；宿主必须先排空或处理。`
       };
     }
     const heldBytes = entries.reduce((total, entry) => total + utf8Bytes(entry.body), 0);
@@ -240,7 +240,7 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
       return {
         ok: false,
         reason: 'mobile_queue_full',
-        detail: `queue holds ${heldBytes} of ${maxBytes} body bytes; the host must drain or resolve it.`
+        detail: `队列已占用 ${maxBytes} 字节正文中的 ${heldBytes} 字节；宿主必须先排空或处理。`
       };
     }
     const entry: MobilePendingWrite = {
@@ -375,7 +375,7 @@ export function mobilePendingWriteLabel(entry: MobilePendingWrite): {
 } {
   if (entry.state === 'quarantined') {
     return {
-      label: `未同步 · 需要处理（${entry.quarantine?.reason ?? 'unknown'}）`,
+      label: `未同步 · 需要处理（${entry.quarantine?.reason ?? '未知'}）`,
       tone: 'failed'
     };
   }

@@ -55,7 +55,7 @@ import { validateTrustedInitializePayload } from '../apps/mobile/src/trusted-abi
 it('rejects a native mobile OS identity outside the ABI vocabulary', () => {
   expect(validateTrustedInitializePayload({ facilities: { platform: 'desktop' } })).toEqual({
     ok: false,
-    reason: 'native platform must be ios or android'
+    reason: '原生平台必须是 ios 或 android'
   });
 });
 

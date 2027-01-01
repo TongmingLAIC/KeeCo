@@ -52,8 +52,8 @@ for (const { pluginKey, ...factory } of discoverContributions<RuntimeFactory[]>(
   })
 ).flat()) {
   if (!pluginKey || !factory.versions.length || typeof factory.create !== 'function')
-    throw new Error(`Invalid runtime factory: ${pluginKey}`);
-  if (factories.has(pluginKey)) throw new Error(`Duplicate runtime factory: ${pluginKey}`);
+    throw new Error(`运行时工厂无效：${pluginKey}`);
+  if (factories.has(pluginKey)) throw new Error(`运行时工厂重复：${pluginKey}`);
   factories.set(pluginKey, factory);
 }
 
@@ -313,10 +313,10 @@ export function createApplicationUI(
 function nativeClientPlugin(value: unknown, moduleId: string): Plugin.Object {
   const source = value as { default?: unknown; uiApiVersion?: unknown } | null;
   if (source?.uiApiVersion !== undefined && source.uiApiVersion !== clientUI.CLIENT_UI_API_VERSION)
-    throw new Error(`Client UI API version is unsupported: ${moduleId}`);
+    throw new Error(`客户端 UI API 版本不受支持：${moduleId}`);
   const plugin = (source?.default ?? source) as Plugin.Object | null;
   if (!plugin || typeof plugin.apply !== 'function')
-    throw new Error(`Client plugin has no apply entry: ${moduleId}`);
+    throw new Error(`客户端插件没有 apply 入口：${moduleId}`);
   return plugin;
 }
 let runtime: ReturnType<typeof createApplicationUI> | undefined;
