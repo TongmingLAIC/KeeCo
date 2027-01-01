@@ -426,9 +426,7 @@ describe.skipIf(!chromiumReady)('WP09 attach (real host browser)', () => {
       attachRef: 'ent-chrome'
     });
     expect(refused.opened).toBe(false);
-    expect(refused.opened === false && refused.error.message).toContain(
-      'more than one of your enterprises'
-    );
+    expect(refused.opened === false && refused.error.message).toContain('多个企业注册');
   });
 
   // -- AGENTS.md 企业策略: the use-boundary revocation on the REAL chain ------

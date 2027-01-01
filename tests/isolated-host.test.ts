@@ -262,7 +262,7 @@ describe('isolated plugin host', () => {
     const receipt = await target.execute(makeCommand('sbx.echo', {}));
     expect(receipt.outcome).toBe('failed');
     expect(receipt.error?.code).toBe('sandbox_unavailable');
-    expect(receipt.error?.message).toContain('ready');
+    expect(receipt.error?.message).toContain('就绪');
     await target.close();
   });
 

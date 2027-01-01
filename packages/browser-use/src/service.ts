@@ -420,7 +420,7 @@ export class BrowserUseService {
           dispatchRefused: true,
           error: {
             code: 'capacity_exceeded',
-            message: `此节点的全部 ${this.deps.capacity.maxLive} 个页面都在使用中，因此未打开新页面。请保留现有标签页打开，并在此会话已有的页面中继续 has, or read a public page with web.fetch.`,
+            message: `此节点的全部 ${this.deps.capacity.maxLive} 个页面都在使用中，因此未打开新页面。请保留现有标签页打开，并在此会话已有的页面中继续，或使用 web.fetch 读取公开页面。`,
             recovery: input.temporary ? 'stop' : 'retry'
           }
         };

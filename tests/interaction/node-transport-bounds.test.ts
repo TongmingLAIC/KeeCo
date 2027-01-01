@@ -212,7 +212,7 @@ describe('NodeBrokerClient transport hardening', () => {
     });
     expect(clOutcome.status).toBe('refused');
     if (clOutcome.status === 'refused') {
-      expect(clOutcome.detail).toContain('size limit');
+      expect(clOutcome.detail).toContain('大小限制');
     }
 
     const chunkedOutcome = await client.getArgs({
@@ -221,7 +221,7 @@ describe('NodeBrokerClient transport hardening', () => {
     });
     expect(chunkedOutcome.status).toBe('refused');
     if (chunkedOutcome.status === 'refused') {
-      expect(chunkedOutcome.detail).toContain('size limit');
+      expect(chunkedOutcome.detail).toContain('大小限制');
     }
 
     const attachOutcome = await client.attachment({

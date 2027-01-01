@@ -272,14 +272,14 @@ function validateObject(
   if (Array.isArray(required)) {
     for (const key of required) {
       if (typeof key === 'string' && !Object.hasOwn(args, key))
-        return report(`${path}.${key} is required`);
+        return report(`${path}.${key} 为必填项`);
     }
   }
   const properties = isPlainObject(schema['properties']) ? schema['properties'] : undefined;
   if (schema['additionalProperties'] === false) {
     for (const key of Object.keys(args)) {
       if (!properties || !Object.hasOwn(properties, key))
-        return report(`${path}.${key} is not an allowed property`);
+        return report(`${path}.${key} 不是允许的属性`);
     }
   }
   if (!properties) return null;
@@ -298,7 +298,7 @@ function validateChild(
 ): string | null {
   const expected = schema['type'];
   if (typeof expected === 'string' && !matchesJsonType(value, expected)) {
-    return report(`${path} must be ${expected} (got ${jsonTypeOf(value)})`);
+    return report(`${path} 必须是 ${expected}（实际为 ${jsonTypeOf(value)}）`);
   }
   if (isPlainObject(value) && (expected === 'object' || isPlainObject(schema['properties']))) {
     return validateObject(schema, value, path);

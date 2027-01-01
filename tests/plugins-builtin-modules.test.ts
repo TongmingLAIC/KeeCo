@@ -560,11 +560,11 @@ describe('builtin session runtime tools', () => {
     const run = sessionRunRecord();
     const finish = tools.find((tool) => tool.id === 'agent.finish')!;
     await expect(finish.run({ status: 'completed', summary: 'Done' }, run)).rejects.toThrow(
-      'remaining plan steps'
+      '剩余计划步骤'
     );
     await expect(
       finish.run({ status: 'completed', summary: 'Done', completedStepIndexes: [2] }, run)
-    ).rejects.toThrow('current plan');
+    ).rejects.toThrow('当前计划');
     await expect(
       finish.run({ status: 'completed', summary: 'Done', completedStepIndexes: [1] }, run)
     ).resolves.toMatchObject({

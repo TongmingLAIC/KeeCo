@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-31T14:48:50.757Z",
+  "updatedAt": "2027-01-01T08:18:40.024Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -20692,6 +20692,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/interaction/enterprise-devices.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/interaction/enterprise-device-routes.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -20731,6 +20735,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/interaction/enterprise-devices.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/interaction/enterprise-device-routes.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -20759,7 +20767,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/interaction-enterprise-devices.ts:137",
+        "locator": "apps/api/src/interaction-enterprise-devices.ts:152",
         "route": "DELETE /api/v1/interactions/enterprise-devices/:nodeId"
       },
       "evidence": [

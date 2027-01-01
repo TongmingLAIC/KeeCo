@@ -86,7 +86,7 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
     return interfaceCopy('内部执行授权校验未通过，此操作尚未执行。');
   const code = message
     .replace(/^Error: /, '')
-    .split(':', 1)[0]
+    .split(/[:：]/, 1)[0]
     ?.trim();
   switch (code) {
     case 'tool_result_not_found':
@@ -109,6 +109,7 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
     case 'capability_permission_denied':
       return interfaceCopy('此操作未通过权限检查。请核对资源访问权限和会话审批设置。');
     case 'invalid arguments':
+    case '参数无效':
     case 'INVALID_ARGS':
     case 'invalid_request':
       return interfaceCopy('工具调用参数不符合要求，未能完成此操作。');

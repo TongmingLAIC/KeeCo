@@ -113,7 +113,7 @@ describe('bounded diagnostic monitor', () => {
   });
   it('bounds subscriber count', () => {
     const off = Array.from({ length: 32 }, () => monitor.subscribe(() => {}));
-    expect(() => monitor.subscribe(() => {})).toThrow('limit');
+    expect(() => monitor.subscribe(() => {})).toThrow('上限');
     off.forEach((disposeObserver) => disposeObserver());
     expect(monitor.subscriberCount).toBe(0);
   });

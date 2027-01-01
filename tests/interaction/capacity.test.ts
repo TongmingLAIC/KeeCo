@@ -259,7 +259,7 @@ describe('WP12 step 5 capacity limit (browser.open boundary)', () => {
       opened: false,
       error: { code: 'capacity_exceeded', recovery: 'retry' }
     });
-    expect(refused.opened === false && refused.error.message).toContain('All 1 pages');
+    expect(refused.opened === false && refused.error.message).toContain('全部 1 个页面');
     expect((await store.listResourcesByOwner(FAKE_AUTHORITY_ACCOUNT)).length).toBe(1);
 
     const stopped = await service.stop({

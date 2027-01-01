@@ -475,7 +475,7 @@ describe('A2AOutboundService.cancelTask peer error sanitization', () => {
     const result = await outbound.cancelTask(ALICE, 'peer-1', 'remote-task-1');
     expect(result.outcome).toBe('unknown');
     expect(result.snapshot).toBeNull();
-    expect(result.detail).toBe('remote error envelope -32603');
+    expect(result.detail).toBe('远端错误信封 -32603');
     expect(result.detail).not.toContain('leak-456');
   });
 });

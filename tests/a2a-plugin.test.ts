@@ -166,9 +166,7 @@ describe('P25b plugin: activation and refusal', () => {
       peers,
       credentials
     } as unknown as PluginDeps;
-    expect(() => defineA2AProtocolPlugin(withoutStore, CONFIG)).toThrow(
-      /refusing activation.*protocolStore/
-    );
+    expect(() => defineA2AProtocolPlugin(withoutStore, CONFIG)).toThrow(/拒绝激活.*protocolStore/);
     const withoutAgents = {
       authorization,
       runService,
@@ -177,9 +175,7 @@ describe('P25b plugin: activation and refusal', () => {
       peers,
       credentials
     } as unknown as PluginDeps;
-    expect(() => defineA2AProtocolPlugin(withoutAgents, CONFIG)).toThrow(
-      /refusing activation.*agents/
-    );
+    expect(() => defineA2AProtocolPlugin(withoutAgents, CONFIG)).toThrow(/拒绝激活.*agents/);
   });
 
   it('refuses activation when peers and credentials are not provided together', () => {

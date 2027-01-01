@@ -410,7 +410,9 @@ describe('host control listener over a unix socket', () => {
       ]),
       { socketPath: '/tmp/a.sock', handshakePath: '/tmp/a.nonce' }
     );
-    expect(() => parseHostControlOptions(['--host-control', '/tmp/a.sock'])).toThrowError(/both/i);
+    expect(() => parseHostControlOptions(['--host-control', '/tmp/a.sock'])).toThrowError(
+      /均为必填/
+    );
   });
 
   it('loads the key ring through the convenience entry point', async () => {
@@ -570,7 +572,7 @@ describe('OS key vault', () => {
     const status = await vault.status();
     assert.equal(status.state, 'unavailable');
     assert.equal(status.reason, 'os_keychain_unavailable');
-    await assert.rejects(() => vault.get('master'), /unavailable/i);
+    await assert.rejects(() => vault.get('master'), /不可用/);
   });
 
   it('refuses Linux basic_text as an insecure backend', async () => {
@@ -584,7 +586,7 @@ describe('OS key vault', () => {
     const status = await vault.status();
     assert.equal(status.state, 'unavailable');
     assert.equal(status.reason, 'os_keychain_insecure_backend');
-    await assert.rejects(() => vault.put('master', MASTER), /unavailable/i);
+    await assert.rejects(() => vault.put('master', MASTER), /不可用/);
   });
 
   it('reports a missing entry with a stable code', async () => {

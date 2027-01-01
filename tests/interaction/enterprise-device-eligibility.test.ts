@@ -501,7 +501,7 @@ describe('remote-node eligibility: fail-closed composition', () => {
       opened: false,
       error: {
         code: 'authorization_revoked',
-        message: expect.stringContaining('resolver is unavailable')
+        message: expect.stringContaining('权益解析器不可用')
       }
     });
   });

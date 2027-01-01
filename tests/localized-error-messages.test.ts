@@ -16970,7 +16970,13 @@ describe('localized round4 package, sync and client messages', () => {
           ],
           groups: {
             kind: 'replace',
-            snapshots: [{ key: 'a', members: [], data: null }]
+            snapshots: [
+              {
+                key: 'a',
+                members: [],
+                data: { turn: 1, closed: false, summary: { counts: [], runningDetail: '' } }
+              }
+            ]
           }
         },
         () => undefined

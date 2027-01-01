@@ -40,6 +40,7 @@ it('shows the recorded HTTP status and includes a provider code only when it was
 
 it.each([
   ['invalid arguments: schema mismatch', '工具调用参数不符合要求'],
+  ['参数无效："script" 必填。请在重试前提供正确参数。', '工具调用参数不符合要求'],
   ['此文档或来源文件权限已关闭。', '避免重复创建'],
   ['生成已启动（generationId=private-id，已完成 0/14 页）。', '无需重新创建文档'],
   [

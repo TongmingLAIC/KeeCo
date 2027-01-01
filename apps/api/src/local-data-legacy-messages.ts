@@ -55,11 +55,13 @@ export function legacyDataMessages(
       throw invalid();
     const result =
       typeof call.result?.text === 'string' ? call.result.text : JSON.stringify(call.result ?? {});
+    // Byte-exact match against the transcript the runtime wrote (`tool failed:` in
+    // @keeco/agent-runtime), not user-facing copy: localizing it rejects stored receipts.
     const expected = graph
       ? JSON.stringify(call.status === 'succeeded' ? call.result : call.error)
       : call.status === 'succeeded'
         ? result
-        : `工具失败：${call.error?.code ?? call.status}${call.error?.message && call.error.message !== call.error.code ? `\n${call.error.message}` : ''}`;
+        : `tool failed: ${call.error?.code ?? call.status}${call.error?.message && call.error.message !== call.error.code ? `\n${call.error.message}` : ''}`;
     if (message.content !== expected) throw invalid();
     let media: ReturnType<typeof toolMediaParts> = [];
     if (call.status === 'succeeded') {

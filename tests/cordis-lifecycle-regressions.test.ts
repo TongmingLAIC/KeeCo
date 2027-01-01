@@ -108,7 +108,7 @@ it('rejects repeated next without running the terminal twice', async () => {
   );
   expect(() =>
     (root.waterfall as unknown as (name: string, next: () => void) => void)('chain', () => calls++)
-  ).toThrow('already called');
+  ).toThrow('已被调用');
   expect(calls).toBe(1);
   await root.fiber.dispose();
 });

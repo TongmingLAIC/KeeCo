@@ -99,13 +99,13 @@ describe('Cordis service and event namespaces', () => {
       await verifyEventBoundaries(host, left.context, right.context);
       await first.dispose();
       expect(left.context.get('counter')).toBeUndefined();
-      expect(() => raw.read()).toThrow('withdrawn');
+      expect(() => raw.read()).toThrow('已撤回');
       await service(2);
       await expect.poll(() => seen).toEqual([1, 2]);
-      expect(() => raw.read()).toThrow('withdrawn');
+      expect(() => raw.read()).toThrow('已撤回');
       const second = left.context.get('counter');
       await left.dispose();
-      expect(() => second.read()).toThrow('withdrawn');
+      expect(() => second.read()).toThrow('已撤回');
       expect(() => left.context.provide('late', 1)).toThrow();
       expect(host.get('hostCounter').value).toBe(2);
       expect(right.context.fiber.state).toBe(FiberState.ACTIVE);
@@ -138,7 +138,7 @@ describe('Cordis service and event namespaces', () => {
       await expect.poll(() => calls).toEqual([17]);
       const cached = branch.context.get('time');
       await branch.dispose();
-      expect(() => cached.read()).toThrow('withdrawn');
+      expect(() => cached.read()).toThrow('已撤回');
       expect(owner.registry.size).toBe(0);
       await withdraw();
       owner.provide('clock', 18);

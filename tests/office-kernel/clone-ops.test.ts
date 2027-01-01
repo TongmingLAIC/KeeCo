@@ -99,5 +99,5 @@ it('inserts an empty styled row and removes it, preserving the underlying table 
       [{ type: 'duplicateElement', elementId: body.elementId, clientRef: 'half', xEmu: 100 }],
       testHost
     )
-  ).toThrow('complete positive-size frame');
+  ).toThrow('完整且尺寸为正的 frame');
 });

@@ -1214,7 +1214,7 @@ describe('P25b outbound: remote error semantics (review-2 regression)', () => {
     });
     expect(record?.state).toBe('unknown');
     expect(record?.unknownReason).toBe('remote-error');
-    expect(record?.failureDetail).toBe('remote error envelope -32603'); // controlled, no remote text
+    expect(record?.failureDetail).toBe('远端错误信封 -32603'); // controlled, no remote text
     expect(record?.sendAttempts).toBe(1);
 
     // The claim is spent: a retry is a replay, never a second wire send.

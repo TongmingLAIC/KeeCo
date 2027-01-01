@@ -508,7 +508,7 @@ describe('MCP plugin executor: PluginExecutionTarget → InstalledMcpOwner → l
       ).toThrow(/already registered/);
       expect(() =>
         createMcpPluginExecutor({ owner: null as never, pluginKey: PACKAGE_KEY })
-      ).toThrow(/real InstalledMcpOwner/);
+      ).toThrow(/真实的 InstalledMcpOwner/);
     } finally {
       unregisterTrustedPluginExecutorInstance(runtime.executor);
     }

@@ -380,7 +380,7 @@ describe('community package links', () => {
     const { service, read, fetch } = setup('darwin');
     await expect(service.previewPublic(input)).rejects.toMatchObject({
       code: 'hub_incompatible_platform',
-      message: expect.stringMatching(/macOS \(desktop\).*Linux and Windows/),
+      message: expect.stringMatching(/macOS \(desktop\).*Linux和Windows/),
       platform: { target: { operatingSystem: 'darwin', clientType: 'desktop' }, compatibility }
     });
     expect(fetch).toHaveBeenCalledTimes(1);

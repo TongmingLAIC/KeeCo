@@ -444,7 +444,7 @@ describe('office HTTP plugin-tool invoker', () => {
       payload: { input: { title: 'no key' } }
     });
     expect(response.statusCode).toBe(400);
-    expect(response.json()).toEqual({ code: 'invalid_request' });
+    expect(response.json()).toEqual({ code: 'invalid_request', message: 'office: 请求无效' });
   });
 
   it('publishes render preview bytes and serves them on the agent-attachments download', async () => {

@@ -93,7 +93,7 @@ it('rejects ambiguous owners and resolves a replacement from its declaration', (
   const replacement: MobileHost = { ...host, domain: 'replacement' };
   const factories = { first: {}, replacement: {} };
   const owners = assembleMobileProfiles(factories, [host, replacement]);
-  expect(() => owners.mobileEntryOwner('read', 'entry')).toThrow('Ambiguous mobile entry');
+  expect(() => owners.mobileEntryOwner('read', 'entry')).toThrow('移动端条目不明确');
   expect(assembleMobileProfiles(factories, [replacement]).mobileEntryOwner('read', 'entry')).toBe(
     'replacement'
   );

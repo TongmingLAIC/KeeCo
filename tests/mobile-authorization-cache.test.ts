@@ -61,7 +61,7 @@ describe('data: mobile authorization cache adaptation', () => {
     await withDriver(async ({ driver }) => {
       await expect(
         openMobileAuthorizationCache(driver, {} as { crypto: IdentityCryptoPort })
-      ).rejects.toThrow('requires a native IdentityCryptoPort bridge');
+      ).rejects.toThrow('需要原生 IdentityCryptoPort 桥接');
       await expect(
         openMobileAuthorizationCache(driver, {
           crypto: { sha256Hex: 1 } as unknown as IdentityCryptoPort

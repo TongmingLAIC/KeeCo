@@ -1093,7 +1093,7 @@ describe('V57 — 无 generation 的边界（legacy 路径）', () => {
         resume: false
       });
       expect(selection.path).toBe('legacy');
-      if (selection.path === 'legacy') expect(selection.reason).toMatch(/no harness generation/);
+      if (selection.path === 'legacy') expect(selection.reason).toMatch(/未挂载 harness 代次/);
       expect(orchestrator.bridgedRunIds()).toEqual([]);
       // No bridged run exists: delivery reports false, nothing is fabricated.
       expect(await orchestrator.deliver('run-boundary', 'input-1', 'text')).toBe(false);
