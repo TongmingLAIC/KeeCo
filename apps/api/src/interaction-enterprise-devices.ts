@@ -114,6 +114,21 @@ export function registerInteractionEnterpriseDeviceRoutes(
     const body = deviceBodySchema.parse(request.body ?? {});
     if (body.expectedTenantId !== undefined && body.expectedTenantId !== principal.tenantId)
       return forbidden(reply, 'permission_denied', '当前管理企业已改变，请刷新后重试。');
+    const credential = await options.pool.query<{ revoked_at: string | Date | null }>(
+      'SELECT revoked_at FROM interaction_node_credentials WHERE node_id = $1 AND account_id = $2',
+      [body.nodeId, principal.accountId]
+    );
+    const ownedNode = credential.rows[0];
+    // Unknown and foreign-owned nodes are indistinguishable (404) — only an
+    // active node paired to the calling admin's account may be registered.
+    if (!ownedNode)
+      return reply.code(404).send({
+        error: { code: 'node_not_found', message: '该账号下没有此节点。' }
+      });
+    if (ownedNode.revoked_at !== null)
+      return reply.code(409).send({
+        error: { code: 'node_revoked', message: '该节点凭证已撤销，无法注册为企业设备。' }
+      });
     const registered = await options.store.register({
       tenantId: principal.tenantId,
       nodeId: body.nodeId,
