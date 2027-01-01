@@ -14,7 +14,13 @@
  * epoch to bump, and the node credential, its pairing account and personal
  * devices are untouched (A23: 个人资源保留，企业资源即时按策略失效).
  * Registration is a collective-tenant act mirroring the attach overlay's
- * gates: only an organization/team tenant admin may register or revoke.
+ * gates: only an organization/team tenant admin may register or revoke, and
+ * only a node paired to the calling admin's own account with an active
+ * credential may be registered — a node id from another account is
+ * indistinguishable from an unknown one. Discovery is live in the same way:
+ * a registration whose node credential is later revoked is dead on the wire,
+ * so members no longer see it; the managing admin still does, flagged, so
+ * the stale registration can be revoked.
  *
  * Union semantics (deliberate contrast with attach refs): the same node
  * registered by two of the caller's enterprises grants twice — discovery
@@ -57,6 +63,16 @@ export interface InteractionEnterpriseDeviceOptions {
   readonly contextsOfAccount: EnterpriseContextSource;
 }
 
+/** Node ids of the given set whose credential exists and is not revoked. */
+async function activeNodeCredentials(pool: Pool, nodeIds: readonly string[]): Promise<Set<string>> {
+  if (nodeIds.length === 0) return new Set();
+  const result = await pool.query<{ node_id: string }>(
+    'SELECT node_id FROM interaction_node_credentials WHERE node_id = ANY($1::text[]) AND revoked_at IS NULL',
+    [nodeIds]
+  );
+  return new Set(result.rows.map((row) => row.node_id));
+}
+
 export function registerInteractionEnterpriseDeviceRoutes(
   app: FastifyInstance,
   options: InteractionEnterpriseDeviceOptions
@@ -73,12 +89,24 @@ export function registerInteractionEnterpriseDeviceRoutes(
         '会话未能解析到权威账号（accountId）。'
       );
     const contexts = await options.contextsOfAccount(principal.accountId);
-    const devices = await options.store.listActive(contexts.map((context) => context.tenantId));
+    const registered = await options.store.listActive(contexts.map((context) => context.tenantId));
     const contextOf = new Map(contexts.map((context) => [context.tenantId, context]));
+    const manageableTenantId = (await isEnterpriseRegistryAdmin(options.pool, principal))
+      ? principal.tenantId
+      : null;
+    const activeNodes = await activeNodeCredentials(
+      options.pool,
+      registered.map((device) => device.nodeId)
+    );
+    // A registration is usable only while its node credential is active. The
+    // managing admin still sees the dead row so it can be revoked.
+    const devices = registered.filter(
+      (device) =>
+        activeNodes.has(device.nodeId) ||
+        (manageableTenantId !== null && device.tenantId === manageableTenantId)
+    );
     return reply.code(200).send({
-      manageableTenantId: (await isEnterpriseRegistryAdmin(options.pool, principal))
-        ? principal.tenantId
-        : null,
+      manageableTenantId,
       devices: devices.map((device) => {
         const context = contextOf.get(device.tenantId);
         return {
@@ -88,7 +116,8 @@ export function registerInteractionEnterpriseDeviceRoutes(
           tenantId: device.tenantId,
           tenantName: context?.name ?? '',
           tenantKind: context?.kind ?? '',
-          createdAt: device.createdAt
+          createdAt: device.createdAt,
+          credentialActive: activeNodes.has(device.nodeId)
         };
       })
     });

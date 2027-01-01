@@ -14,6 +14,7 @@ interface NodeCredentialRow {
 
 function createRouteFixture(credentials: NodeCredentialRow[]) {
   const orgId = newEntityId();
+  const otherOrgId = newEntityId();
   const adminUserId = newEntityId();
   const memberUserId = newEntityId();
   const adminAccountId = newEntityId();
@@ -33,6 +34,13 @@ function createRouteFixture(credentials: NodeCredentialRow[]) {
         return isAdmin ? { rows: [{ '?column?': 1 }], rowCount: 1 } : { rows: [], rowCount: 0 };
       }
       if (sql.includes('FROM interaction_node_credentials')) {
+        if (sql.includes('ANY(')) {
+          const nodeIds = params[0] as string[];
+          const rows = credentials
+            .filter((row) => row.revokedAt === null && nodeIds.includes(row.nodeId))
+            .map((row) => ({ node_id: row.nodeId }));
+          return { rows, rowCount: rows.length };
+        }
         const [nodeId, accountId] = params;
         const match = credentials.find(
           (row) => row.nodeId === nodeId && row.accountId === accountId
@@ -56,9 +64,14 @@ function createRouteFixture(credentials: NodeCredentialRow[]) {
     pool,
     store,
     contextsOfAccount: async (accountId) =>
-      accountId === adminAccountId || accountId === memberAccountId
-        ? [{ tenantId: orgId, name: 'Acme Org', kind: 'organization' }]
-        : []
+      accountId === adminAccountId
+        ? [
+            { tenantId: orgId, name: 'Acme Org', kind: 'organization' },
+            { tenantId: otherOrgId, name: 'Other Org', kind: 'organization' }
+          ]
+        : accountId === memberAccountId
+          ? [{ tenantId: orgId, name: 'Acme Org', kind: 'organization' }]
+          : []
   });
 
   const asPrincipal = (userId: string, accountId: string): SessionPrincipal =>
@@ -68,6 +81,7 @@ function createRouteFixture(credentials: NodeCredentialRow[]) {
     app,
     store,
     orgId,
+    otherOrgId,
     adminAccountId,
     memberAccountId,
     otherAccountId,
@@ -193,5 +207,65 @@ describe('enterprise device registration node ownership & revocation checks', ()
     });
     expect(discovery.statusCode).toBe(200);
     expect(discovery.json().devices.map((d: { nodeId: string }) => d.nodeId)).toEqual([ownNodeId]);
+    expect(discovery.json().devices[0]).toMatchObject({ credentialActive: true });
+  });
+
+  it('hides a registration whose node credential was revoked from members and flags it for the managing admin', async () => {
+    const deadNodeId = newEntityId();
+    const otherTenantNodeId = newEntityId();
+    const credentials: NodeCredentialRow[] = [];
+    const fixture = createRouteFixture(credentials);
+    apps.push(fixture.app);
+    const dead: NodeCredentialRow = {
+      nodeId: deadNodeId,
+      accountId: fixture.adminAccountId,
+      revokedAt: null
+    };
+    const otherTenant: NodeCredentialRow = {
+      nodeId: otherTenantNodeId,
+      accountId: fixture.adminAccountId,
+      revokedAt: null
+    };
+    credentials.push(dead, otherTenant);
+    await fixture.app.ready();
+    // Registered while the credentials were active, revoked afterwards.
+    await fixture.store.register({
+      tenantId: fixture.orgId,
+      nodeId: deadNodeId,
+      createdByAccountId: fixture.adminAccountId
+    });
+    await fixture.store.register({
+      tenantId: fixture.otherOrgId,
+      nodeId: otherTenantNodeId,
+      createdByAccountId: fixture.adminAccountId
+    });
+    dead.revokedAt = new Date().toISOString();
+    otherTenant.revokedAt = new Date().toISOString();
+
+    fixture.setMember();
+    const member = await fixture.app.inject({
+      method: 'GET',
+      url: '/api/v1/interactions/enterprise-devices'
+    });
+    expect(member.statusCode).toBe(200);
+    expect(member.json().devices).toEqual([]);
+
+    fixture.setAdmin();
+    const admin = await fixture.app.inject({
+      method: 'GET',
+      url: '/api/v1/interactions/enterprise-devices'
+    });
+    expect(admin.json().manageableTenantId).toBe(fixture.orgId);
+    // Only the dead row this admin can revoke is surfaced, flagged.
+    expect(admin.json().devices).toMatchObject([
+      { nodeId: deadNodeId, tenantId: fixture.orgId, credentialActive: false }
+    ]);
+
+    const revoked = await fixture.app.inject({
+      method: 'DELETE',
+      url: `/api/v1/interactions/enterprise-devices/${deadNodeId}`
+    });
+    expect(revoked.statusCode).toBe(200);
+    expect(await fixture.store.listActive([fixture.orgId])).toEqual([]);
   });
 });

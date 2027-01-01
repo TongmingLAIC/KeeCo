@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2027-01-01T08:18:40.024Z",
+  "updatedAt": "2027-01-01T08:43:52.017Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -20675,13 +20675,13 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 968,
+          "line": 970,
           "group": "enterpriseDevicesApi",
           "anchor": "/api/v1/interactions/enterprise-devices"
         }
       ],
       "node": {
-        "locator": "apps/api/src/interaction-enterprise-devices.ts:67",
+        "locator": "apps/api/src/interaction-enterprise-devices.ts:83",
         "route": "GET /api/v1/interactions/enterprise-devices"
       },
       "evidence": [
@@ -20718,13 +20718,13 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 972,
+          "line": 974,
           "group": "enterpriseDevicesApi",
           "anchor": "/api/v1/interactions/enterprise-devices"
         }
       ],
       "node": {
-        "locator": "apps/api/src/interaction-enterprise-devices.ts:97",
+        "locator": "apps/api/src/interaction-enterprise-devices.ts:126",
         "route": "POST /api/v1/interactions/enterprise-devices"
       },
       "evidence": [
@@ -20761,13 +20761,13 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 977,
+          "line": 979,
           "group": "enterpriseDevicesApi",
           "anchor": "/api/v1/interactions/enterprise-devices/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/interaction-enterprise-devices.ts:152",
+        "locator": "apps/api/src/interaction-enterprise-devices.ts:181",
         "route": "DELETE /api/v1/interactions/enterprise-devices/:nodeId"
       },
       "evidence": [
@@ -20782,6 +20782,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/interaction/enterprise-devices.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/interaction/enterprise-device-routes.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -20804,7 +20808,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 1001,
+          "line": 1003,
           "group": "nodePairingApi",
           "anchor": "/api/v1/interactions/node-pairings"
         }
@@ -20843,7 +20847,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 1002,
+          "line": 1004,
           "group": "nodePairingApi",
           "anchor": "/api/v1/interactions/nodes"
         }
@@ -20882,7 +20886,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 1004,
+          "line": 1006,
           "group": "nodePairingApi",
           "anchor": "/api/v1/interactions/nodes/"
         }

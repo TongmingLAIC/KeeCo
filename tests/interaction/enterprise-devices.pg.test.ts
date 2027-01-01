@@ -362,6 +362,7 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
 
   it('A23: leaving the organization drops the device from the next discovery; account and pairing rows untouched', async () => {
     const node = newEntityId();
+    await seedNodeCredential(node, adminAccount);
     await store.register({
       tenantId: ORG_A,
       nodeId: node,
@@ -408,6 +409,7 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
     );
     expect(personalLinked.rowCount).toBe(1);
     const otherOrgNode = newEntityId();
+    await seedNodeCredential(otherOrgNode, adminAccount);
     await store.register({
       tenantId: ORG_B,
       nodeId: otherOrgNode,
@@ -428,6 +430,7 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
 
   it('an SSO enterprise is not reachable from an account session (same line readResourceIdentity draws)', async () => {
     const node = newEntityId();
+    await seedNodeCredential(node, adminAccount);
     await store.register({
       tenantId: ORG_B,
       nodeId: node,
@@ -479,5 +482,55 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
     });
     expect(revokedRes.statusCode).toBe(409);
     expect(revokedRes.json().error.code).toBe('node_revoked');
+  });
+
+  it('a node credential revoked after registration leaves member discovery and is flagged for the managing admin', async () => {
+    const node = newEntityId();
+    await seedNodeCredential(node, adminAccount);
+    principal = asPrincipal({ id: ORG_ADMIN_ID, tenantId: ORG_A }, adminAccount);
+    expect(
+      (
+        await server.inject({
+          method: 'POST',
+          url: '/api/v1/interactions/enterprise-devices',
+          payload: { nodeId: node }
+        })
+      ).statusCode
+    ).toBe(201);
+    await pool.query(
+      'UPDATE interaction_node_credentials SET revoked_at=now(), revocation_reason=$2 WHERE node_id=$1',
+      [node, 'revoked-in-test']
+    );
+
+    principal = asPrincipal({ id: ORG_MEMBER_ID, tenantId: ORG_A }, memberAccount);
+    const member = await server.inject({
+      method: 'GET',
+      url: '/api/v1/interactions/enterprise-devices'
+    });
+    expect(
+      (member.json().devices as Array<{ nodeId: string }>).filter((row) => row.nodeId === node)
+    ).toEqual([]);
+
+    principal = asPrincipal({ id: ORG_ADMIN_ID, tenantId: ORG_A }, adminAccount);
+    const admin = await server.inject({
+      method: 'GET',
+      url: '/api/v1/interactions/enterprise-devices'
+    });
+    expect(
+      (
+        admin.json().devices as Array<{
+          nodeId: string;
+          credentialActive: boolean;
+        }>
+      ).filter((row) => row.nodeId === node)
+    ).toMatchObject([{ nodeId: node, credentialActive: false }]);
+    expect(
+      (
+        await server.inject({
+          method: 'DELETE',
+          url: `/api/v1/interactions/enterprise-devices/${node}`
+        })
+      ).statusCode
+    ).toBe(200);
   });
 });

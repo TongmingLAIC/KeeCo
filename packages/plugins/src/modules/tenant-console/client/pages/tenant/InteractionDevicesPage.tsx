@@ -9,7 +9,12 @@ import {
 async function listDevices() {
   const { devices, manageableTenantId } = await enterpriseDevicesApi.list();
   return {
-    rows: devices.map((device) => ({ ...device, name: device.label, displayId: device.nodeId })),
+    rows: devices.map((device) => ({
+      ...device,
+      name: device.label,
+      displayId: device.nodeId,
+      credentialActive: device.credentialActive
+    })),
     manageableTenantId
   };
 }
