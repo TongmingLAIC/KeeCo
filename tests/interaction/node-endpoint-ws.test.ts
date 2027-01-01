@@ -3,8 +3,13 @@ import Fastify from 'fastify';
 import websocket from '@fastify/websocket';
 import WebSocket from 'ws';
 import { newEntityId } from '@keeco/ids';
-import type { NodeCredentialClaims, NodeEffectRecord } from '@keeco/interaction-contracts';
 import {
+  NODE_PROTOCOL_VERSION,
+  type NodeCredentialClaims,
+  type NodeEffectRecord
+} from '@keeco/interaction-contracts';
+import {
+  computeHelloProof,
   MemoryControlPlaneSettlements,
   MemoryNodeJournal,
   NodeControlSession,
@@ -47,7 +52,10 @@ interface EndpointStack {
  * production the credential store is durable; the in-memory authority is
  * the honest boundary recorded in the ledger).
  */
-async function stack(input?: { authority?: PairingAuthority }): Promise<EndpointStack> {
+async function stack(input?: {
+  authority?: PairingAuthority;
+  onUnacknowledgedEffect?: (effect: NodeEffectRecord) => void | Promise<void>;
+}): Promise<EndpointStack> {
   const authority = input?.authority ?? new PairingAuthority();
   const settlements = new MemoryControlPlaneSettlements();
   const unacknowledged: NodeEffectRecord[] = [];
@@ -65,8 +73,9 @@ async function stack(input?: { authority?: PairingAuthority }): Promise<Endpoint
     authority,
     authorityDomain: AUTHORITY_DOMAIN,
     settlements,
-    onUnacknowledgedEffect: (effect) => {
+    onUnacknowledgedEffect: async (effect) => {
       unacknowledged.push(effect);
+      await input?.onUnacknowledgedEffect?.(effect);
     }
   });
   await app.listen({ host: '127.0.0.1', port: 0 });
@@ -135,6 +144,46 @@ async function connectNode(
   }
   const session = await waitForReadySession(stack_.registry, claims.nodeId);
   return { client, link, executor, session };
+}
+
+/** Open a raw node WebSocket and complete the signed hello handshake. */
+async function connectRawSocket(
+  stack_: EndpointStack,
+  claims: NodeCredentialClaims,
+  secret: string
+): Promise<{ socket: WebSocket; session: NodeControlSession }> {
+  const socket = new WebSocket(stack_.url, [INTERACTION_NODE_PROTOCOL]);
+  await new Promise<void>((resolve, reject) => {
+    socket.once('open', () => resolve());
+    socket.once('error', reject);
+  });
+  const nonce = `nonce-${newEntityId()}`;
+  const helloOk = new Promise<void>((resolve, reject) => {
+    const onMessage = (data: Buffer): void => {
+      socket.off('close', onClose);
+      const parsed = JSON.parse(data.toString('utf8')) as { type?: string };
+      if (parsed.type === 'hello-ok') resolve();
+      else reject(new Error('unexpected handshake reply: ' + String(parsed.type)));
+    };
+    const onClose = (code: number): void => {
+      socket.off('message', onMessage);
+      reject(new Error('closed during hello: ' + code));
+    };
+    socket.once('message', onMessage);
+    socket.once('close', onClose);
+  });
+  socket.send(
+    JSON.stringify({
+      type: 'hello',
+      protocolVersion: NODE_PROTOCOL_VERSION,
+      nodeId: claims.nodeId,
+      nonce,
+      proof: computeHelloProof(secret, { nodeId: claims.nodeId, nonce })
+    })
+  );
+  await helloOk;
+  const session = await waitForReadySession(stack_.registry, claims.nodeId);
+  return { socket, session };
 }
 
 async function waitForReadySession(
@@ -267,6 +316,152 @@ describe('WP10 node endpoint over real sockets', () => {
       note: 'clean'
     });
     reconnected.client.close();
+  });
+
+  it('a superseded socket sending a later frame never re-registers or detaches the active session', async () => {
+    const stack_ = await stack();
+    const { claims, secret } = await pairNode(stack_.authority);
+    const first = await connectRawSocket(stack_, claims, secret);
+    const second = await connectNode(stack_, claims, secret);
+
+    expect(stack_.registry.sessionFor(claims.nodeId)).toBe(second.session);
+    expect(first.session.state()).toBe('detached');
+    expect(second.session.state()).toBe('ready');
+
+    // The superseded socket is still open; a late frame from it must not
+    // re-register the detached session or detach the newly active session.
+    first.socket.send(JSON.stringify({ type: 'journal-report', settled: [], unsettled: [] }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(stack_.registry.sessionFor(claims.nodeId)).toBe(second.session);
+    expect(second.session.state()).toBe('ready');
+    const sent = second.session.sendCommand({
+      kind: 'command',
+      capability: { kind: 'browser', provider: 'playwright' },
+      runId: newEntityId(),
+      binding: { resourceId: newEntityId(), activationId: newEntityId(), generation: 1 },
+      fence: 1,
+      argsDigest: sha256Hex('after-superseded-frame')
+    });
+    expect(sent.status).toBe('sent');
+
+    first.socket.close();
+    second.client.close();
+  });
+
+  it('an in-flight async handle settling after close and reconnect never re-registers or detaches the live session', async () => {
+    let releaseEffect!: () => void;
+    let enteredEffect!: () => void;
+    const effectStarted = new Promise<void>((resolve) => {
+      enteredEffect = resolve;
+    });
+    const effectGate = new Promise<void>((resolve) => {
+      releaseEffect = resolve;
+    });
+
+    const stack_ = await stack({
+      onUnacknowledgedEffect: async () => {
+        enteredEffect();
+        await effectGate;
+      }
+    });
+    const { claims, secret } = await pairNode(stack_.authority);
+    const first = await connectRawSocket(stack_, claims, secret);
+
+    // Send a journal-report with one settled effect so handle() awaits onUnacknowledgedEffect.
+    first.socket.send(
+      JSON.stringify({
+        type: 'journal-report',
+        settled: [
+          {
+            operationId: newEntityId(),
+            key: {
+              invocationId: newEntityId(),
+              nodeId: claims.nodeId,
+              authorityDomain: AUTHORITY_DOMAIN
+            },
+            argsDigest: sha256Hex('in-flight-reconcile'),
+            execution: 'completed',
+            effect: 'confirmed'
+          }
+        ],
+        unsettled: []
+      })
+    );
+    await effectStarted;
+
+    // Close the first socket while handle() is still in flight, then reconnect.
+    const closed = waitForClose(first.socket);
+    first.socket.close();
+    await closed;
+    await waitFor(() => stack_.registry.sessionFor(claims.nodeId) === null);
+
+    const second = await connectNode(stack_, claims, secret);
+    expect(stack_.registry.sessionFor(claims.nodeId)).toBe(second.session);
+    expect(second.session.state()).toBe('ready');
+
+    // Now let the detached first session's in-flight handle() finish.
+    releaseEffect();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(stack_.registry.sessionFor(claims.nodeId)).toBe(second.session);
+    expect(second.session.state()).toBe('ready');
+    second.client.close();
+  });
+
+  it('a rejected handle() terminates and unregisters the session without re-registering or clobbering a newer session', async () => {
+    let rejectEffect!: (err: Error) => void;
+    let enteredEffect!: () => void;
+    const effectStarted = new Promise<void>((resolve) => {
+      enteredEffect = resolve;
+    });
+    const effectGate = new Promise<void>((_resolve, reject) => {
+      rejectEffect = reject;
+    });
+
+    const stack_ = await stack({
+      onUnacknowledgedEffect: async () => {
+        enteredEffect();
+        await effectGate;
+      }
+    });
+    const { claims, secret } = await pairNode(stack_.authority);
+    const first = await connectRawSocket(stack_, claims, secret);
+
+    first.socket.send(
+      JSON.stringify({
+        type: 'journal-report',
+        settled: [
+          {
+            operationId: newEntityId(),
+            key: {
+              invocationId: newEntityId(),
+              nodeId: claims.nodeId,
+              authorityDomain: AUTHORITY_DOMAIN
+            },
+            argsDigest: sha256Hex('in-flight-reject'),
+            execution: 'completed',
+            effect: 'confirmed'
+          }
+        ],
+        unsettled: []
+      })
+    );
+    await effectStarted;
+
+    // Reject after the first socket already closed: .catch() must never fall
+    // through into .then() and leak the terminated session back into registry.
+    const closed = waitForClose(first.socket);
+    first.socket.close();
+    await closed;
+    await waitFor(() => stack_.registry.sessionFor(claims.nodeId) === null);
+
+    rejectEffect(new Error('reconcile failed'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(first.session.state()).toBe('detached');
+    expect(stack_.registry.sessionFor(claims.nodeId)).toBeNull();
+    expect(stack_.registry.size()).toBe(0);
   });
 });
 
