@@ -27,12 +27,13 @@ type IsolatedPeerHost = Awaited<ReturnType<typeof createIsolatedPeerHost>>;
  * on its next pass; hold it while the directory reads such a fixture.
  */
 async function withSessionLoopHeld<T>(host: IsolatedPeerHost, read: () => Promise<T>) {
-  const loop = host.runtime.sessionLoop;
+  const loop = host.sessionLoopForTesting;
   if (!loop) throw new Error('Missing personal-local session loop');
   await loop.pause();
   try {
     return await read();
   } finally {
+    // Both calls are synchronous; resume reopens kicks before start rearms interval ticks.
     loop.resume();
     loop.start();
   }

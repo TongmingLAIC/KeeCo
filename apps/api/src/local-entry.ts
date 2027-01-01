@@ -398,6 +398,10 @@ export interface PersonalLocalOptions extends PersonalProducerOptions, PersonalC
   readonly peerAdvertisement?: import('@keeco/connections').PeerAdvertisementPort;
   /** Isolated terminal acceptance home; trusted injection only, never configuration/HTTP. */
   userTerminalHome?: string;
+  /** Acceptance-only scheduling control injection; never populated from configuration or HTTP. */
+  readonly onSessionLoopForTesting?: (
+    loop: Pick<PersonalLocalExecutionPump, 'pause' | 'resume' | 'start'>
+  ) => void;
   localMcpListeners?: () => Promise<string[]>;
   /** Programmatic host transport injection for isolated provider protocol acceptance. */
   repositoryCloneRunner?: RepositoryCloneRunner;
