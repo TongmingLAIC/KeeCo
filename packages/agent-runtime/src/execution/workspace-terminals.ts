@@ -80,7 +80,7 @@ export class WorkspaceTerminalService {
   async create(input: TerminalCreateInput): Promise<TerminalHandle> {
     this.access.assert('terminal', input.sessionId, input.turnId);
     if (input.argv.length === 0) {
-      throw new WorkspaceAccessError('invalid_args', 'terminal argv must not be empty');
+      throw new WorkspaceAccessError('invalid_args', '终端 argv 不能为空');
     }
     const executable = canonicalExistingPath(input.argv[0]!, 'terminal.argv[0]');
     const cwdRequested = input.cwd ?? this.access.workspaceRoot;
@@ -88,10 +88,7 @@ export class WorkspaceTerminalService {
     if (input.env) {
       for (const key of Object.keys(input.env)) {
         if (!this.allowedEnvKeys.has(key)) {
-          throw new WorkspaceAccessError(
-            'env_refused',
-            `terminal env key ${key} is not on the grant allowlist`
-          );
+          throw new WorkspaceAccessError('env_refused', `终端环境变量名 ${key} 不在授权白名单中`);
         }
       }
     }
@@ -129,7 +126,7 @@ export class WorkspaceTerminalService {
       });
       if (child.pid === undefined) {
         child.on('error', () => undefined);
-        throw new IsolationPolicyError('spawn_failed', 'terminal child did not receive a pid');
+        throw new IsolationPolicyError('spawn_failed', '终端子进程未获得 pid');
       }
     } catch (error) {
       try {
@@ -190,7 +187,7 @@ export class WorkspaceTerminalService {
     if (live.truncated)
       throw new WorkspaceAccessError(
         'output_limit_exceeded',
-        'Terminal output exceeded its explicit grant; partial output was not delivered.'
+        '终端输出超出显式授权上限；部分输出未交付。'
       );
     return {
       stdout: live.stdout,
@@ -247,21 +244,15 @@ export class WorkspaceTerminalService {
     ) {
       throw new WorkspaceAccessError(
         'grant_mismatch',
-        'workspace grant is bound to one session/turn; allow-once does not continue'
+        '工作区授权绑定到单个会话/回合；一次性允许不会延续'
       );
     }
     const live = this.terminals.get(handle.id);
     if (!live || live.released) {
-      throw new WorkspaceAccessError(
-        'unknown_terminal',
-        `terminal ${handle.id} is not owned by this grant`
-      );
+      throw new WorkspaceAccessError('unknown_terminal', `终端 ${handle.id} 不属于此授权`);
     }
     if (live.identity.sessionId !== handle.sessionId || live.identity.turnId !== handle.turnId) {
-      throw new WorkspaceAccessError(
-        'grant_mismatch',
-        'terminal handle is bound to another session/turn'
-      );
+      throw new WorkspaceAccessError('grant_mismatch', '终端句柄绑定到另一个会话/回合');
     }
     return live;
   }

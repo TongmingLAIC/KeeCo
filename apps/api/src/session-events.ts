@@ -389,10 +389,7 @@ export function registerSessionEventRoutes(
               ...(connections.length ? { connections } : {})
             });
           } catch (error) {
-            request.log.warn(
-              { err: error, sessionId: session.id },
-              'Session attention read failed'
-            );
+            request.log.warn({ err: error, sessionId: session.id }, '会话关注读取失败');
             failed++;
           }
         })

@@ -450,7 +450,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
       : null;
   if (config.computerUse && computerUseDriverFailure) {
     app.log.warn(
-      `computerUse configured but the pinned driver failed verification (${computerUseDriverFailure}) — the computer.* family stays absent`
+      `已配置 computerUse，但固定驱动未通过校验（${computerUseDriverFailure}）——computer.* 系列保持缺席`
     );
   } else if (config.computerUse && !computerUsePlugin) {
     app.log.warn(
@@ -553,9 +553,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
   } else if (browserUsePlugin) {
     // The provider exists but no attachment plane: casts could never write
     // a frame. Say so at boot rather than failing per-capture forever.
-    app.log.warn(
-      'browserUse composed without an attachment plane — screencast frames cannot persist'
-    );
+    app.log.warn('browserUse 未装配附件通道——投屏帧无法持久化');
   }
   // Graceful shutdown kills every live driver session — a clean exit that
   // leaks Chromium is the §21 orphan failure (WP07 acceptance counts them).
@@ -725,7 +723,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
       hub: interactionHub,
       authorize: async (accountId, resourceId) =>
         !('refused' in (await resourceUseGuard({ subjectId: accountId, resourceId }))),
-      onError: () => app.log.warn('Computer Use live capture failed')
+      onError: () => app.log.warn('Computer Use 实时捕获失败')
     });
     app.addHook('onClose', stopFrames);
   }

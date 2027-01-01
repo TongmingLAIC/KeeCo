@@ -176,7 +176,7 @@ function mapQuestionRow(row: Row): SessionQuestionRecord {
 function boundReadLimit(limit: number): number {
   // A negative LIMIT is unbounded on SQLite; a cross-session read stays bounded.
   if (!Number.isInteger(limit) || limit < 1)
-    throw new TypeError(`delegation read limit must be a positive integer (got ${String(limit)})`);
+    throw new TypeError(`委托读取上限必须是正整数（实际为 ${String(limit)}）`);
   return Math.min(limit, DELEGATION_READ_LIMIT_CAP);
 }
 
@@ -633,7 +633,7 @@ export class SqlSessionDelegationStore extends SqlSessionStore implements Sessio
             ).rows[0]
           : undefined);
       if (!existing)
-        throw new SessionError('question_not_found', `question ${input.questionId} disappeared`);
+        throw new SessionError('question_not_found', `问题 ${input.questionId} 已消失`);
       return { outcome: 'duplicate' as const, record: mapQuestionRow(existing) };
     });
   }

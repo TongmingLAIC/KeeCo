@@ -109,8 +109,8 @@ export function webWritableFromNode(target: NodeByteWritable): WritableStream<Ui
         let callbackDone = false;
         let attached = false;
         const onDrain = () => finish();
-        const onError = (error: unknown) => finish(toStreamError(error, 'stream write error'));
-        const onClose = () => finish(new Error('stream closed before drain'));
+        const onError = (error: unknown) => finish(toStreamError(error, '流写入失败'));
+        const onClose = () => finish(new Error('流在排空之前已关闭'));
         const detach = () => {
           if (!attached) return;
           attached = false;
@@ -139,7 +139,7 @@ export function webWritableFromNode(target: NodeByteWritable): WritableStream<Ui
           if (callbackDone) finish();
         } else {
           if (target.destroyed) {
-            finish(new Error('stream closed before drain'));
+            finish(new Error('流在排空之前已关闭'));
             return;
           }
           attached = true;
@@ -153,7 +153,7 @@ export function webWritableFromNode(target: NodeByteWritable): WritableStream<Ui
       if (target.destroyed) return Promise.resolve();
       return new Promise<void>((resolve, reject) => {
         let settled = false;
-        const onError = (error: unknown) => finish(toStreamError(error, 'stream close error'));
+        const onError = (error: unknown) => finish(toStreamError(error, '流关闭失败'));
         const onClose = () => finish();
         const finish = (error?: Error | null) => {
           if (settled) return;
@@ -192,7 +192,7 @@ export function boundedLineLength(
 ): ReadableStream<Uint8Array> {
   if (!Number.isSafeInteger(maxLineBytes) || maxLineBytes < 1)
     throw new RangeError(
-      `acp boundedLineLength: maxLineBytes must be a positive safe integer, got ${maxLineBytes}`
+      `acp boundedLineLength：maxLineBytes 必须是正安全整数，实际为 ${maxLineBytes}`
     );
   let lineBytes = 0;
   return source.pipeThrough(
@@ -208,7 +208,7 @@ export function boundedLineLength(
           const frameBytes = lineBytes + (newline - start + 1);
           if (frameBytes > maxLineBytes) {
             controller.error(
-              new Error(`acp frame exceeds maxLineBytes=${maxLineBytes} (${frameBytes} bytes)`)
+              new Error(`acp 帧超过 maxLineBytes=${maxLineBytes}（${frameBytes} 字节）`)
             );
             return;
           }
@@ -218,7 +218,7 @@ export function boundedLineLength(
         lineBytes += chunk.length - start;
         if (lineBytes > maxLineBytes) {
           controller.error(
-            new Error(`acp frame exceeds maxLineBytes=${maxLineBytes} (no newline within bound)`)
+            new Error(`acp 帧超过 maxLineBytes=${maxLineBytes}（上限内未出现换行）`)
           );
           return;
         }
@@ -249,9 +249,9 @@ function validatedEnv(env: Readonly<Record<string, string>>): Record<string, str
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
     if (key.length === 0 || key.includes('=') || key.includes('\0'))
-      throw new Error(`acp first-party host: invalid env key ${JSON.stringify(key)}`);
+      throw new Error(`acp 第一方宿主：无效的环境变量名 ${JSON.stringify(key)}`);
     if (typeof value !== 'string' || value.includes('\0'))
-      throw new Error(`acp first-party host: invalid env value for ${JSON.stringify(key)}`);
+      throw new Error(`acp 第一方宿主：${JSON.stringify(key)} 的环境变量值无效`);
     out[key] = value;
   }
   return out;

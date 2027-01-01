@@ -78,9 +78,7 @@ export interface ScopeParentBinding {
  */
 export function bindScopeParent(key: ScopeKey, parent: ScopeKey | undefined): ScopeParentBinding {
   if (scopeParents.has(key))
-    throw new Error(
-      'keeco scope: scope key is already bound to a parent; re-linking requires the binding returned by the original bind'
-    );
+    throw new Error('keeco 作用域：作用域键已绑定父级；重新链接需要原始 bind 返回的绑定');
   linkScopeParent(key, parent);
   return {
     rebind(parent: ScopeKey): void {

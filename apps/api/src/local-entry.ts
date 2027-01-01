@@ -229,10 +229,7 @@ export interface PersonalLocalRuntime {
 }
 
 export function assertPersonalLocalConfig(config: AppConfig): void {
-  if (!config.personal)
-    throw new Error(
-      'personal.dataRoot is required: this config does not describe a personal-local entry'
-    );
+  if (!config.personal) throw new Error('personal.dataRoot 是必填项：此配置不描述个人本地入口');
   if (!config.identity.localOrigin) throw new Error('本地宿主边界需要配置 identity.localOrigin。');
 }
 

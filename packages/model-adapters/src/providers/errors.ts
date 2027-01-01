@@ -86,10 +86,6 @@ export function classifyAbort(
   const reason = signal?.reason;
   const name = reason instanceof Error ? reason.name : '';
   if (name === 'TimeoutError' || !signal?.aborted)
-    return new ProviderHttpError(
-      'provider_timeout',
-      0,
-      `model provider timed out after ${timeoutMs}ms`
-    );
-  return new ProviderHttpError('provider_cancelled', 0, 'model provider call cancelled');
+    return new ProviderHttpError('provider_timeout', 0, `模型提供方在 ${timeoutMs}ms 后超时`);
+  return new ProviderHttpError('provider_cancelled', 0, '模型提供方调用已取消');
 }

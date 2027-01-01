@@ -121,7 +121,7 @@ describe('development API proxy contract', () => {
   it('resolves HTTP(S) targets and rejects non-HTTP or relative targets', () => {
     expect(resolveApiProxyTarget(' https://api.example.com/ ')).toBe('https://api.example.com');
     for (const target of ['', '/api', 'file:///tmp/api', 'ws://localhost', 'invalid']) {
-      expect(() => resolveApiProxyTarget(target)).toThrow('absolute HTTP(S)');
+      expect(() => resolveApiProxyTarget(target)).toThrow('API 代理目标必须是绝对 HTTP(S) URL');
     }
   });
 

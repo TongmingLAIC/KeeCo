@@ -116,7 +116,7 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
         const refusal: AuthorityCeilingOutcome = {
           ok: false,
           code: 'authority_on_behalf_of_unknown',
-          message: `on-behalf-of user ${input.onBehalfOf.userId} is not an active linked user`
+          message: `代操作用户 ${input.onBehalfOf.userId} 不是活跃的关联用户`
         };
         await this.audit('authority.ceiling.refused', input.subject, { code: refusal.code });
         return refusal;

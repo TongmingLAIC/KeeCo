@@ -205,7 +205,7 @@ export function createMobileHttpPendingWriter(
   options: MobileHttpPendingWriterOptions
 ): MobilePendingWriter {
   if (typeof options.resolveTarget !== 'function') {
-    throw new TypeError('createMobileHttpPendingWriter requires resolveTarget()');
+    throw new TypeError('createMobileHttpPendingWriter 需要 resolveTarget()。');
   }
   const doFetch = options.fetchImpl ?? fetch;
   const timeoutMs = Math.max(1, Math.floor(options.timeoutMs ?? DEFAULT_TIMEOUT_MS));

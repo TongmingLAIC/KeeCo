@@ -1253,7 +1253,7 @@ export async function openTrustedChatServices(
       let approvalState: unknown = null;
       if (entry === 'run.approvals') {
         if (!raw.runId)
-          throw new TrustedEntryFailure('trusted_payload_invalid', 'invalid result transfer scope');
+          throw new TrustedEntryFailure('trusted_payload_invalid', '无效的结果传输作用域');
         const run = await stores.runs.getRun(raw.runId);
         if (
           !run ||

@@ -186,7 +186,7 @@ describe('P25b plugin: activation and refusal', () => {
     const deps = fullDeps();
     const { credentials: _c, ...peersOnly } = deps;
     void _c;
-    expect(() => defineA2AProtocolPlugin(peersOnly, CONFIG)).toThrow(/together/);
+    expect(() => defineA2AProtocolPlugin(peersOnly, CONFIG)).toThrow(/同时提供/);
   });
 
   it('activates through the official plugin entry and registers ctx.a2aProtocol', async () => {
@@ -215,7 +215,7 @@ describe('P25b plugin: activation and refusal', () => {
     try {
       const service = cordis.a2aProtocol;
       expect(service.hasOutbound()).toBe(false);
-      expect(() => service.outbound).toThrow(/outbound is inactive/);
+      expect(() => service.outbound).toThrow(/出站未激活/);
     } finally {
       await fiber.dispose();
     }

@@ -2094,10 +2094,10 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     const restore = <T>(name: string, target: Map<string, T>) => {
       const rows = snapshot[name];
       if (rows === undefined) return;
-      if (!(rows instanceof Map)) throw new Error('Invalid Agent platform state');
+      if (!(rows instanceof Map)) throw new Error('无效的 Agent 平台状态');
       target.clear();
       for (const [key, value] of rows) {
-        if (typeof key !== 'string') throw new Error('Invalid Agent platform state key');
+        if (typeof key !== 'string') throw new Error('无效的 Agent 平台状态键');
         target.set(key, structuredClone(value) as T);
       }
     };

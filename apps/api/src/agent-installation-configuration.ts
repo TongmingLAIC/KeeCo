@@ -139,7 +139,7 @@ export function registerAgentInstallationConfigurationRoutes(
       )
         throw new AgentPlatformError(
           'agent_lifecycle_required_field_missing',
-          'Required Agent lifecycle field is missing: environmentId, expectedGeneration and configuration.'
+          '缺少必需的 Agent 生命周期字段：environmentId、expectedGeneration 与 configuration。'
         );
       const view = await configuration.updateInstallationConfiguration(
         { tenantId: who.tenantId, userId: who.userId },

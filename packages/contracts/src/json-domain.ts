@@ -99,7 +99,7 @@ function assertInDomain(value: unknown, where: string, depth: number, budget: Bu
     const array = value as unknown[];
     for (let index = 0; index < array.length; index += 1) {
       if (!Object.prototype.hasOwnProperty.call(array, index)) {
-        throw new JsonDomainError(`array at ${where} has a hole at index ${index}`);
+        throw new JsonDomainError(`${where} 处的数组在索引 ${index} 存在空洞`);
       }
     }
     checkOwnProperties(array, where, { isArray: true });

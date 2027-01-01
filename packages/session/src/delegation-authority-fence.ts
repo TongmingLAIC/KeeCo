@@ -249,12 +249,7 @@ export async function fenceSessionAuthority(
   try {
     records = await fence.sessionHandoffRecords(tenantId, sessionRef);
   } catch (error) {
-    throw new DelegationAuthorityFenceError(
-      'authority handoff store unreadable',
-      'unreadable',
-      undefined,
-      error
-    );
+    throw new DelegationAuthorityFenceError('授权交接存储不可读', 'unreadable', undefined, error);
   }
   // R22, store side: a record whose generations cannot be compared losslessly
   // makes the store unreadable FOR THIS VERDICT — never a guessed 'current'.
@@ -266,10 +261,7 @@ export async function fenceSessionAuthority(
         !isCanonicalInteger(record.target.epoch)
     )
   ) {
-    throw new DelegationAuthorityFenceError(
-      'authority handoff records carry non-canonical epochs',
-      'unreadable'
-    );
+    throw new DelegationAuthorityFenceError('授权交接记录包含非规范纪元', 'unreadable');
   }
   // EC-05c G3: a source is resolved against the SAME records the verdict
   // reads (the R22 store guard above makes their epochs exact). Order is
@@ -283,13 +275,13 @@ export async function fenceSessionAuthority(
   const verdict = evaluateAuthorityFence(records, resolved);
   if (verdict.verdict === 'not_yet_owner') {
     throw new DelegationAuthorityFenceError(
-      `authority in transit: transfer ${verdict.transferId} awaits this node's activation`,
+      `授权在途：转移 ${verdict.transferId} 等待本节点激活`,
       'not_yet_owner'
     );
   }
   if (verdict.verdict === 'epoch_behind') {
     throw new DelegationAuthorityFenceError(
-      `authority belief is behind activation epoch ${verdict.currentEpoch}`,
+      `授权认知落后于激活纪元 ${verdict.currentEpoch}`,
       'epoch_behind',
       verdict.currentEpoch
     );

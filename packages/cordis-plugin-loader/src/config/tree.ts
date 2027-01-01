@@ -141,7 +141,7 @@ export abstract class EntryTree {
     if (parent !== undefined) {
       const target = this.resolveGroup(parent);
       for (let owner = target.ctx.fiber.entry; owner; owner = owner.parent.ctx.fiber.entry) {
-        if (owner === entry) throw new Error('Cannot move an entry into its own subtree');
+        if (owner === entry) throw new Error('无法将条目移动到其自身的子树中。');
       }
       const moved = target.tree === source.tree ? [] : members(entry);
       for (const member of moved) {

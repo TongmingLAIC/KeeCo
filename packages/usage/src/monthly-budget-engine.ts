@@ -13,7 +13,7 @@ export { MonthlyBudgetError } from './budget-error.js';
 const SCALE = 1_000_000_000_000n;
 export function billingPeriod(at: Date, day: number) {
   if (!Number.isInteger(day) || day < 1 || day > 31 || !Number.isFinite(at.getTime()))
-    throw new Error('Invalid billing period');
+    throw new Error('无效的计费周期');
   const local = new Date(at.getTime() + 8 * 3_600_000);
   const boundary = (year: number, month: number) =>
     Date.UTC(year, month, Math.min(day, new Date(Date.UTC(year, month + 1, 0)).getUTCDate())) -

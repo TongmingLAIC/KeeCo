@@ -267,7 +267,7 @@ export function recordSystemSurfaceWarnings(
       level: 'warn',
       component: 'agent-runtime',
       name: 'store.memory_local',
-      message: 'Run ledger is in-memory (no database configured): single local node only'
+      message: '运行账本位于内存（未配置数据库）：仅限单个本地节点'
     });
   if (facts.hasPool && !facts.hasSecrets)
     monitor.record({
@@ -275,8 +275,7 @@ export function recordSystemSurfaceWarnings(
       level: 'warn',
       component: 'model-gateway',
       name: 'catalog.disabled_no_secrets',
-      message:
-        'Database configured but secrets.masterKey is not: the model catalog surface and database model resolution are disabled'
+      message: '已配置数据库但未配置 secrets.masterKey：模型目录表面与数据库模型解析已禁用'
     });
   if (facts.yamlModelOverride)
     monitor.record({
@@ -285,7 +284,7 @@ export function recordSystemSurfaceWarnings(
       component: 'model-gateway',
       name: 'model.yaml_override_ignored',
       message:
-        'models.default is set but the database catalog is the model authority; the YAML block is ignored (dev override for catalog-less environments only)'
+        '已设置 models.default，但数据库目录才是模型权威；YAML 块被忽略（仅适用于无目录环境的开发覆盖）'
     });
   if (!facts.modelConfigured)
     monitor.record({
@@ -293,8 +292,7 @@ export function recordSystemSurfaceWarnings(
       level: 'warn',
       component: 'agent-runtime',
       name: 'model.not_configured',
-      message:
-        'No model provider configured: model execution is unavailable until a model is connected'
+      message: '未配置模型提供方：连接模型前模型执行不可用'
     });
 }
 
@@ -348,7 +346,7 @@ export function registerSystemStatusSurface(
       level: 'info',
       component: 'api',
       name: 'system.inspected',
-      message: 'Platform status requested',
+      message: '请求了平台状态',
       requestId: request.id
     });
     return status();

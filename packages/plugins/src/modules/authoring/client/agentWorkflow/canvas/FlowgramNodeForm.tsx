@@ -130,7 +130,7 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
   void interfaceLanguage;
   const nodeRender = useContext(FlowgramNodeRenderContext);
   if (!nodeRender) {
-    throw new Error('FlowgramNodeForm must render inside FlowgramNodeRenderContext');
+    throw new Error('FlowgramNodeForm 必须在 FlowgramNodeRenderContext 内渲染。');
   }
   const {
     id,

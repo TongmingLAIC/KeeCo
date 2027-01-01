@@ -21,7 +21,7 @@ const presentations = discoverContributions<CallPresentation>(
 const metadata = new Map<string, ToolMetadata>();
 for (const presenter of presentations) {
   for (const [tool, entry] of Object.entries(presenter.tools ?? {})) {
-    if (metadata.has(tool)) throw new Error('Duplicate call presentation: ' + tool);
+    if (metadata.has(tool)) throw new Error('重复的调用展示：' + tool);
     metadata.set(tool, entry);
   }
 }

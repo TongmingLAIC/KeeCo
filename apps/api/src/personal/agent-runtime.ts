@@ -1131,7 +1131,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           sync: peerSync
         });
         for (const { service, plugin } of registrations) {
-          if (peerToolServices.has(service)) throw Error('Duplicate peer service: ' + service);
+          if (peerToolServices.has(service)) throw Error('重复的对端服务：' + service);
           peerToolServices.add(service);
           const fiber = d.runtime.context.plugin(plugin);
           await fiber;
@@ -1395,14 +1395,14 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       void contribution
         .start()
         .catch((error: unknown) =>
-          app.log.warn({ err: error, plugin: contribution.id }, 'Plugin startup failed')
+          app.log.warn({ err: error, plugin: contribution.id }, '插件启动失败')
         );
     app.addHook('onClose', async () => {
       for (const contribution of [...d.pluginContributions].reverse()) {
         try {
           await contribution.stop();
         } catch (error) {
-          app.log.warn({ err: error, plugin: contribution.id }, 'Plugin shutdown failed');
+          app.log.warn({ err: error, plugin: contribution.id }, '插件关闭失败');
         }
       }
     });
@@ -1901,7 +1901,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       void contribution
         .restore(bundleActor)
         .catch((error: unknown) =>
-          app.log.warn({ err: error, plugin: contribution.id }, 'Plugin restore failed')
+          app.log.warn({ err: error, plugin: contribution.id }, '插件恢复失败')
         );
     await restoreLocalBundles(d.pluginPlatform.service, bundleActor);
     // Migrating a project requires its live installation and current application permissions.
@@ -2695,7 +2695,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       config: config.knowledge,
       composition: d.runtime.composition,
       permissions: d.localPermissions,
-      onPollError: (error) => app.log.warn({ err: error }, 'knowledge lifecycle sweep failed')
+      onPollError: (error) => app.log.warn({ err: error }, '知识生命周期清扫失败')
     });
     knowledgeService = localKnowledge?.service;
     if (localKnowledge) d.product.knowledge(localKnowledge.service);

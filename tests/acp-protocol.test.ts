@@ -368,7 +368,7 @@ describe('ACP agent role over SDK loopback (P25c item 2)', () => {
     // succeeds, and only the SECOND initialize is refused.
     await loopback.initialize();
     const again = await rpcError(loopback.initialize());
-    expect(again.message).toMatch(/already completed/);
+    expect(again.message).toMatch(/已完成/);
   });
 
   it('refuses session methods before initialize and sessions without a principal', async () => {
@@ -377,7 +377,7 @@ describe('ACP agent role over SDK loopback (P25c item 2)', () => {
 
     const notInitialized = await openLoopback(harness, 'alice');
     const early = await rpcError(newSession(notInitialized));
-    expect(early.message).toMatch(/initialize must complete/);
+    expect(early.message).toMatch(/必须先完成 initialize/);
     expect(early.code).toBe(ACP_ERROR.UNINITIALIZED);
 
     // Unauthenticated connection: the handshake itself is allowed, sessions
@@ -389,7 +389,7 @@ describe('ACP agent role over SDK loopback (P25c item 2)', () => {
       clientInfo: { name: 'user-alice', version: '0.0.0' }
     });
     const unauthenticated = await rpcError(newSession(stranger));
-    expect(unauthenticated.message).toMatch(/authenticated principal/);
+    expect(unauthenticated.message).toMatch(/已认证主体/);
     expect(unauthenticated.code).toBe(-32000);
   });
 
@@ -439,7 +439,7 @@ describe('ACP agent role over SDK loopback (P25c item 2)', () => {
     const second = rpcError(prompt(loopback, sessionId, 'second-question'));
     const [firstOutcome, secondOutcome] = await Promise.all([first, second]);
     expect((firstOutcome as { stopReason: string }).stopReason).toBe('end_turn');
-    expect(secondOutcome.message).toMatch(/open turn/);
+    expect(secondOutcome.message).toMatch(/进行中的回合/);
     expect(secondOutcome.code).toBe(ACP_ERROR.SESSION_BUSY);
 
     const runs = await harness.runStore.listRuns(
@@ -519,7 +519,7 @@ describe('ACP agent role over SDK loopback (P25c item 2)', () => {
     policy.denied!.push('session-prompt');
     const denied = await rpcError(prompt(loopback, sessionId, 'turn-two'));
     expect(denied.code).toBe(ACP_ERROR.FORBIDDEN);
-    expect(denied.message).toMatch(/forbidden/);
+    expect(denied.message).toMatch(/禁止/);
 
     policy.denied!.length = 0;
     const after = (await prompt(loopback, sessionId, 'turn-three')) as { stopReason: string };
@@ -552,7 +552,7 @@ describe('ACP agent role over SDK loopback (P25c item 2)', () => {
     await loopback.initialize();
 
     const relative = await rpcError(newSession(loopback, 'relative/path'));
-    expect(relative.message).toMatch(/absolute/);
+    expect(relative.message).toMatch(/绝对路径/);
     expect(relative.code).toBe(-32602);
 
     const { sessionId } = (await newSession(loopback)) as { sessionId: string };
@@ -562,7 +562,7 @@ describe('ACP agent role over SDK loopback (P25c item 2)', () => {
         prompt: [{ type: 'image', data: 'aGk=', mimeType: 'image/png' }]
       })
     );
-    expect(nonText.message).toMatch(/unsupported prompt block/);
+    expect(nonText.message).toMatch(/不支持的提示块/);
     expect(nonText.code).toBe(-32602);
     const turns = await harness.protocolStore.listTurns(`a:${sessionId}`);
     expect(turns).toHaveLength(0);
@@ -837,7 +837,7 @@ describe('ACP agent role over SDK loopback (P25c item 2)', () => {
         mcpServers: []
       })
     );
-    expect(load.message).toMatch(/history authority/);
+    expect(load.message).toMatch(/运行历史授权方/);
   });
 
   it('projects session/load from the ledger: user, assistant, tool call and result verbatim', async () => {

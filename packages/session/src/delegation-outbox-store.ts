@@ -109,9 +109,7 @@ export class SqlDelegationOutboxStore implements DelegationOutboxStore {
     for (const table of ['delegation_outbox_orders', 'delegation_initiator_seqs'])
       if ((await this.engine.describe(table)).length === 0) missing.push(table);
     if (missing.length > 0)
-      throw new Error(
-        `delegation outbox tables missing (${missing.join(', ')}) — the 'delegations' migration has not run`
-      );
+      throw new Error(`委托发件箱表缺失（${missing.join(', ')}）——尚未运行 'delegations' 迁移`);
   }
 
   private locked<T>(tenantId: string, work: (tx: StorageTransaction) => Promise<T>): Promise<T> {

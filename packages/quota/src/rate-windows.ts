@@ -26,8 +26,7 @@ export function createSqlRateWindows(
     reservations: new SqlBudgetReservations(engine, now),
     forTenant: (tenantId) => ({
       async consume(bucket, limit, windowMs, amount = 1) {
-        if (!positive(limit, windowMs, amount))
-          throw new Error('Quota limit, window and amount must be positive integers');
+        if (!positive(limit, windowMs, amount)) throw new Error('配额上限、窗口和数量必须是正整数');
         // The counter cap keeps a refused window's growth bounded (limit +
         // one full spend) while `consumed <= limit` stays the decision —
         // with amounts, a single call larger than the whole limit refuses.
@@ -65,8 +64,7 @@ export function createSqlRateWindows(
         };
       },
       async status(bucket, limit, windowMs): Promise<RateWindowStatus> {
-        if (!positive(limit, windowMs))
-          throw new Error('Quota limit and window must be positive integers');
+        if (!positive(limit, windowMs)) throw new Error('配额上限和窗口必须是正整数');
         const at = now();
         // Read-only: the row may not exist yet (never consumed) or belong to
         // an expired window (lazily reset on the next consume) — both read as

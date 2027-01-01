@@ -13,6 +13,6 @@ export const EmbeddedSessionContext = createContext<EmbeddedSessionRenderer | nu
 
 export function useEmbeddedSession() {
   const session = useContext(EmbeddedSessionContext);
-  if (!session) throw new Error('Embedding a conversation requires the session layout');
+  if (!session) throw new Error('嵌入会话需要会话布局');
   return session;
 }

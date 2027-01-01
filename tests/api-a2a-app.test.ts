@@ -86,6 +86,6 @@ describePg('a2a wiring (PostgreSQL + session identity)', () => {
       payload: { jsonrpc: '2.0', id: 2, method: 'SendMessage' }
     });
     expect(submit.statusCode).toBe(403);
-    expect(submit.json().error.message).toBe('request forbidden');
+    expect(submit.json().error.message).toBe('请求被禁止');
   });
 });

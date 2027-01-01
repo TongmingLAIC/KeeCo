@@ -30,7 +30,7 @@ export function officeFailureMessage(reason: unknown, fallback = '文档操作�
   if (reason instanceof Error) {
     if (reason.message === 'office_document_changed')
       return '文档已切换或内容已变化，请重新打开这份文档。';
-    if (reason.message === 'Missing document identity')
+    if (reason.message === '缺少文档标识。')
       return '缺少文档标识，无法打开这份文档，请重新选择文件。';
     return reason.message;
   }

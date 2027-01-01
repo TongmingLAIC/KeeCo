@@ -981,7 +981,7 @@ export function agentRuntimeTools(options: AgentRuntimeToolHost): BuiltinToolCon
         signal?.throwIfAborted();
         if (!evidence)
           throw new Error(
-            'tool_result_not_found: no call of this session has this callId. Use the exact id after "Receipt callId" in a result, or list the calls of this run with part=index. Message, run and file ids do not work here.'
+            'tool_result_not_found: 本会话没有任何调用具有此 callId。请使用结果中“回执 callId”之后的精确 id，或用 part=index 列出本次运行的调用。消息、运行和文件 id 在此不可用。'
           );
         if (failure && !toolFailureReadbackSupported(evidence.tool))
           throw new Error('tool_failure_readback_unsupported');

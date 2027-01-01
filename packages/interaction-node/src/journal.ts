@@ -47,7 +47,7 @@ export type JournalRead = { readable: true; lookup: JournalLookup } | { readable
 
 export class JournalUnreadableError extends Error {
   constructor(readonly cause: unknown) {
-    super('node journal unreadable: recovery blocked, resource must be isolated');
+    super('节点日志不可读：恢复被阻止，资源必须被隔离。');
   }
 }
 

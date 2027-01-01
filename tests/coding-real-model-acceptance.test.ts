@@ -285,7 +285,7 @@ it.each([
             );
             return;
           }
-          expect(last.content).toContain('No confirmed save for planned files');
+          expect(last.content).toContain('已计划的文件没有已确认的保存');
           expect(last.content).toContain(paths[1]);
         }
         if (mode === 'manifest-correct' && step === 3 + 2 * paths.length) {
@@ -306,7 +306,7 @@ it.each([
                 'probe-finish'
               );
             case 2:
-              expect(last.content).toContain('No passing test receipt');
+              expect(last.content).toContain('当前文件没有满足所需检查的通过测试回执');
               return emitPrelude(['workspace.files.read', { path }], 'reread');
             case 3:
               return emitPrelude(
@@ -407,7 +407,7 @@ it.each([
         }
         if (retryPatch && step === indexStep + 1 && patchStep > 0) {
           if (patchStep === 1) {
-            expect(last.content).toContain('Git verification needs a complete git.diff');
+            expect(last.content).toContain('Git 验证需要在相关保存之后有一份完整的 git.diff');
             patchStep++;
             emitPrelude(['git.diff', { path: paths[0] }], 'inspect-patch');
             return;

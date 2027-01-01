@@ -1869,7 +1869,7 @@ function validateRun(record: AssistantStreamRun, members: number, label: string)
   safeTime(record.time0);
   safeIndex(record.index, label);
   if (!Array.isArray(record.dt) || record.dt.some((value) => !Number.isSafeInteger(value)))
-    throw new TypeError(`${label} dt must contain safe integers`);
+    throw new TypeError(`${label} dt 必须包含安全整数`);
   if (record.dt.length !== members - 1) throw new TypeError(`${label} dt 长度必须比成员数少 1。`);
   let time = record.time0;
   for (const gap of record.dt) {

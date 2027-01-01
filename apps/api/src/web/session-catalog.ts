@@ -112,7 +112,7 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
       level: 'error',
       component: 'plugin-platform',
       name: 'harness.reconcile_failed',
-      message: 'Installation reconciliation failed; waiting for the next pass'
+      message: '安装协调失败；等待下一轮'
     });
   });
   if (stopHarnessMaintenance) startupCleanup.borrow('harness-maintenance', stopHarnessMaintenance);
@@ -133,7 +133,7 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
             level: 'error',
             component: 'plugin-platform',
             name: 'owner.reconcile_failed',
-            message: 'Plugin owner reconciliation failed'
+            message: '插件所有者协调失败'
           });
         })
         .finally(() => {
@@ -171,7 +171,7 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
             level: 'warn',
             component: 'plugin-platform',
             name: 'standard.transition_reconcile_unavailable',
-            message: 'Standard transition reconciliation is waiting for the database'
+            message: '标准转换协调正在等待数据库'
           });
         })
         .finally(() => {

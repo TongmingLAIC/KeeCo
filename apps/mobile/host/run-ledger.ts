@@ -68,7 +68,7 @@ export async function openMobileRunLedger(
 ): Promise<MobileRunLedgerPorts> {
   assertSqliteDriverShape(database);
   if (typeof options.prepareSessions !== 'function') {
-    throw new TypeError('openMobileRunLedger requires prepareSessions()');
+    throw new TypeError('openMobileRunLedger 需要 prepareSessions()');
   }
   // agent-runtime domain first: the sessions stores borrow the same tables.
   const store = await SqliteRunStore.open(database);

@@ -620,7 +620,7 @@ export class InteractionState implements InteractionStore {
   }): Promise<SettleResult> {
     return this.serialize(() => {
       const operation = this.operations.get(input.operationId);
-      if (!operation) throw new Error(`settleOperation: unknown operation ${input.operationId}`);
+      if (!operation) throw new Error(`settleOperation: 未知操作 ${input.operationId}`);
       if (operation.state === 'settled') return { outcome: 'duplicate', operation };
       if (!input.journalEvidence) {
         const lease = this.leases.get(operation.leaseId);
@@ -768,7 +768,7 @@ export class InteractionState implements InteractionStore {
           ? this.resources.get(input.resourceId)
           : undefined;
       if (input.resourceId && !resource)
-        throw new Error(`writeTombstone: unknown resource ${input.resourceId}`);
+        throw new Error(`writeTombstone: 未知资源 ${input.resourceId}`);
       // Resource-scoped stones bump the fence in the same critical section and
       // record the epoch being killed (store.ts port contract, §9.4).
       const resourceFence = resource ? resource.fence : 0n;

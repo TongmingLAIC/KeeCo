@@ -217,7 +217,7 @@ describe('inbound admission', () => {
       identities: {
         resolveActor: () =>
           Promise.reject(
-            new ChannelError('channel_identity_unbound', 'messaging: channel identity is not bound')
+            new ChannelError('channel_identity_unbound', 'messaging: 渠道身份未绑定。')
           )
       }
     });

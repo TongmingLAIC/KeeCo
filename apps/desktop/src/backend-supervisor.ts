@@ -297,7 +297,7 @@ export class BackendSupervisor {
     this.options.log?.('backend_spawn_failed', detail);
     this.lastError = {
       code: 'backend_spawn_failed',
-      message: 'The local backend process could not be started.'
+      message: '无法启动本地后端进程。'
     };
     this.setPhase('failed');
   }
@@ -316,7 +316,7 @@ export class BackendSupervisor {
       this.desiredRunning = false;
       this.lastError = {
         code: startupFailure ?? 'backend_exited',
-        message: 'The local service stopped during startup.'
+        message: '本地服务在启动期间停止。'
       };
       this.setPhase('failed');
       return;
@@ -327,14 +327,14 @@ export class BackendSupervisor {
       this.desiredRunning = false;
       this.lastError = {
         code: 'backend_crash_loop',
-        message: 'The local backend keeps exiting; it was not restarted again.'
+        message: '本地后端持续退出；已不再重启。'
       };
       this.setPhase('failed');
       return;
     }
     this.lastError = {
       code: 'backend_exited',
-      message: 'The local backend exited unexpectedly and is being restarted.'
+      message: '本地后端意外退出，正在重启。'
     };
     this.setPhase('restarting');
     const delayMs = Math.min(250 * 2 ** (this.failureStreak - 1), 30_000);
@@ -418,7 +418,7 @@ export class BackendSupervisor {
     }
     this.lastError = {
       code: 'backend_start_timeout',
-      message: 'The local backend did not become ready in time.'
+      message: '本地后端未及时就绪。'
     };
     this.setPhase('failed');
     const detail = `stage=${this.startupProgress?.stage ?? 'environment'} probe=${lastCode}`;

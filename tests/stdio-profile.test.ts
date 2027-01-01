@@ -40,9 +40,7 @@ describe('stdio profile selection', () => {
     expect(stdioProfileId(seatbelt())).toBe(STDIO_PROFILE_ID);
     for (const platform of ['win32', 'linux', 'darwin'] as const)
       expect(() => stdioProfileId(unverified(platform))).toThrow(IsolationPolicyError);
-    expect(() => verifiedAdapter(unverified('win32'))).toThrow(
-      /no verified OS isolation adapter on win32/
-    );
+    expect(() => verifiedAdapter(unverified('win32'))).toThrow(/没有经过验证的操作系统隔离适配器/);
   });
 
   it('agrees with the adapter this host actually verified', () => {

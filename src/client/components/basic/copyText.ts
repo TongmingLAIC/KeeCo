@@ -3,7 +3,7 @@ export function canReadClipboardText(): boolean {
 }
 
 export async function readTextFromClipboard(): Promise<string> {
-  if (!canReadClipboardText()) throw new Error('Clipboard reading unavailable');
+  if (!canReadClipboardText()) throw new Error('剪贴板读取不可用');
   return navigator.clipboard.readText();
 }
 

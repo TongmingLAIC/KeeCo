@@ -40,7 +40,7 @@ it('requires a fresh injection across an explicit isolation boundary, even for t
   });
   expect(reads).toHaveLength(3);
   expect(reads[0]!()).toBe(42);
-  for (const read of reads.slice(1)) expect(read).toThrow('without inject');
+  for (const read of reads.slice(1)) expect(read).toThrow('未声明 inject');
 });
 
 it('closes a cancelled async effect generator and runs its finally block', async () => {

@@ -58,7 +58,7 @@ describe('workspace access authorization', () => {
     ).toThrow(WorkspaceAccessError);
     expect(() =>
       files.read({ sessionId: 'session-1', turnId: 'turn-1', path: 'link.txt' })
-    ).toThrow(/symbolic link/);
+    ).toThrow(/拒绝符号链接/);
     expect(() =>
       files.write({
         sessionId: 'session-1',
@@ -84,7 +84,7 @@ describe('workspace access authorization', () => {
         turnId: 'turn-1',
         path: 'https://example.invalid/secret'
       })
-    ).toThrow(/remote URI/);
+    ).toThrow(/远程 URI/);
     access.revoke();
     expect(() => files.read({ sessionId: 'session-1', turnId: 'turn-1', path: 'ok.txt' })).toThrow(
       /revoked/
@@ -419,7 +419,7 @@ describe.skipIf(!SEATBELT)('workspace terminals (macOS seatbelt)', () => {
         argv: ['/bin/echo', 'x'],
         env: { PATH: '/bin' }
       })
-    ).rejects.toThrow(/not on the grant allowlist/);
+    ).rejects.toThrow(/不在授权白名单中/);
     await expect(
       terminals.create({
         sessionId: 'session-1',

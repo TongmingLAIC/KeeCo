@@ -389,7 +389,7 @@ export async function mountRealtime(d: ProductRoutesScope) {
         component: 'interaction-node',
         name: 'authority.in_memory',
         message:
-          'Node pairing credentials are process-local (no database-backed credential store in this profile): an API restart revokes all paired nodes'
+          '节点配对凭据是进程本地的（此配置下没有数据库支持的凭据存储）：API 重启会撤销所有已配对节点'
       });
     }
     // WP11 remote-provider slice: the args/results broker beside the WS
@@ -427,7 +427,7 @@ export async function mountRealtime(d: ProductRoutesScope) {
             });
             if (registered.status === 'refused')
               app.log.warn(
-                `remote provider alias ${report.providerId} of node ${nodeId} not registered: ${registered.reason}`
+                `节点 ${nodeId} 的远端提供方别名 ${report.providerId} 未注册：${registered.reason}`
               );
           }
         }
@@ -583,7 +583,7 @@ export async function mountRealtime(d: ProductRoutesScope) {
       level: 'info',
       component: 'api',
       name: 'ui.dev_proxy',
-      message: `Serving the client dev server through the gateway (${devUi.host})`
+      message: `通过网关提供客户端开发服务器（${devUi.host}）`
     });
   } else if (hasUI)
     await app.register(staticFiles, {
@@ -638,10 +638,7 @@ export async function mountRealtime(d: ProductRoutesScope) {
       postgresEngine(pool, { detached: true })
     );
     const profile = await publications.get(options.publishedCompositionId);
-    if (!profile)
-      throw new Error(
-        `Published composition ${options.publishedCompositionId} is not in the publication store`
-      );
+    if (!profile) throw new Error(`已发布组合 ${options.publishedCompositionId} 不在发布存储中`);
     // The mounted truth is what THIS process resolved from its config and
     // opened the composition with — never a copy derived from the stored
     // publication, which would make the entry comparison a tautology.
@@ -662,7 +659,7 @@ export async function mountRealtime(d: ProductRoutesScope) {
           level: 'error',
           component: 'plugin-platform',
           name: 'composition.lease_lost',
-          message: 'Published API lease lost; exiting for supervisor restart'
+          message: '已发布的 API 租约丢失；退出以便监督进程重启'
         });
         process.exitCode = 1;
         setTimeout(() => process.exit(1), 5_000).unref();
@@ -712,15 +709,14 @@ export async function mountRealtime(d: ProductRoutesScope) {
       level: 'info',
       component: 'agent-runs',
       name: 'route.sealed_execution_disabled',
-      message:
-        'This API process provides admission only for sealed publications; matching workers own sealed execution claims'
+      message: '此 API 进程仅为已封存发布提供准入；匹配的 worker 拥有已封存的执行认领'
     });
   monitor.record({
     layer: 'L5',
     level: 'info',
     component: 'api',
     name: 'platform.ready',
-    message: 'KeeCo foundation initialized'
+    message: 'KeeCo 基础已初始化'
   });
   return {};
 }

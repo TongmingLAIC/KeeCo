@@ -98,9 +98,6 @@ export const enterpriseAgentGraphCheck = (lane: SandboxLaneResolver) => (spec: A
     assertExecutableGraphPlan(plan);
     graphRuntimeRequirements(plan.definition.executionRequirements, lane);
   } catch {
-    throw new AgentPlatformError(
-      'agent_graph_unsupported',
-      'Graph runtime cannot execute this definition'
-    );
+    throw new AgentPlatformError('agent_graph_unsupported', '图运行时无法执行此定义');
   }
 };

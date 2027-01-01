@@ -565,7 +565,7 @@ export class SessionGoalContinuation {
     }
   ): Promise<SessionGoalRecord> {
     const session = await this.store.getSession(scope, sessionId);
-    if (!session) throw new Error('goal creation requires a live session');
+    if (!session) throw new Error('创建目标需要存活的会话');
     const memberships = await this.store.listMemberships(scope, sessionId);
     const role = effectiveRole(memberships, input.actor.type, input.actor.id);
     const position = readingPositionOf(session, memberships, input.actor.type, input.actor.id);

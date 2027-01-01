@@ -250,7 +250,7 @@ export class SqlDelegationInboxStore implements DelegationInboxStore {
       options.maxLiveOrders !== undefined &&
       (!Number.isSafeInteger(options.maxLiveOrders) || options.maxLiveOrders <= 0)
     )
-      throw new TypeError('maxLiveOrders must be a positive safe integer');
+      throw new TypeError('maxLiveOrders 必须是正安全整数');
     this.maxLiveOrders = options.maxLiveOrders;
   }
 
@@ -265,9 +265,7 @@ export class SqlDelegationInboxStore implements DelegationInboxStore {
     for (const table of expected)
       if ((await this.engine.describe(table)).length === 0) missing.push(table);
     if (missing.length > 0)
-      throw new Error(
-        `delegation inbox tables missing (${missing.join(', ')}) — the 'delegations' migration has not run`
-      );
+      throw new Error(`委托收件箱表缺失（${missing.join(', ')}）——尚未运行 'delegations' 迁移`);
   }
 
   private locked<T>(tenantId: string, work: (tx: StorageTransaction) => Promise<T>): Promise<T> {

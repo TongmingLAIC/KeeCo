@@ -69,7 +69,7 @@ export class SessionChannelRunLauncher implements RunLauncher, RunOutcomeReader 
 
   constructor(options: SessionChannelRunLauncherOptions) {
     if (!options.pool) {
-      throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
+      throw new ChannelError('channel_unavailable', 'messaging: 渠道不可用。');
     }
     this.pool = options.pool;
     this.scope = options.scope;
@@ -84,18 +84,15 @@ export class SessionChannelRunLauncher implements RunLauncher, RunOutcomeReader 
     const inputId = request.runId.trim();
     const tenantId = request.actor.tenantId.trim();
     if (inputId === '' || tenantId === '') {
-      throw new ChannelError('channel_invalid', 'messaging: run request is invalid');
+      throw new ChannelError('channel_invalid', 'messaging: 运行请求无效。');
     }
     if (tenantId !== this.scope.tenantId) {
       // Single-scope composition: a tenant mismatch means corruption, never reuse.
-      throw new ChannelError(
-        'channel_unavailable',
-        'messaging: channel run is unavailable for the actor tenant'
-      );
+      throw new ChannelError('channel_unavailable', 'messaging: 该操作者租户的渠道运行不可用。');
     }
     const fact = await this.readLedger(tenantId, inputId);
     if (fact === null) {
-      throw new ChannelError('channel_unavailable', 'messaging: channel run is unavailable');
+      throw new ChannelError('channel_unavailable', 'messaging: 渠道运行不可用。');
     }
     if (this.closing || this.driving.has(inputId) || settled(fact)) return;
     this.driving.add(inputId);
@@ -155,11 +152,11 @@ export class SessionChannelRunLauncher implements RunLauncher, RunOutcomeReader 
     const inputId = request.runId.trim();
     const tenantId = request.actor.tenantId.trim();
     if (inputId === '' || tenantId === '') {
-      throw new ChannelError('channel_invalid', 'messaging: run request is invalid');
+      throw new ChannelError('channel_invalid', 'messaging: 运行请求无效。');
     }
     const fact = await this.readLedger(tenantId, inputId);
     if (fact === null) {
-      throw new ChannelError('channel_unavailable', 'messaging: channel run is unavailable');
+      throw new ChannelError('channel_unavailable', 'messaging: 渠道运行不可用。');
     }
     return project(fact);
   }

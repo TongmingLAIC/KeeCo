@@ -975,8 +975,7 @@ export class MemoryRunLedger implements RunLedgerPort {
       event.data.source.inputId !== input.inputId
     ) {
       throw new Error(
-        `accept input ${input.inputId} on run ${input.runId}: event envelope must be user/message` +
-          ` at seq ${String(input.expectedSessionEventCount)} carrying this inputId`
+        `接受输入 ${input.inputId} 到运行 ${input.runId}：事件信封必须是 seq ${String(input.expectedSessionEventCount)} 处携带此 inputId 的 user/message`
       );
     }
     const row = this.inputs.get(`${input.runId}|${input.inputId}`);

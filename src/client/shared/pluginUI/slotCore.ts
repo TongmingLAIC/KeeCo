@@ -88,11 +88,10 @@ export class SlotCore<T> {
       !['single', 'list', 'keyed'].includes(definition.kind) ||
       !['root', 'session', 'session-maybe'].includes(definition.scope)
     )
-      throw new Error('Invalid slot declaration');
-    if (this.declarations.has(definition.name))
-      throw new Error(`Slot already declared: ${definition.name}`);
+      throw new Error('无效的插槽声明');
+    if (this.declarations.has(definition.name)) throw new Error(`插槽已声明：${definition.name}`);
     if (parent && !this.entries.some((entry) => entry.token === parent))
-      throw new Error('Slot owner is unavailable');
+      throw new Error('插槽所有者不可用');
     const handle = Object.freeze({ ...definition, token: Symbol(definition.name) });
     const dispose = () => {
       if (!this.isLive(handle)) return;
@@ -160,25 +159,23 @@ export class SlotCore<T> {
   add(entry: SlotEntry<T>): Dispose {
     if (!entry.legacy) {
       const declaration = this.declarations.get(entry.name)?.handle;
-      if (!declaration) throw new Error(`Slot is not declared: ${entry.name}`);
+      if (!declaration) throw new Error(`插槽未声明：${entry.name}`);
       if (
         !entry.source ||
         !!entry.source.installationId === !!entry.source.bundledPluginKey ||
         !entry.source.generation
       )
-        throw new Error('Slot registration requires host provenance');
+        throw new Error('插槽注册需要宿主来源');
       if (!Number.isFinite(entry.order) || !Number.isFinite(entry.priority))
-        throw new Error('Invalid slot ordering');
+        throw new Error('无效的插槽顺序');
       if (
         (declaration.kind === 'list' && !entry.id) ||
         (declaration.kind === 'keyed' && !entry.key)
       )
-        throw new Error('Slot registration requires a candidate identity');
+        throw new Error('插槽注册需要候选身份');
       if (declaration.presentation ? !entry.presentation : entry.presentation !== undefined)
         throw new Error(
-          declaration.presentation
-            ? 'Slot registration requires presentation'
-            : 'Slot registration does not accept presentation'
+          declaration.presentation ? '插槽注册需要 presentation' : '插槽注册不接受 presentation'
         );
       const cell = (value: SlotEntry<T>) =>
         declaration.kind === 'single' ? '' : declaration.kind === 'keyed' ? value.key : value.id;
@@ -193,9 +190,9 @@ export class SlotCore<T> {
             value.priority === entry.priority
         )
       )
-        throw new Error('Slot candidate already registered at this priority');
+        throw new Error('该优先级已注册插槽候选');
     } else if (this.entries.some((value) => value.legacy && value.id === entry.id)) {
-      throw new Error('UI contribution already registered');
+      throw new Error('UI 贡献已注册');
     }
     this.publish([
       ...this.entries,
@@ -238,7 +235,7 @@ export class SlotCore<T> {
       onConflict?: (cell: string) => void;
     } = {}
   ): readonly SlotEntry<T>[] {
-    if (!this.isLive(handle)) throw new Error('Slot render handle is no longer owned');
+    if (!this.isLive(handle)) throw new Error('插槽渲染句柄不再被拥有');
     const candidates = this.entries.filter(
       (entry) =>
         entry.name === handle.name &&
@@ -261,7 +258,7 @@ export class SlotCore<T> {
           options.onConflict(cell);
           continue;
         }
-        throw new Error(`Slot provider selection required: ${handle.name}`);
+        throw new Error(`需要选择插槽提供方：${handle.name}`);
       }
       if (!previous || entry.priority < previous.priority) cells.set(cell, entry);
     }

@@ -58,7 +58,7 @@ class RealmTextDecoder {
   private bomChecked = false;
   constructor(label?: unknown, options?: { fatal?: boolean; ignoreBOM?: boolean }) {
     if (label !== undefined && !/^utf-?8$/iu.test(String(label))) {
-      throw new RangeError('this realm decodes UTF-8 only');
+      throw new RangeError('此 realm 仅解码 UTF-8');
     }
     this.fatal = options?.fatal === true;
     this.ignoreBom = options?.ignoreBOM === true;
@@ -182,7 +182,7 @@ export function installRealmStandardFacilities(
   const httpError = (code: string): Error =>
     code === 'cancelled'
       ? abortError('the http job was cancelled')
-      : new TypeError(`keeco http facility failed: ${code}`);
+      : new TypeError(`keeco http 设施失败：${code}`);
 
   const onHttpEvent = (event: TrustedAsyncEvent): void => {
     if (event.kind === 'http_headers') {
@@ -259,11 +259,11 @@ export function installRealmStandardFacilities(
     args: unknown[]
   ): { timerId: number; unref(): void; ref(): void } => {
     if (typeof handler !== 'function') {
-      throw new TypeError('timer handlers must be functions');
+      throw new TypeError('定时器处理函数必须是函数');
     }
     const rawDelay = typeof delay === 'number' ? delay : 0;
     if (!Number.isFinite(rawDelay) || rawDelay < 0) {
-      throw new TypeError('timer delay must be a non-negative finite number');
+      throw new TypeError('定时器延迟必须是非负有限数值');
     }
     if (disposed) {
       // The realm is torn down: no NEW native handle may be armed. Throwing
@@ -271,7 +271,7 @@ export function installRealmStandardFacilities(
       // promise — an inert never-firing handle would strand it forever. The
       // honest failure belongs to the closing realm, never a silent dead
       // deadline.
-      throw new TypeError('the realm is closing');
+      throw new TypeError('此 realm 正在关闭');
     }
     const timerId = facilities.timers.start(
       kind,
@@ -422,17 +422,17 @@ export function installRealmStandardFacilities(
 
   const anySignal = (sources: readonly unknown[]): RealmAbortSignal => {
     if (!Array.isArray(sources)) {
-      throw new TypeError('AbortSignal.any expects an array of signals');
+      throw new TypeError('AbortSignal.any 需要信号数组');
     }
     for (const source of sources) {
       if (!(source instanceof RealmAbortSignal))
-        throw new TypeError('AbortSignal.any expects AbortSignal members');
+        throw new TypeError('AbortSignal.any 需要 AbortSignal 成员');
     }
     const composite = new RealmAbortSignal();
     const detach: (() => void)[] = [];
     for (const source of sources) {
       if (!(source instanceof RealmAbortSignal)) {
-        throw new TypeError('AbortSignal.any expects AbortSignal members');
+        throw new TypeError('AbortSignal.any 需要 AbortSignal 成员');
       }
       if (source.aborted) {
         for (const remove of detach) remove();
@@ -462,11 +462,11 @@ export function installRealmStandardFacilities(
   AbortSignalRealm.timeout = (ms: unknown): RealmAbortSignal => {
     const delay = typeof ms === 'number' ? ms : Number(ms);
     if (!Number.isFinite(delay) || delay < 0) {
-      throw new RangeError('AbortSignal.timeout expects a non-negative finite delay');
+      throw new RangeError('AbortSignal.timeout 需要非负有限延迟');
     }
     const signal = new RealmAbortSignal();
     const timeoutError = (): Error => {
-      const error = new Error('the operation timed out');
+      const error = new Error('操作已超时');
       error.name = 'TimeoutError';
       return error;
     };
@@ -554,7 +554,7 @@ export function installRealmStandardFacilities(
           (error: unknown) => {
             this.pulling = false;
             this.pullAgain = false;
-            controller.error(error instanceof Error ? error : new Error('pull failed'));
+            controller.error(error instanceof Error ? error : new Error('拉取失败'));
           }
         );
       };
@@ -582,7 +582,7 @@ export function installRealmStandardFacilities(
       cancel(): Promise<void>;
       releaseLock(): void;
     } {
-      if (this.reader !== null) throw new TypeError('the stream is locked to a reader');
+      if (this.reader !== null) throw new TypeError('流已被读取器锁定');
       this.reader = {
         read: () =>
           new Promise<{ done: true } | { done: false; value: Uint8Array }>((resolve, reject) => {
@@ -608,7 +608,7 @@ export function installRealmStandardFacilities(
           this.reader = null;
           // Standard release semantics: outstanding read requests are errored,
           // never left pending forever holding the lock's waiters.
-          const released = new TypeError('the reader was released');
+          const released = new TypeError('读取器已释放');
           for (const waiter of this.waiters.splice(0)) waiter.reject(released);
         }
       };
@@ -631,18 +631,18 @@ export function installRealmStandardFacilities(
 
   const readStringMap = (headers: unknown): Record<string, string> => {
     if (headers === undefined || headers === null) return {};
-    if (!isObject(headers)) throw new TypeError('fetch headers must be a plain object');
+    if (!isObject(headers)) throw new TypeError('fetch 请求头必须是普通对象');
     const out: Record<string, string> = {};
     const keys = Object.keys(headers);
-    if (keys.length > MAX_HEADERS) throw new TypeError('fetch headers exceed the bound');
+    if (keys.length > MAX_HEADERS) throw new TypeError('fetch 请求头超出边界');
     for (const key of keys) {
       if (key.length === 0 || key.length > MAX_HEADER_NAME) {
-        throw new TypeError('fetch header names are bounded');
+        throw new TypeError('fetch 请求头名称受边界限制');
       }
       const value = headers[key];
-      if (typeof value !== 'string') throw new TypeError('fetch header values must be strings');
+      if (typeof value !== 'string') throw new TypeError('fetch 请求头值必须是字符串');
       if (value.length > MAX_HEADER_VALUE) {
-        throw new TypeError('fetch header values exceed the bound');
+        throw new TypeError('fetch 请求头值超出边界');
       }
       out[key] = value;
     }
@@ -673,7 +673,7 @@ export function installRealmStandardFacilities(
       const status =
         init?.status === undefined || init?.status === null ? 200 : Number(init.status);
       if (!Number.isInteger(status) || status < 200 || status > 599) {
-        throw new RangeError('Response status must be an integer in 200..599');
+        throw new RangeError('Response 状态码必须是 200..599 的整数');
       }
       this.status = status;
       this.ok = status >= 200 && status < 300;
@@ -702,7 +702,7 @@ export function installRealmStandardFacilities(
           }
         });
       } else {
-        throw new TypeError('Response bodies must be a stream, bytes, a string or null');
+        throw new TypeError('Response 正文必须是流、字节、字符串或 null');
       }
     }
 
@@ -719,7 +719,7 @@ export function installRealmStandardFacilities(
     }
 
     clone(): never {
-      throw new TypeError('Response.clone is not available in this realm');
+      throw new TypeError('此 realm 不提供 Response.clone');
     }
   }
   realm.Response = RealmResponse;
@@ -762,7 +762,7 @@ export function installRealmStandardFacilities(
       total += outcome.value.byteLength;
       if (total > MAX_TEXT_BYTES) {
         await reader.cancel();
-        throw new TypeError('the response exceeded the text bound');
+        throw new TypeError('响应超出文本边界');
       }
       chunks.push(outcome.value);
     }
@@ -785,9 +785,9 @@ export function installRealmStandardFacilities(
       signal?: unknown;
     }
   ): Promise<InstanceType<typeof RealmResponse>> => {
-    if (disposed) throw new TypeError('the realm is closing');
+    if (disposed) throw new TypeError('此 realm 正在关闭');
     if (typeof input !== 'string') {
-      throw new TypeError('this realm fetches URL strings only');
+      throw new TypeError('此 realm 的 fetch 仅接受 URL 字符串');
     }
     // HTTPS-ONLY, fail-closed: no other scheme, no embedded credentials,
     // fragments, whitespace or non-ASCII anywhere in the target.
@@ -802,12 +802,12 @@ export function installRealmStandardFacilities(
     if (init?.redirect === 'follow') {
       // This realm NEVER follows redirects — the option itself is refused so
       // no caller can silently relax the fail-closed boundary.
-      throw new TypeError('redirect: "follow" is not available in this realm');
+      throw new TypeError('redirect: "follow" 在此 realm 中不可用。');
     }
     const method =
       init?.method === undefined || init?.method === null ? 'GET' : String(init.method);
     if (!/^[A-Z]{1,16}$/u.test(method)) {
-      throw new TypeError('fetch method must be an uppercase HTTP token');
+      throw new TypeError('fetch 方法必须是大写 HTTP token');
     }
     const headers = readStringMap(init?.headers);
     let body: string | null = null;
@@ -817,9 +817,9 @@ export function installRealmStandardFacilities(
       // HONEST refusal, never a silent protocol substitution: a real FormData
       // body is multipart, and this realm does not implement multipart. The
       // caller learns the protocol is unsupported on THIS transport.
-      throw new TypeError('multipart FormData request bodies are not supported in this realm');
+      throw new TypeError('此 realm 不支持 multipart FormData 请求体');
     } else if (init?.body !== undefined && init?.body !== null) {
-      throw new TypeError('fetch bodies must be strings in this realm');
+      throw new TypeError('此 realm 的 fetch 请求体必须是字符串');
     }
     const signal =
       init?.signal instanceof RealmAbortSignal ? (init.signal as RealmAbortSignal) : null;
@@ -865,7 +865,7 @@ export function installRealmStandardFacilities(
     if (!jobs.has(jobId)) {
       // The job already terminated (cancelled/errored while headers were
       // pending) — the rejection came through the read waiter.
-      throw abortError('the http job ended before headers');
+      throw abortError('http 任务在收到响应头之前结束');
     }
     const lowerHeaders: [string, string][] = headersOutcome.headers.map(([name, value]) => [
       name.toLowerCase(),
@@ -923,7 +923,7 @@ export function installRealmStandardFacilities(
       }
       for (const [jobId, job] of [...jobs.entries()]) {
         jobs.delete(jobId);
-        const error = abortError('the realm is closing');
+        const error = abortError('此 realm 正在关闭');
         job.headers?.reject(error);
         job.read?.reject(error);
         try {

@@ -185,11 +185,7 @@ export class ConversionService {
 
   private assertOpen(): void {
     if (this.closedFlag) {
-      throw new ConversionError(
-        'unavailable',
-        'conversion_unavailable',
-        'Conversion service has been shut down.'
-      );
+      throw new ConversionError('unavailable', 'conversion_unavailable', '转换服务已关闭。');
     }
   }
 
@@ -212,11 +208,7 @@ export class ConversionService {
   private requireStore(): ConversionStore {
     this.assertOpen();
     if (!this.store) {
-      throw new ConversionError(
-        'unavailable',
-        'conversion_unavailable',
-        'Conversion service is unavailable.'
-      );
+      throw new ConversionError('unavailable', 'conversion_unavailable', '转换服务不可用。');
     }
     return this.store;
   }
@@ -224,11 +216,7 @@ export class ConversionService {
   private requireMutationWired(): ConversionStore {
     const store = this.requireStore();
     if (!this.transactor || !this.audit) {
-      throw new ConversionError(
-        'unavailable',
-        'conversion_unavailable',
-        'Conversion service is unavailable.'
-      );
+      throw new ConversionError('unavailable', 'conversion_unavailable', '转换服务不可用。');
     }
     return store;
   }

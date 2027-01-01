@@ -225,7 +225,7 @@ export function createApplicationUI(
             fiber = prepared.context.plugin(plugin);
             await fiber;
             loading.signal.throwIfAborted();
-            if (fiber.state !== FiberState.ACTIVE) throw new Error('UI plugin is not active');
+            if (fiber.state !== FiberState.ACTIVE) throw new Error('UI 插件未激活。');
             prepared.publish();
             const registered = new Map<string, PluginMemberView>();
             const lifetime = new AbortController();

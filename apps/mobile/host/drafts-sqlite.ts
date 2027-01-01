@@ -43,14 +43,14 @@ const COLUMNS = 'target, body, created_at, updated_at, version';
 
 const REQUIRED_TEXT = (row: Record<string, unknown>, column: string): string => {
   const value = row[column];
-  if (typeof value !== 'string') throw new TypeError(`mobile_drafts.${column} must be a string`);
+  if (typeof value !== 'string') throw new TypeError(`mobile_drafts.${column} 必须是字符串`);
   return value;
 };
 
 const REQUIRED_NUMBER = (row: Record<string, unknown>, column: string): number => {
   const value = row[column];
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
-    throw new TypeError(`mobile_drafts.${column} must be a safe integer`);
+    throw new TypeError(`mobile_drafts.${column} 必须是安全整数`);
   }
   return value;
 };

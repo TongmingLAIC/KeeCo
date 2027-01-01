@@ -68,7 +68,7 @@ export async function composeDispatch(d: ExecutionScope) {
           level: 'error',
           component: 'agent-runtime',
           name: 'session_scheduler.tick_failed',
-          message: error instanceof Error ? error.message : 'session scheduler tick failed'
+          message: error instanceof Error ? error.message : '会话调度器轮次失败'
         });
       }
     }
@@ -84,7 +84,7 @@ export async function composeDispatch(d: ExecutionScope) {
               level: 'error',
               component: 'agent-runtime',
               name: 'session_goal_wake.failed',
-              message: outcome.message ?? 'goal wake failed'
+              message: outcome.message ?? '目标唤醒失败'
             } as Parameters<typeof monitor.record>[0]);
           }
         }
@@ -94,7 +94,7 @@ export async function composeDispatch(d: ExecutionScope) {
           level: 'error',
           component: 'agent-runtime',
           name: 'session_goal_wake.tick_failed',
-          message: error instanceof Error ? error.message : 'goal wake tick failed'
+          message: error instanceof Error ? error.message : '目标唤醒轮次失败'
         });
       }
     }
@@ -110,7 +110,7 @@ export async function composeDispatch(d: ExecutionScope) {
           level: 'error',
           component: 'agent-runtime',
           name: 'session_delegation_pump.tick_failed',
-          message: error instanceof Error ? error.message : 'session delegation pump tick failed'
+          message: error instanceof Error ? error.message : '会话委托泵轮次失败'
         });
       }
     }
@@ -127,7 +127,7 @@ export async function composeDispatch(d: ExecutionScope) {
           level: 'error',
           component: 'agent-runtime',
           name: 'delegation_target.tick_failed',
-          message: error instanceof Error ? error.message : 'delegation target recovery tick failed'
+          message: error instanceof Error ? error.message : '委托目标恢复轮次失败'
         });
       }
     }
@@ -297,11 +297,7 @@ export async function composeDispatch(d: ExecutionScope) {
             // the same sealed-composition authority as every other entry.
             ...(apiRouteRun ? { routeRun: apiRouteRun } : {})
           }),
-          onError: (error) =>
-            app.log.error(
-              { err: error },
-              'Automation pass failed; durable work remains recoverable'
-            )
+          onError: (error) => app.log.error({ err: error }, '自动化轮次失败；持久化的工作仍可恢复')
         },
         runtimePluginControls
       )
@@ -368,7 +364,7 @@ export async function composeDispatch(d: ExecutionScope) {
               level: 'error',
               component: 'traces',
               name: 'traces.archive_failed',
-              message: error instanceof Error ? error.message : 'trace archive pass failed'
+              message: error instanceof Error ? error.message : '追踪归档轮次失败'
             });
           traceArchivePass = archiveDueTraceTenants(
             {
@@ -383,7 +379,7 @@ export async function composeDispatch(d: ExecutionScope) {
                   level: report.reconciled ? 'info' : 'error',
                   component: 'traces',
                   name: report.reconciled ? 'traces.archive_pass' : 'traces.archive_unreconciled',
-                  message: `trace archive pass: scanned=${report.scanned} archived=${report.deleted} bytes=${report.bytes} reconciled=${report.reconciled}`
+                  message: `追踪归档轮次：扫描=${report.scanned} 归档=${report.deleted} 字节=${report.bytes} 协调=${report.reconciled}`
                 });
               }
             },
@@ -431,10 +427,7 @@ export async function composeDispatch(d: ExecutionScope) {
     pool && agentPlatformStore
       ? new DebugSnapshotSweep(pool, agentPlatformStore, {
           log: (error) =>
-            app.log.warn(
-              { component: 'debug-snapshot-sweep', err: error },
-              'Debug snapshot sweep pass failed'
-            )
+            app.log.warn({ component: 'debug-snapshot-sweep', err: error }, '调试快照扫描轮次失败')
         })
       : null;
   let debugSweepPass = Promise.resolve();

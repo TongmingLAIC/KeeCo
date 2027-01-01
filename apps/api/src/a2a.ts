@@ -484,8 +484,7 @@ export function deploymentA2AAuthorization(deps: {
           return {
             allowed: false,
             code: 'machine-execution-unavailable',
-            message:
-              'service-subject execution is not wired (no machine execution-principal mint); refusing instead of relabeling'
+            message: '未接入 service-subject 执行（没有机器执行主体铸造）；拒绝而非改标'
           };
         }
       }

@@ -82,7 +82,7 @@ function sendError(error: unknown, reply: FastifyReply): FastifyReply {
   if (error instanceof SkillError) {
     return fail(reply, error.code, error.message, ERROR_STATUS[error.code] ?? 500);
   }
-  reply.log.error({ err: error }, 'Skill request failed');
+  reply.log.error({ err: error }, '技能请求失败');
   return fail(reply, 'skill_unavailable', '技能服务暂不可用，请稍后重试。', 503);
 }
 
@@ -279,7 +279,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const actor = await requireActor(request, READ);
       if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       await refreshCatalog(actor).catch((error: unknown) =>
-        request.log.warn({ err: error }, 'Installed skill refresh failed')
+        request.log.warn({ err: error }, '已安装技能刷新失败')
       );
       const files = await options.localFiles?.(actor);
       if (!(await authorize(actor, READ)))

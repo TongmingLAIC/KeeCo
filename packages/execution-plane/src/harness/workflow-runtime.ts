@@ -1064,7 +1064,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
         kind: 'ready',
         outcome: 'failed',
         code: 'workflow_node_input_invalid',
-        message: `model node ${node.id} requires a text prompt or a valid ModelRequest value`
+        message: `模型节点 ${node.id} 需要文本提示词或有效的 ModelRequest 值`
       };
     const scope = {
       outputs: new Map(request.outputs.map((item) => [item.name, item.value])),
@@ -1135,7 +1135,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
             kind: 'ready',
             outcome: 'failed',
             code: 'workflow_authorization_refused',
-            message: `Authorization probe: ${node.config.authorizationProbe.scenario}`
+            message: `授权探针：${node.config.authorizationProbe.scenario}`
           };
         value = request.input;
       } else return null;

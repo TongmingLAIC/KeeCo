@@ -190,7 +190,7 @@ export class ComputerUseService {
         opened: false,
         error: {
           code: 'resource_busy',
-          message: `provision ${provisioned.status}: ${'reason' in provisioned ? provisioned.reason : ''}`,
+          message: `准备 ${provisioned.status}：${'reason' in provisioned ? provisioned.reason : ''}`,
           recovery: 'retry'
         }
       };
@@ -205,7 +205,7 @@ export class ComputerUseService {
         opened: false,
         error: {
           code: 'resource_busy',
-          message: `lease refused: ${lease.refused}`,
+          message: `租约被拒绝：${lease.refused}`,
           recovery: 'retry'
         }
       };

@@ -39,7 +39,7 @@ export class ApiStartupCleanup {
     if (failures.length)
       throw new AggregateError(
         [cause, ...failures.map((failure) => failure.reason)],
-        `API startup failed and cleanup was incomplete: ${failures.map((failure) => failure.name).join(', ')}`,
+        `API 启动失败且清理不完整：${failures.map((failure) => failure.name).join(', ')}`,
         { cause }
       );
     throw cause;

@@ -151,8 +151,7 @@ export class ReflectService {
       }
 
       let error: Error | undefined;
-      const callerError = () =>
-        (error ??= new Error(`cannot get property "${prop}" without inject`));
+      const callerError = () => (error ??= new Error(`未声明 inject 时无法读取属性 "${prop}"`));
 
       try {
         const def = target.reflect.props[prop];
@@ -202,7 +201,7 @@ export class ReflectService {
         return Reflect.set(target, prop, value, ctx);
       }
 
-      const error = new Error(`cannot set property "${prop}" without provide`);
+      const error = new Error(`未声明 provide 时无法设置属性 "${prop}"`);
       const def = target.reflect.props[prop];
       if (!def) {
         if (!ctx.fiber.runtime) return Reflect.set(target, prop, value, ctx);
@@ -311,10 +310,10 @@ export class ReflectService {
     const key = this.ctx[symbols.isolate][name];
     const impl = this.store[key];
     if (!impl) {
-      throw new Error(`cannot set property "${name}" without provide`);
+      throw new Error(`未声明 provide 时无法设置属性 "${name}"`);
     }
     if (impl.fiber !== this.ctx.fiber) {
-      throw new Error(`cannot set property "${name}" in multiple fibers`);
+      throw new Error(`无法在多个 fiber 中设置属性 "${name}"`);
     }
     impl.value = value;
     return true;
@@ -336,7 +335,7 @@ export class ReflectService {
         if (!this.props[name]) {
           this.props[name] ??= { type: 'service' };
         } else if (this.props[name].type !== 'service') {
-          throw new Error(`property "${name}" is already declared as ${this.props[name].type}`);
+          throw new Error(`属性 "${name}" 已声明为 ${this.props[name].type}`);
         }
 
         this.ctx.root[symbols.isolate][name] ??= Symbol(name);
@@ -350,9 +349,7 @@ export class ReflectService {
           check
         };
         if (this.store[key]) {
-          throw new Error(
-            `service "${name}" has been registered at <${this.store[key].fiber.name}>`
-          );
+          throw new Error(`服务 "${name}" 已注册在 <${this.store[key].fiber.name}>`);
         }
         this.store[key] = impl;
         this.ctx.fiber._provided.add(impl);
@@ -374,7 +371,7 @@ export class ReflectService {
           const errors = results.flatMap((result) =>
             result.status === 'rejected' ? [result.reason] : []
           );
-          if (errors.length) throw new AggregateError(errors, `Service ${name} cleanup failed`);
+          if (errors.length) throw new AggregateError(errors, `服务 ${name} 清理失败`);
           // ensure self access before dependencies cleanup
           this.ctx.fiber._provided.delete(impl);
         };
@@ -432,7 +429,7 @@ export class ReflectService {
     return this.ctx.fiber.effect(
       () => {
         if (name in this.props) {
-          throw new Error(`property "${name}" is already declared as ${this.props[name].type}`);
+          throw new Error(`属性 "${name}" 已声明为 ${this.props[name].type}`);
         }
         this.props[name] = { type: 'accessor', ...options };
         return () => delete this.props[name];

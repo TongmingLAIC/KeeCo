@@ -232,7 +232,7 @@ describe('ACP client role against the first-party fixture child (P25c items 5-8)
     // Same turnKey + different prompt: an explicit conflict, never a re-send.
     await expect(
       beginPrompt(harness, connection, { turnKey: 'turn-1', promptText: 'different-prompt' })
-    ).rejects.toThrow(/conflict/);
+    ).rejects.toThrow(/冲突/);
 
     const turns = await harness.protocolStore.listTurns(harness.sessionKey);
     expect(turns.map((turn) => turn.turnSeq)).toEqual([1, 2]);
@@ -419,7 +419,7 @@ describe('ACP client role against the first-party fixture child (P25c items 5-8)
       turnKey: 'hang-1',
       promptText: 'never-answered'
     });
-    await expect(turn.result).rejects.toThrow(/timed out/);
+    await expect(turn.result).rejects.toThrow(/超时/);
     const stored = await harness.protocolStore.getTurn(turn.turnId);
     expect(stored?.state).toBe('unknown');
     expect(stored?.unknownReason).toBe('timeout');
@@ -456,7 +456,7 @@ describe('ACP client role against the first-party fixture child (P25c items 5-8)
     // the turn (recovery owns the unknown outcome).
     await expect(
       beginPrompt(harness, connection, { turnKey: 'crash-1', promptText: 'die-now' })
-    ).rejects.toThrow(/not connected/);
+    ).rejects.toThrow(/尚未连接/);
     const after = await harness.protocolStore.getTurn(turn.turnId);
     expect(after?.state).toBe('unknown');
     expect(after?.sendAttempts).toBe(1);

@@ -194,7 +194,7 @@ export class AgentRunOrchestrator {
     if (!active)
       return {
         path: 'legacy',
-        reason: 'no harness generation is mounted on this process; the ledger loop serves the run'
+        reason: '本进程未挂载 harness 代次；由账本循环服务该运行'
       };
     const { generation, bridge } = active;
     // F01.3 — formal persistence mode: a generation that mounts the DSH loop
@@ -212,7 +212,7 @@ export class AgentRunOrchestrator {
     if (input.ownership.publicationId !== generation.publicationId)
       return {
         path: 'legacy',
-        reason: `the run pins publication ${input.ownership.publicationId} but this process runs ${generation.publicationId}`
+        reason: `该运行固定发布 ${input.ownership.publicationId}，但本进程运行的是 ${generation.publicationId}`
       };
     const existing = this.bridged.get(input.ownership.runId);
     if (existing?.holdState?.().lost) await this.releaseRun(input.ownership.runId, existing);

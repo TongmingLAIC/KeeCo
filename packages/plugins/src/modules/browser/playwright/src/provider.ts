@@ -551,7 +551,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       return refusedReceipt(
         envelope.operationId,
         'target_changed',
-        `no live browser session for resource ${envelope.binding.resourceId} — the tab was closed or the host browser went away; re-open the resource`
+        `资源 ${envelope.binding.resourceId} 没有实时浏览器会话——标签页已关闭或宿主浏览器已退出；请重新打开该资源`
       );
     if (
       driver.binding &&

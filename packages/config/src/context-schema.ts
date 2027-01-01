@@ -16,14 +16,14 @@ export const agentContextSettingsSchema = z
     contributorTimeoutMs: z.number().int().min(1).max(60_000).default(10_000)
   })
   .refine((value) => value.summaryCharacters < value.maxCharacters, {
-    message: 'summaryCharacters must be smaller than maxCharacters',
+    message: 'summaryCharacters 必须小于 maxCharacters',
     path: ['summaryCharacters']
   })
   .refine(
     (value) =>
       value.maxInputTokens === undefined || value.reservedOutputTokens < value.maxInputTokens,
     {
-      message: 'reservedOutputTokens must be smaller than maxInputTokens',
+      message: 'reservedOutputTokens 必须小于 maxInputTokens',
       path: ['reservedOutputTokens']
     }
   );

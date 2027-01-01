@@ -598,9 +598,9 @@ function dispatchBridgeRequest(
     const appUpdate = edges.appUpdate;
     if (appUpdate) {
       operations['app.update'] = async (request) => {
-        if (delivered || dueAt <= clockNow()) throw new Error('bridge deadline consumed');
+        if (delivered || dueAt <= clockNow()) throw new Error('桥接截止时间已耗尽');
         const state = appUpdate((request.payload as { action: string }).action);
-        if (!state) throw new Error('app update unavailable');
+        if (!state) throw new Error('应用更新不可用');
         return { data: JSON.parse(state) };
       };
     }
@@ -612,7 +612,7 @@ function dispatchBridgeRequest(
         // (a late timer delivery already closed this call: refuse too).
         const remaining = dueAt - clockNow();
         if (delivered || remaining <= 0) {
-          throw new Error('bridge deadline consumed');
+          throw new Error('桥接截止时间已耗尽');
         }
         const settlement = await active.invoke(
           operation === 'session.events' ? 'session.events.poll' : operation,
@@ -634,7 +634,7 @@ function dispatchBridgeRequest(
               descriptor.data.sourceEntry !==
                 (operation === 'session.events' ? 'session.events.poll' : operation))
           ) {
-            throw new Error('bridge transfer binding mismatch');
+            throw new Error('桥接传输绑定不匹配');
           }
           if (descriptor.success && (delivered || dueAt <= clockNow())) {
             void active
@@ -647,13 +647,13 @@ function dispatchBridgeRequest(
                 { deadlineMs: 1000 }
               )
               .catch(() => undefined);
-            throw new Error('bridge deadline consumed');
+            throw new Error('桥接截止时间已耗尽');
           }
           return result === undefined ? null : result;
         }
         // Any typed settlement refusal (or a thrown shared failure) becomes
         // the dispatcher's fixed failure — nothing of it crosses the bridge.
-        throw new Error('bridge domain refusal');
+        throw new Error('桥接领域拒绝');
       };
     }
   }

@@ -219,10 +219,7 @@ export async function openLocalAutomation(options: {
           }
         : {}),
       onError: (error) =>
-        options.app.log.warn(
-          { err: error },
-          'automation pass failed; persisted work remains recoverable'
-        )
+        options.app.log.warn({ err: error }, '自动化轮次失败；持久化的工作仍可恢复')
     },
     options.controls
   );

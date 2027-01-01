@@ -144,7 +144,7 @@ export function registerImportRoutes(app: FastifyInstance, options: ImportRoutes
       level: 'info',
       component: 'imports',
       name: 'import.ecosystem',
-      message: `Ecosystem import ${body.market}:${record.name}@${record.version} → ${record.status}`,
+      message: `生态导入 ${body.market}:${record.name}@${record.version} → ${record.status}`,
       requestId: request.id
     });
 
@@ -207,7 +207,7 @@ export function registerImportRoutes(app: FastifyInstance, options: ImportRoutes
       level: 'info',
       component: 'imports',
       name: 'import.inspected',
-      message: `Import ${record.source}:${record.name}@${record.version} → ${record.status}`,
+      message: `导入 ${record.source}:${record.name}@${record.version} → ${record.status}`,
       requestId: request.id
     });
     return reply.code(200).send(toPublic(record));

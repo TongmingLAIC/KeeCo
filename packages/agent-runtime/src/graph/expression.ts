@@ -19,13 +19,10 @@ export interface GraphExpressionScope {
   readonly locals?: ReadonlyMap<string, GraphValue>;
 }
 const unresolved = (): never => {
-  throw new GraphEvaluationError(
-    'graph_value_unresolved',
-    'graph reference or operand does not satisfy its contract'
-  );
+  throw new GraphEvaluationError('graph_value_unresolved', '图引用或操作数不满足其契约');
 };
 const invalid = (): never => {
-  throw new GraphEvaluationError('graph_expression_invalid', 'invalid graph expression');
+  throw new GraphEvaluationError('graph_expression_invalid', '无效的图表达式');
 };
 
 export function graphScalar(value: ScalarValue): GraphValue {

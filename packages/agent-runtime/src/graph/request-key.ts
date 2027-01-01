@@ -8,7 +8,7 @@ import { stableJSON } from './snapshot.js';
 /** A call within one node attempt, sharing its exact path and generation. */
 export function graphSequenceCallKey(requestKey: string, sequence: number): string {
   if (!Number.isSafeInteger(sequence) || sequence < 0 || sequence > 100_000)
-    throw new GraphDriverError('graph_state_invalid', 'Invalid graph call sequence');
+    throw new GraphDriverError('graph_state_invalid', '无效的图调用序列');
   return `${requestKey}:call:${sequence}`;
 }
 

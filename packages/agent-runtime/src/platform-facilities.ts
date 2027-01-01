@@ -91,7 +91,7 @@ export function setDefaultAgentRuntimeInvocationOrigin(
 export function requireDefaultAgentRuntimeInvocationOrigin(): AgentRuntimeInvocationOriginPort {
   if (!defaultInvocationOrigin) {
     throw new Error(
-      'agent_runtime_invocation_origin_unavailable: this host installed no async-context facility; establishing a model invocation origin is refused rather than tracked incorrectly'
+      'agent_runtime_invocation_origin_unavailable：此宿主未安装异步上下文设施；拒绝建立模型调用来源，以免错误追踪'
     );
   }
   return defaultInvocationOrigin;

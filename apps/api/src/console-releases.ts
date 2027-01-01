@@ -58,9 +58,9 @@ export const consoleScriptIntegrity = (bytes: Buffer) => 'sha256-' + hash(bytes)
 
 export async function consolePublisher(path: string): Promise<KeyObject> {
   const pem = await readFile(path, 'utf8');
-  if (!pem.startsWith('-----BEGIN PUBLIC KEY-----')) throw Error('Expected a public key PEM');
+  if (!pem.startsWith('-----BEGIN PUBLIC KEY-----')) throw Error('需要公钥 PEM');
   const key = createPublicKey(pem);
-  if (key.asymmetricKeyType !== 'ed25519') throw Error('Expected an Ed25519 public key');
+  if (key.asymmetricKeyType !== 'ed25519') throw Error('需要 Ed25519 公钥');
   return key;
 }
 
@@ -68,7 +68,7 @@ export async function consolePublisher(path: string): Promise<KeyObject> {
 export function verifyConsolePackage(bytes: Buffer, publisher: KeyObject): ConsoleRelease {
   const split = bytes.indexOf(10);
   if (bytes.length > maxBytes || split <= 0 || split > 512 * 1024)
-    throw Error('Invalid console package size');
+    throw Error('无效的控制台包大小');
   const header = bytes.subarray(0, split);
   const envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(header));
   const { payload, signature } = envelope;
@@ -80,7 +80,7 @@ export function verifyConsolePackage(bytes: Buffer, publisher: KeyObject): Conso
     !Buffer.from(JSON.stringify({ payload, signature })).equals(header) ||
     !verify(null, Buffer.from(JSON.stringify(payload)), publisher, Buffer.from(signature, 'base64'))
   )
-    throw Error('Untrusted console package signature');
+    throw Error('不受信任的控制台包签名');
   const metadata = manifest.parse(payload);
   const { packageKey, installationScope } = consoleProduct(metadata.key);
   const script = bytes.subarray(split + 1);
@@ -94,7 +94,7 @@ export function verifyConsolePackage(bytes: Buffer, publisher: KeyObject): Conso
     !script.subarray(0, prefix.length).equals(prefix) ||
     metadata.scriptIntegrity !== consoleScriptIntegrity(script)
   )
-    throw Error('Console script or identity mismatch');
+    throw Error('控制台脚本或身份不匹配');
   new Script(new TextDecoder('utf-8', { fatal: true }).decode(script), {
     filename: metadata.entry
   });
@@ -107,7 +107,7 @@ async function readConsolePackage(path: string, publisher: KeyObject, cache: Cac
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await file.stat({ bigint: true });
-    if (!stat.isFile() || stat.size > maxBytes) throw Error('Invalid console package file');
+    if (!stat.isFile() || stat.size > maxBytes) throw Error('无效的控制台包文件');
     const identity = [
       publisher.export({ type: 'spki', format: 'der' }).toString('base64'),
       stat.dev,
@@ -136,7 +136,7 @@ type Source = { directory: string; publicKey: string; operators?: readonly strin
 
 async function directories(root: string) {
   try {
-    if (!(await lstat(root)).isDirectory()) throw Error('Invalid console source directory');
+    if (!(await lstat(root)).isDirectory()) throw Error('无效的控制台源目录');
     return await readdir(root, { withFileTypes: true });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
@@ -163,7 +163,7 @@ export function openConsoleReleases(config?: Source, strict = false): ConsoleRel
         if (entry.name.startsWith('.')) continue;
         try {
           if (!entry.isDirectory() || !version.safeParse(entry.name).success)
-            throw Error('Invalid console release directory');
+            throw Error('无效的控制台发布目录');
           const dir = join(root, entry.name);
           const files = await directories(dir);
           const file = files[0];
@@ -172,18 +172,17 @@ export function openConsoleReleases(config?: Source, strict = false): ConsoleRel
             !file?.isFile() ||
             !/^[a-f0-9]{64}\.keeco-console$/.test(file.name)
           )
-            throw Error('Expected one content-addressed console package');
+            throw Error('需要一个内容寻址的控制台包');
           const digest = 'sha256:' + file.name.split('.')[0];
           if (pin && pin !== digest) continue;
           const release = await readConsolePackage(join(dir, file.name), publisher, cache);
           if (release.key !== key || release.version !== entry.name || release.digest !== digest)
-            throw Error('Console release path mismatch');
+            throw Error('控制台发布路径不匹配');
           releases.push(release);
           if (pin) return releases;
         } catch (error) {
           // A broken upgrade must not take a separately pinned, valid version offline.
-          if (strict)
-            throw Error('Invalid console release: ' + key + '/' + entry.name, { cause: error });
+          if (strict) throw Error('无效的控制台发布：' + key + '/' + entry.name, { cause: error });
         }
       }
     }

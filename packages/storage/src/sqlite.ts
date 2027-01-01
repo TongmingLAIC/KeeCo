@@ -876,7 +876,7 @@ export class SqliteDatabase {
    */
   setWriteReservation(bytes: number): void {
     if (!Number.isSafeInteger(bytes) || bytes < 0)
-      throw new TypeError('write reservation must be a non-negative safe integer');
+      throw new TypeError('写入预留必须是非负安全整数。');
     this.writeReservationBytes = bytes;
   }
 

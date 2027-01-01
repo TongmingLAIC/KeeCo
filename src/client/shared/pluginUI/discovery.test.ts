@@ -18,10 +18,12 @@ describe('shipped client contributions', () => {
   it('rejects duplicate owners and malformed declarations', () => {
     expect(() =>
       discover({ [path('x')]: { value: 1 }, ['../' + path('x')]: { value: 2 } })
-    ).toThrow(/Duplicate/);
+    ).toThrow(/贡献重复/);
     for (const invalid of [undefined, {}, { value: 1, order: NaN }])
       expect(() => discover({ [path('x')]: invalid })).toThrow(/session.panels.*x/);
-    expect(() => discover({ [path('x').replace('panels', 'home')]: { value: 1 } })).toThrow(/path/);
+    expect(() => discover({ [path('x').replace('panels', 'home')]: { value: 1 } })).toThrow(
+      /贡献路径无效/
+    );
   });
   it('allows removal and replacement of an exclusive provider without masking conflicts', () => {
     const read = (entries: Record<string, unknown>) =>
@@ -32,7 +34,7 @@ describe('shipped client contributions', () => {
     expect(() => read({ [path('a')]: { value: 1 }, [path('b')]: { value: 2 } })).toThrow(
       /one provider/
     );
-    expect(() => read({ [path('a')]: {} })).toThrow(/Invalid/);
+    expect(() => read({ [path('a')]: {} })).toThrow(/贡献无效/);
   });
   it('refuses ambiguous keys', () => {
     expect(() =>

@@ -1201,7 +1201,7 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
         actor: { type: 'human', id: 'u1' },
         now: new Date()
       })
-    ).rejects.toThrow('outside the event log');
+    ).rejects.toThrow('超出事件日志范围');
   });
 });
 

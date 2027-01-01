@@ -299,8 +299,7 @@ export class AcpAgentRole {
     /** Host-minted opaque admission handle (out-of-band, single connection). */
     admission?: { readonly handle: string };
   }): Promise<AcpAgentConnection> {
-    if (this.closed)
-      throw new RequestError(ACP_ERROR.ADMISSION_CLOSED, 'ACP agent role admission is closed');
+    if (this.closed) throw new RequestError(ACP_ERROR.ADMISSION_CLOSED, 'ACP Agent 角色准入已关闭');
     const admissionDeps = this.deps.admission ?? null;
     let admissionGrant: AcpAdmissionGrant | null = null;
     let principal: AcpTransportPrincipal | null = null;
@@ -309,7 +308,7 @@ export class AcpAgentRole {
         this.deps.observe?.observe({ kind: 'admission-refused', reason: 'admission-unavailable' });
         throw new RequestError(
           ACP_ERROR.FORBIDDEN,
-          'an admission handle was presented but no admission authority is wired (fail closed)',
+          '已提交准入句柄但未接入准入授权方（按失败关闭处理）',
           { reason: 'admission-unavailable' }
         );
       }
@@ -318,7 +317,7 @@ export class AcpAgentRole {
         this.deps.observe?.observe({ kind: 'admission-refused', reason: claimed.reason });
         throw RequestError.authRequired(
           { reason: claimed.reason },
-          `admission handle refused (${claimed.reason})`
+          `准入句柄被拒绝（${claimed.reason}）`
         );
       }
       admissionGrant = claimed.grant;
@@ -327,7 +326,7 @@ export class AcpAgentRole {
       this.deps.observe?.observe({ kind: 'admission-refused', reason: 'admission-required' });
       throw RequestError.authRequired(
         { reason: 'admission-required' },
-        'this adapter requires a host admission handle; a local stdio process is not a trusted principal by itself'
+        '此适配器需要宿主签发的准入句柄；本地 stdio 进程本身不是受信任主体'
       );
     }
     if (admissionGrant === null) {
@@ -338,13 +337,9 @@ export class AcpAgentRole {
         });
       } catch (error) {
         // Fail closed: an auth dependency failure refuses the whole connection.
-        throw new RequestError(
-          ACP_ERROR.FORBIDDEN,
-          'authentication dependency failed (fail closed)',
-          {
-            detail: error instanceof Error ? error.message : String(error)
-          }
-        );
+        throw new RequestError(ACP_ERROR.FORBIDDEN, '认证依赖失败（按失败关闭处理）', {
+          detail: error instanceof Error ? error.message : String(error)
+        });
       }
     }
     const revokeClaimedAdmission = (): void => {
@@ -354,7 +349,7 @@ export class AcpAgentRole {
     };
     if (this.closed) {
       revokeClaimedAdmission();
-      throw new RequestError(ACP_ERROR.ADMISSION_CLOSED, 'ACP agent role admission is closed');
+      throw new RequestError(ACP_ERROR.ADMISSION_CLOSED, 'ACP Agent 角色准入已关闭');
     }
     // Per-connection scope consistency: this role is bound to ONE
     // scoped run service; a principal from another tenant/workspace would
@@ -368,7 +363,7 @@ export class AcpAgentRole {
       revokeClaimedAdmission();
       throw new RequestError(
         ACP_ERROR.FORBIDDEN,
-        'connection principal belongs to another execution scope; this adapter serves one scoped run service',
+        '连接主体属于另一个执行作用域；此适配器只服务单个限定作用域的运行服务',
         { tenantId: bound.tenantId, workspaceId: bound.workspaceId }
       );
     }
@@ -405,7 +400,7 @@ export class AcpAgentRole {
             connectionId: record.connectionId,
             now: this.now()
           });
-          throw new RequestError(ACP_ERROR.ADMISSION_CLOSED, 'ACP agent role admission is closed');
+          throw new RequestError(ACP_ERROR.ADMISSION_CLOSED, 'ACP Agent 角色准入已关闭');
         }
         if (admissionGrant !== null && admissionDeps) {
           const boundAdmission = admissionDeps.authority.bind(
@@ -423,7 +418,7 @@ export class AcpAgentRole {
             });
             throw RequestError.authRequired(
               { reason: boundAdmission.reason },
-              `admission handle refused (${boundAdmission.reason})`
+              `准入句柄被拒绝（${boundAdmission.reason}）`
             );
           }
         }
@@ -489,7 +484,7 @@ export class AcpAgentRole {
         await this.deps.protocolStore.updateTurn({
           turnId: turn.turnId,
           state: 'refused',
-          failureDetail: 'bound run missing from ledger during recovery',
+          failureDetail: '恢复期间已绑定运行在账本中缺失',
           now: this.now()
         });
         refused += 1;
@@ -554,7 +549,7 @@ export class AcpAgentRole {
         return {
           outcome: 'refused',
           reason: 'history_run_missing',
-          message: `prior run ${turn.runId} of turn ${turn.turnSeq} is missing from the ledger; refusing to continue the session on a split store`
+          message: `回合 ${turn.turnSeq} 的先前运行 ${turn.runId} 在账本中缺失；拒绝在分裂的存储上继续该会话`
         };
       const reference = referenceOfRun(run);
       if (reference) references.push(reference);
@@ -566,8 +561,7 @@ export class AcpAgentRole {
       return {
         outcome: 'refused',
         reason: 'history_unavailable',
-        message:
-          'this session has prior runs but no run history authority is wired; refusing an empty-history continuation (fail closed)'
+        message: '此会话存在先前运行但未接入运行历史授权方；拒绝以空历史继续（按失败关闭处理）'
       };
     return { outcome: 'ready', references, digest: referencesDigest(references) };
   }
@@ -582,7 +576,7 @@ export class AcpAgentRole {
         turnId: turn.turnId,
         idempotencyKey: agentTurnSubmitKey(turn.sessionKey, turn.turnSeq),
         state: 'refused',
-        failureDetail: `recovery history refused (${history.reason}): ${history.message}`,
+        failureDetail: `恢复历史被拒绝（${history.reason}）：${history.message}`,
         now: this.now()
       });
       return 'refused';
@@ -615,8 +609,8 @@ export class AcpAgentRole {
         state: 'refused',
         failureDetail:
           submission.outcome === 'refused'
-            ? `recovery submission refused (${submission.reason}): ${submission.message}`
-            : 'recovery submit key exists with a different digest',
+            ? `恢复提交被拒绝（${submission.reason}）：${submission.message}`
+            : '恢复提交键已存在且摘要不同',
         now: this.now()
       });
       return 'refused';
@@ -670,7 +664,7 @@ export class AcpAgentRole {
   async close(): Promise<void> {
     this.closing ??= (async () => {
       this.closed = true;
-      this.abortController.abort(new Error('acp agent role closed'));
+      this.abortController.abort(new Error('acp Agent 角色已关闭'));
       // Abort-aware followers now throw their honest unknown-outcome errors
       // WHILE their SDK connections can still deliver the responses: wait for
       // the tracked handlers first (bounded — a wedged handler never hangs
@@ -745,13 +739,13 @@ export class AcpAgentConnection {
     if (!admission)
       throw RequestError.authRequired(
         { reason: 'admission-unavailable' },
-        'admission authority is gone (fail closed)'
+        '准入授权方已消失（按失败关闭处理）'
       );
     const check = admission.authority.revalidate(this.admissionHandle, this.record.connectionId);
     if (!check.ok)
       throw RequestError.authRequired(
         { reason: check.reason },
-        `admission no longer valid (${check.reason})`
+        `准入已不再有效（${check.reason}）`
       );
   }
 
@@ -773,7 +767,7 @@ export class AcpAgentConnection {
   /** Serves over an SDK-level stream (in-process loopback or prebuilt). */
   serve(stream: Stream): AgentConnection {
     if (this.markedClosed || this.role.isClosed())
-      throw new Error('acp agent connection: refusing to serve a closed connection');
+      throw new Error('acp Agent 连接：拒绝服务已关闭的连接');
     const app = this.buildApp();
     const sdk = app.connect(stream);
     this.sdk = sdk;
@@ -815,7 +809,7 @@ export class AcpAgentConnection {
     app.onRequest(methods.agent.authenticate, () => {
       throw new RequestError(
         RequestError.invalidRequest('').code,
-        'no authentication methods are advertised; the transport principal comes from the host handshake',
+        '未声明任何认证方式；传输主体来自宿主握手',
         { reason: 'no-auth-methods-advertised' }
       );
     });
@@ -829,14 +823,11 @@ export class AcpAgentConnection {
 
   private async handleInitialize(params: InitializeRequest): Promise<InitializeResponse> {
     if (this.initialized)
-      throw new RequestError(
-        RequestError.invalidRequest('').code,
-        'initialize already completed on this connection'
-      );
+      throw new RequestError(RequestError.invalidRequest('').code, '此连接上的 initialize 已完成');
     if (params.protocolVersion !== ACP_PROTOCOL_VERSION)
       throw new RequestError(
         RequestError.invalidRequest('').code,
-        `unsupported protocolVersion ${String(params.protocolVersion)}; this agent serves ${ACP_PROTOCOL_VERSION}`,
+        `不支持的 protocolVersion ${String(params.protocolVersion)}；此 Agent 提供 ${ACP_PROTOCOL_VERSION}`,
         { expected: ACP_PROTOCOL_VERSION, received: params.protocolVersion }
       );
     this.initialized = {
@@ -877,18 +868,11 @@ export class AcpAgentConnection {
 
   private requireInitialized(): void {
     if (!this.initialized)
-      throw new RequestError(
-        ACP_ERROR.UNINITIALIZED,
-        'initialize must complete before session methods'
-      );
+      throw new RequestError(ACP_ERROR.UNINITIALIZED, '必须先完成 initialize 才能调用会话方法');
   }
 
   private requirePrincipal(): AcpTransportPrincipal {
-    if (!this.principal)
-      throw RequestError.authRequired(
-        {},
-        'this connection has no authenticated principal; sessions are refused'
-      );
+    if (!this.principal) throw RequestError.authRequired({}, '此连接没有已认证主体；拒绝会话操作');
     return this.principal;
   }
 
@@ -901,10 +885,10 @@ export class AcpAgentConnection {
     try {
       decision = await this.deps.authorization.authorize(principal, operation);
     } catch {
-      throw new RequestError(ACP_ERROR.FORBIDDEN, 'authorization dependency failed (fail closed)');
+      throw new RequestError(ACP_ERROR.FORBIDDEN, '授权依赖失败（按失败关闭处理）');
     }
     if (!decision.allowed)
-      throw new RequestError(ACP_ERROR.FORBIDDEN, 'operation forbidden by policy', {
+      throw new RequestError(ACP_ERROR.FORBIDDEN, '策略禁止此操作', {
         code: decision.code
       });
   }
@@ -927,13 +911,13 @@ export class AcpAgentConnection {
     if (typeof params.cwd !== 'string' || !isAbsolutePath(params.cwd))
       throw RequestError.invalidParams(
         { field: 'cwd' },
-        `cwd must be an absolute path, got ${JSON.stringify(params.cwd)}`
+        `cwd 必须是绝对路径，实际为 ${JSON.stringify(params.cwd)}`
       );
     for (const directory of params.additionalDirectories ?? [])
       if (!isAbsolutePath(directory))
         throw RequestError.invalidParams(
           { field: 'additionalDirectories' },
-          `additionalDirectories entries must be absolute, got ${JSON.stringify(directory)}`
+          `additionalDirectories 的条目必须是绝对路径，实际为 ${JSON.stringify(directory)}`
         );
     const sessionId = this.role.mintSessionId(acpScopeKey(this.scopeOf(principal)));
     const sessionKey = `a:${sessionId}`;
@@ -952,7 +936,7 @@ export class AcpAgentConnection {
       now: this.now()
     });
     if (outcome.outcome === 'exists')
-      throw RequestError.internalError({}, 'session id collision; refusing to reuse');
+      throw RequestError.internalError({}, '会话 ID 冲突；拒绝复用');
     this.liveSessions.set(sessionId, { sessionKey, activeTurnId: null });
     return { sessionId };
   }
@@ -982,7 +966,7 @@ export class AcpAgentConnection {
     if (!this.deps.history)
       throw new RequestError(
         RequestError.invalidRequest('').code,
-        'session/load requires the run history authority; this adapter does not advertise loadSession',
+        'session/load 需要运行历史授权方；此适配器未声明 loadSession',
         { reason: 'history-projection-unavailable' }
       );
     const session = await this.deps.protocolStore.findSession({
@@ -999,7 +983,7 @@ export class AcpAgentConnection {
     if (params.cwd !== session.cwd)
       throw RequestError.invalidParams(
         { field: 'cwd' },
-        'session/load cwd must match the session cwd'
+        'session/load 的 cwd 必须与会话的 cwd 一致'
       );
     const adopt = await this.deps.protocolStore.adoptSession({
       sessionKey: session.sessionKey,
@@ -1022,7 +1006,7 @@ export class AcpAgentConnection {
       if (!run)
         throw new RequestError(
           ACP_ERROR.UNKNOWN_OUTCOME,
-          `session/load: prior run ${turn.runId} is missing from the ledger; refusing to replay a split store`,
+          `session/load：先前运行 ${turn.runId} 在账本中缺失；拒绝重放分裂的存储`,
           { turnId: turn.turnId }
         );
       const reference = referenceOfRun(run);
@@ -1035,7 +1019,7 @@ export class AcpAgentConnection {
       if (!projection.ok)
         throw new RequestError(
           ACP_ERROR.UNKNOWN_OUTCOME,
-          `session/load: history projection refused (${projection.reason}): ${projection.message}`,
+          `session/load：历史投影被拒绝（${projection.reason}）：${projection.message}`,
           { reason: projection.reason, turnId: turn.turnId }
         );
       for (const entry of projection.value.entries)
@@ -1109,7 +1093,7 @@ export class AcpAgentConnection {
     if (params.cwd !== session.cwd)
       throw RequestError.invalidParams(
         { field: 'cwd' },
-        'session/resume cwd must match the session cwd'
+        'session/resume 的 cwd 必须与会话的 cwd 一致'
       );
     const adopt = await this.deps.protocolStore.adoptSession({
       sessionKey: session.sessionKey,
@@ -1187,7 +1171,7 @@ export class AcpAgentConnection {
     this.requireInitialized();
     const principal = this.requirePrincipal();
     if (this.role.isClosed())
-      throw new RequestError(ACP_ERROR.ADMISSION_CLOSED, 'ACP agent role admission is closed');
+      throw new RequestError(ACP_ERROR.ADMISSION_CLOSED, 'ACP Agent 角色准入已关闭');
     const session = await this.requireOwnedSession(params.sessionId);
     // Revalidated on EVERY prompt — never once per session.
     await this.requireAuthorized(principal, {
@@ -1221,7 +1205,7 @@ export class AcpAgentConnection {
     if (claim.outcome === 'busy')
       throw new RequestError(
         ACP_ERROR.SESSION_BUSY,
-        'this session already has an open turn; ACP prompt turns are serial',
+        '此会话已有进行中的回合；ACP 提示回合是串行的',
         { openTurnId: claim.openTurn.turnId }
       );
     const turn = claim.record;
@@ -1260,14 +1244,13 @@ export class AcpAgentConnection {
       await this.deps.protocolStore.updateTurn({
         turnId: turn.turnId,
         state: 'refused',
-        failureDetail: `history refused (${history.reason}): ${history.message}`,
+        failureDetail: `历史被拒绝（${history.reason}）：${history.message}`,
         now: this.now()
       });
-      throw new RequestError(
-        ACP_ERROR.SUBMISSION_REFUSED,
-        `run history refused (${history.reason})`,
-        { reason: history.reason, detail: history.message }
-      );
+      throw new RequestError(ACP_ERROR.SUBMISSION_REFUSED, `运行历史被拒绝（${history.reason}）`, {
+        reason: history.reason,
+        detail: history.message
+      });
     }
     // Persist the PREPARED history digest before submitting:
     // a crash between here and the run binding retries with these exact facts.
@@ -1294,12 +1277,12 @@ export class AcpAgentConnection {
       await this.deps.protocolStore.updateTurn({
         turnId: turn.turnId,
         state: 'refused',
-        failureDetail: `submission refused (${submission.reason}): ${submission.message}`,
+        failureDetail: `提交被拒绝（${submission.reason}）：${submission.message}`,
         now: this.now()
       });
       throw new RequestError(
         ACP_ERROR.SUBMISSION_REFUSED,
-        `run submission refused (${submission.reason})`,
+        `运行提交被拒绝（${submission.reason}）`,
         { reason: submission.reason }
       );
     }
@@ -1307,13 +1290,10 @@ export class AcpAgentConnection {
       await this.deps.protocolStore.updateTurn({
         turnId: turn.turnId,
         state: 'refused',
-        failureDetail: 'submit key exists with a different digest',
+        failureDetail: '提交键已存在且摘要不同',
         now: this.now()
       });
-      throw new RequestError(
-        ACP_ERROR.IDEMPOTENCY_CONFLICT,
-        'turn submit key exists with a different digest'
-      );
+      throw new RequestError(ACP_ERROR.IDEMPOTENCY_CONFLICT, '回合提交键已存在且摘要不同');
     }
     const run = submission.run;
     await this.deps.protocolStore.updateTurn({
@@ -1333,9 +1313,7 @@ export class AcpAgentConnection {
     } catch (error) {
       throw new RequestError(
         ACP_ERROR.UNKNOWN_OUTCOME,
-        `turn projection failed after the durable accept: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        `持久接受后回合投影失败：${error instanceof Error ? error.message : String(error)}`,
         { runId: run.id, sessionKey: session.sessionKey, turnSeq: turn.turnSeq }
       );
     }
@@ -1347,13 +1325,13 @@ export class AcpAgentConnection {
       // cannot claim an outcome it does not know. Recovery settles the turn.
       throw new RequestError(
         ACP_ERROR.UNKNOWN_OUTCOME,
-        'adapter closing mid-turn; the run continues in the run ledger and the session can be resumed',
+        '适配器在回合中途关闭；运行将继续保留在运行账本中，会话可恢复',
         { runId: run.id, sessionKey: session.sessionKey, turnSeq: turn.turnSeq }
       );
     }
     const settledRun = outcome.run;
     const finalText =
-      settledRun.output ?? (settledRun.failure ? `run failed: ${settledRun.failure.message}` : '');
+      settledRun.output ?? (settledRun.failure ? `运行失败：${settledRun.failure.message}` : '');
     for (const chunk of chunkOutput(finalText))
       await this.emitUpdate(sessionId, {
         sessionUpdate: 'agent_message_chunk',
@@ -1507,7 +1485,7 @@ export class AcpAgentConnection {
           /* peer already went away */
         }
         try {
-          await owned.input.cancel(new Error(`acp connection closed: ${reason}`));
+          await owned.input.cancel(new Error(`acp 连接已关闭：${reason}`));
         } catch {
           /* already cancelled */
         }

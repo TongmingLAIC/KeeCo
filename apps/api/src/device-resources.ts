@@ -648,7 +648,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
             firstProgressMs,
             lastProgressMs
           },
-          'Device model call failed'
+          '设备模型调用失败'
         );
         if (!streaming) {
           if (error instanceof ResourceError) throw error;

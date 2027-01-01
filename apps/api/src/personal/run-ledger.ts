@@ -259,7 +259,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
                 ? { name: error.name, message: error.message, stack: error.stack }
                 : String(error)
           },
-          'personal-local catalog route refresh failed'
+          'personal-local 目录路由刷新失败'
         );
       });
     };
@@ -374,9 +374,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
             onReleased: (runId) => {
               void d
                 .releaseComputerRun?.(runId)
-                .catch((err: unknown) =>
-                  app.log.warn({ err }, 'Failed to release live desktop control')
-                );
+                .catch((err: unknown) => app.log.warn({ err }, '释放实时桌面控制失败'));
               sessionKick();
             },
             onCapacityAvailable: sessionKick,
@@ -635,7 +633,7 @@ export async function composeRunRouting(
       d.sessionLoop?.kick();
       if (d.bridge !== undefined) {
         void d.bridge.router.route(runId).catch((error: unknown) => {
-          app.log.warn(error, `personal-local bridge route after submit failed for ${runId}`);
+          app.log.warn(error, `提交后 ${runId} 的 personal-local 桥接路由失败`);
         });
       }
     });

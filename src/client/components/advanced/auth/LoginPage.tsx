@@ -210,7 +210,7 @@ export function LoginPage({
     const result = await login(email, password, remember);
     const candidates = loginActivationCandidates(result);
     if (!candidates) {
-      throw new Error('login returned no activation candidate');
+      throw new Error('登录未返回激活候选。');
     }
     navigate(AUTH_PROCESSING_PATH, {
       replace: true,
@@ -224,7 +224,7 @@ export function LoginPage({
     );
     const candidates = loginActivationCandidates(result);
     if (!candidates) {
-      throw new Error('login returned no activation candidate');
+      throw new Error('登录未返回激活候选。');
     }
     navigate(AUTH_PROCESSING_PATH, {
       replace: true,

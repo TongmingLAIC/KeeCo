@@ -29,7 +29,7 @@ const dedupe = globSync('packages/plugins/src/modules/**/client/vite.dedupe.json
     !Array.isArray(packages) ||
     !packages.every((value) => typeof value === 'string' && value.length)
   )
-    throw new Error('Invalid dedupe list: ' + file);
+    throw new Error('无效的 dedupe 列表：' + file);
   return packages as string[];
 });
 function consoleBoundary() {
@@ -130,9 +130,7 @@ export default defineConfig(() => {
       throw new Error();
   } catch {
     // YAML parser errors can include complete lines containing credentials.
-    throw new Error(
-      'Cannot read the KeeCo service YAML; check server.host/port and dev.ui.upstream.'
-    );
+    throw new Error('无法读取 KeeCo 服务 YAML；请检查 server.host/port 和 dev.ui.upstream。');
   }
   const host = (settings.server?.host ?? '127.0.0.1').replace(/^0\.0\.0\.0$/, '127.0.0.1');
   const port = settings.server?.port ?? 4310;

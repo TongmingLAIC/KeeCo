@@ -211,7 +211,7 @@ function nativeToolFailure(error: unknown): { code: string; message: string } {
     });
     return {
       code: 'invalid_tool_input',
-      message: `invalid arguments: ${violations.join('; ')}. Supply correct parameters before retrying.`
+      message: `参数无效：${violations.join('; ')}。请在重试前提供正确参数。`
     };
   }
   return {

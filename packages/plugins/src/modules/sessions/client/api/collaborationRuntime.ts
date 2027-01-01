@@ -117,7 +117,7 @@ export class CollaborationRuntimeChannel {
       }, commandTimeoutMs);
       this.pending.set(id, { resolve, reject, timer, envelope });
       try {
-        if (this.socket?.readyState !== WebSocket.OPEN) throw new Error('socket is not open');
+        if (this.socket?.readyState !== WebSocket.OPEN) throw new Error('socket 尚未打开。');
         this.socket.send(JSON.stringify(envelope));
       } catch {
         globalThis.clearTimeout(timer);

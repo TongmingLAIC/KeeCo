@@ -76,16 +76,15 @@ export function outboundTurnDigest(input: {
 export function promptTextOf(
   prompt: readonly ContentBlock[]
 ): { ok: true; text: string } | { ok: false; reason: string } {
-  if (prompt.length === 0) return { ok: false, reason: 'empty prompt' };
+  if (prompt.length === 0) return { ok: false, reason: '提示词为空' };
   const texts: string[] = [];
   for (const block of prompt) {
-    if (block.type !== 'text')
-      return { ok: false, reason: `unsupported prompt block type "${block.type}"` };
+    if (block.type !== 'text') return { ok: false, reason: `不支持的提示块类型 "${block.type}"` };
     texts.push(block.text);
   }
   const text = texts.join('\n');
   if (text.length > ACP_PROMPT_CHAR_LIMIT)
-    return { ok: false, reason: `prompt exceeds ${ACP_PROMPT_CHAR_LIMIT} characters` };
+    return { ok: false, reason: `提示词超过 ${ACP_PROMPT_CHAR_LIMIT} 个字符` };
   return { ok: true, text };
 }
 
@@ -112,9 +111,7 @@ export function wireStopReason(reason: AcpStopReason): StopReason {
 
 export function chunkOutput(text: string, chunkChars = ACP_OUTPUT_CHUNK_CHARS): string[] {
   if (!Number.isSafeInteger(chunkChars) || chunkChars < 1)
-    throw new RangeError(
-      `chunkOutput: chunkChars must be a positive safe integer, got ${chunkChars}`
-    );
+    throw new RangeError(`chunkOutput：chunkChars 必须是正安全整数，实际为 ${chunkChars}`);
   if (text.length === 0) return [];
   const chunks: string[] = [];
   for (let offset = 0; offset < text.length; offset += chunkChars)
@@ -150,7 +147,7 @@ export class BoundedQueue<T> {
 
   constructor(readonly capacity: number) {
     if (!Number.isInteger(capacity) || capacity < 1)
-      throw new Error(`BoundedQueue capacity must be a positive integer, got ${capacity}`);
+      throw new Error(`BoundedQueue 容量必须是正整数，实际为 ${capacity}`);
   }
 
   get size(): number {
@@ -158,7 +155,7 @@ export class BoundedQueue<T> {
   }
 
   async push(item: T): Promise<void> {
-    if (this.closed) throw this.failed ? this.failure : new Error('queue closed');
+    if (this.closed) throw this.failed ? this.failure : new Error('队列已关闭');
     if (this.waiters.length > 0) {
       const waiter = this.waiters.shift();
       waiter?.resolve({ value: item, done: false });
@@ -167,7 +164,7 @@ export class BoundedQueue<T> {
     while (this.items.length >= this.capacity && !this.closed) {
       await new Promise<void>((resolve) => this.pushWaiters.push(resolve));
     }
-    if (this.closed) throw this.failed ? this.failure : new Error('queue closed');
+    if (this.closed) throw this.failed ? this.failure : new Error('队列已关闭');
     this.items.push(item);
   }
 

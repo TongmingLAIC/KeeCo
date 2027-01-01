@@ -1174,7 +1174,7 @@ export class SqlRunStore {
     now: Date
   ): Promise<ExtendRunBudgetResult> {
     if (!Number.isFinite(minRunDeadlineMs) || minRunDeadlineMs <= 0)
-      throw new TypeError('extendRunBudget: minRunDeadlineMs must be a positive finite number');
+      throw new TypeError('extendRunBudget：minRunDeadlineMs 必须是正有限数值');
     return this.writeRun(runId, async (tx): Promise<ExtendRunBudgetResult> => {
       const row = await this.lockRun(tx, runId);
       if (!row) return { outcome: 'rejected', reason: 'run-missing' };
@@ -1389,7 +1389,7 @@ export class SqlRunStore {
       if (error instanceof SessionRunAdmissionError)
         throw new StorageEngineError(
           'engine_expectation_failed',
-          'The retained binding evidence changed before the Run committed'
+          '保留的绑定证据在运行提交前发生了变化'
         );
       throw error;
     }
@@ -1837,7 +1837,7 @@ export class SqlRunStore {
 
   async claimWorkflowOperation(claim: DispatchClaim, operation: WorkflowOperation) {
     const { run, call, attempt } = claim;
-    const stale = new Error('workflow dispatch expired');
+    const stale = new Error('工作流调度已过期');
     try {
       return await this.writeRun(run.id, async (tx) => {
         await this.lockRow(tx, 'agent_attempts', attempt.id);
@@ -2443,7 +2443,7 @@ export class SqlRunStore {
             json({
               code: 'budget_exhausted',
               message:
-                'Run deadline expired while awaiting tool approval; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
+                '等待工具审批期间运行截止时间已过；请声明更大的 submission.budget.runDeadlineMs 让此通道继续运行'
             }),
             now,
             runId
@@ -2747,7 +2747,7 @@ export class SqlRunStore {
     answer?: RespondConnectionRequestInput
   ): Promise<RunConnectionRequestRecord | null> {
     const reference = input.reference;
-    const stale = new Error('connection preparation expired');
+    const stale = new Error('连接准备已过期');
     // The preparation, read again with the clock at that point, must still
     // stand once the request is written, or nothing is.
     const live = async (tx: StorageTransaction, runDeadline: string) => {
@@ -2885,7 +2885,7 @@ export class SqlRunStore {
     connectionId: string,
     account: RunConnectionAccount
   ): Promise<boolean> {
-    const stale = new Error('connection preparation expired');
+    const stale = new Error('连接准备已过期');
     try {
       return await this.writeRun(reference.runId, async (tx) => {
         if (!(await this.lockNativeRun(tx, reference.runId))) return false;
@@ -3031,7 +3031,7 @@ export class SqlRunStore {
   }
 
   async bindRunConnection(input: BindRunConnectionInput): Promise<RunConnectionSelection | null> {
-    const stale = new Error('run connection dispatch expired');
+    const stale = new Error('运行连接调度已过期');
     try {
       const result = await this.writeRun(input.runId, async (tx) => {
         let fence: () => Promise<boolean>;

@@ -28,7 +28,7 @@ it('selects priority within a cell and sorts winners by order then their registr
   const remove = core.add(entry('list', 'a', { value: 'winner' }));
   core.add(entry('list', 'first', { order: -1 }));
   expect(core.select(handle).map((value) => value.value)).toEqual(['first', 'b', 'winner']);
-  expect(() => core.add(entry('list', 'a'))).toThrow('priority');
+  expect(() => core.add(entry('list', 'a'))).toThrow('该优先级已注册插槽候选');
   remove();
   expect(core.select(handle).map((value) => value.value)).toEqual(['first', 'shadow', 'b']);
 });
@@ -44,7 +44,7 @@ it('requires an eligible installation before comparing overlapping providers', (
       source: { ...source, installationId: 'two' }
     })
   );
-  expect(() => core.select(handle, { entryKey: 'pdf' })).toThrow('provider selection');
+  expect(() => core.select(handle, { entryKey: 'pdf' })).toThrow('需要选择插槽提供方：viewer');
   expect(
     core.select(handle, { entryKey: 'pdf', installationId: 'one' }).map((value) => value.value)
   ).toEqual(['a']);
@@ -57,7 +57,7 @@ it('uses single semantics independent of contribution IDs', () => {
   core.add(entry('single', 'a', { priority: 3 }));
   core.add(entry('single', 'b'));
   expect(core.select(handle).map((value) => value.value)).toEqual(['b']);
-  expect(() => core.add(entry('single', 'c'))).toThrow('priority');
+  expect(() => core.add(entry('single', 'c'))).toThrow('该优先级已注册插槽候选');
 });
 
 it('keeps shipped binding keys distinct from backend installation identities', () => {
@@ -75,7 +75,7 @@ it('keeps shipped binding keys distinct from backend installation identities', (
     })
   );
   core.add(entry('viewer', 'installed', { key: 'pdf' }));
-  expect(() => core.select(handle, { entryKey: 'pdf' })).toThrow('provider selection');
+  expect(() => core.select(handle, { entryKey: 'pdf' })).toThrow('需要选择插槽提供方：viewer');
   expect(
     core.select(handle, { entryKey: 'pdf', bundledPluginKey: 'office' }).map((value) => value.value)
   ).toEqual(['bundled']);
@@ -105,8 +105,8 @@ it('waits for declarations, releases effects on collapse and reinjects only for 
   expect(core.snapshot()).toEqual([]);
   const second = core.declare({ name: 'list', kind: 'list', scope: 'root' });
   expect(effect).toHaveBeenCalledTimes(2);
-  expect(() => core.select(first.handle)).toThrow('no longer owned');
-  expect(() => core.select({ ...second.handle })).toThrow('no longer owned');
+  expect(() => core.select(first.handle)).toThrow('插槽渲染句柄不再被拥有');
+  expect(() => core.select({ ...second.handle })).toThrow('插槽渲染句柄不再被拥有');
   stop();
   stop();
   second.dispose();
@@ -130,7 +130,7 @@ it('keeps children while a parent is shadowed and recursively retires them when 
   expect(core.select(root.handle)[0]?.id).toBe('replacement');
   expect(core.isLive(child.handle)).toBe(true);
   expect(() => core.declare({ name: 'child', kind: 'list', scope: 'root' })).toThrow(
-    'already declared'
+    '插槽已声明：child'
   );
   remove();
   expect(aborted).toHaveBeenCalledOnce();
@@ -153,15 +153,13 @@ it('clears all candidates even if an effect cleanup throws', () => {
 
 it('preserves legacy identity ordering and rejects undeclared or invalid native contributions', () => {
   const core = new SlotCore<string>();
-  expect(() => core.add(entry('list', 'a'))).toThrow('not declared');
+  expect(() => core.add(entry('list', 'a'))).toThrow('插槽未声明：list');
   const { handle } = core.declare({ name: 'list', kind: 'list', scope: 'root' });
-  expect(() => core.add(entry('list', 'a', { priority: NaN }))).toThrow('ordering');
+  expect(() => core.add(entry('list', 'a', { priority: NaN }))).toThrow('无效的插槽顺序');
   core.add(entry('list', 'z', { legacy: true }));
   core.add(entry('list', 'a', { legacy: true }));
   expect(core.select(handle).map((value) => value.value)).toEqual(['a', 'z']);
-  expect(() => core.add(entry('another-slot', 'a', { legacy: true }))).toThrow(
-    'already registered'
-  );
+  expect(() => core.add(entry('another-slot', 'a', { legacy: true }))).toThrow('UI 贡献已注册');
 });
 
 it('runs nested injections once and releases cleanup returned after a reentrant owner removal', () => {

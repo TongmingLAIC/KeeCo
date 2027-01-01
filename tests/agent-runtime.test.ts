@@ -199,7 +199,7 @@ describe('domain rules', () => {
     expect(validateToolArguments(schema, { text: 42 })).toContain('text');
     expect(validateToolArguments(schema, { text: 'hi', count: 'many' })).toContain('count');
     expect(validateToolArguments(schema, { text: 'hi', count: 'many' })).toContain(
-      'Supply correct parameters before retrying'
+      '请在重试前提供正确参数'
     );
     const coerced = coerceToolArguments(
       {

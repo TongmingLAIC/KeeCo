@@ -108,13 +108,13 @@ export function parseTaskProfile(text: string): TaskProfileParseResult {
     return {
       ok: false,
       code: 'profile_missing',
-      message: 'the document carries no browser-task-profile block'
+      message: '文档不包含 browser-task-profile 块'
     };
   if (blocks.length > 1)
     return {
       ok: false,
       code: 'profile_ambiguous',
-      message: 'the document carries more than one browser-task-profile block'
+      message: '文档包含多个 browser-task-profile 块'
     };
   let raw: unknown;
   try {
@@ -244,27 +244,27 @@ export function validateTaskFlowOffline(profile: BrowserTaskProfile): OfflineVal
       findings.push({
         severity: 'error',
         code: 'flow_parameter_duplicate',
-        detail: `duplicate parameter name ${parameter.name}`
+        detail: `参数名重复：${parameter.name}`
       });
     names.add(parameter.name);
     if (!parameter.required && parameter.defaultValue === undefined)
       findings.push({
         severity: 'warning',
         code: 'flow_parameter_no_default',
-        detail: `optional parameter ${parameter.name} has no default value`
+        detail: `可选参数 ${parameter.name} 没有默认值`
       });
   }
   if (profile.preconditions.length === 0)
     findings.push({
       severity: 'warning',
       code: 'flow_no_preconditions',
-      detail: 'the flow declares no preconditions'
+      detail: '流程未声明任何前置条件'
     });
   if (profile.takeoverPoints.length === 0)
     findings.push({
       severity: 'warning',
       code: 'flow_no_takeover_point',
-      detail: 'the flow declares no failure takeover points'
+      detail: '流程未声明任何失败接管点'
     });
   return { passed: !findings.some((finding) => finding.severity === 'error'), findings };
 }

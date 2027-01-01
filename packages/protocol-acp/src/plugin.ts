@@ -132,7 +132,7 @@ export class AcpProtocolService extends Service {
   /** Client half; throws explicitly when the registry was not provided. */
   get client(): AcpClientRole {
     if (!this.clientRole)
-      throw new Error('acp protocol plugin: client role is inactive (no external agent registry)');
+      throw new Error('acp 协议插件：客户端角色未激活（缺少外部 Agent 注册表）');
     return this.clientRole;
   }
 
@@ -191,9 +191,7 @@ export function defineAcpProtocolPlugin(
   if (!deps.runService) missing.push('runService');
   if (!deps.runStore) missing.push('runStore');
   if (missing.length > 0)
-    throw new Error(
-      `acp protocol plugin: refusing activation, missing deps: ${missing.join(', ')}`
-    );
+    throw new Error(`acp 协议插件：拒绝激活，缺少依赖：${missing.join(', ')}`);
   return {
     name: 'keeco-protocol-acp',
     apply(ctx) {

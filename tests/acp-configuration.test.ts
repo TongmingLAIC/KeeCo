@@ -83,7 +83,7 @@ describe('ACP configuration across real peer stdio', () => {
         peerId: 'fixture',
         sessionId: h.sessionId
       })
-    ).rejects.toThrow('Unknown');
+    ).rejects.toThrow('未知');
   });
   it.each(['reject', 'timeout', 'exit'])(
     'keeps %s distinct from confirmation and never replays the request',
@@ -128,21 +128,21 @@ describe('ACP configuration across real peer stdio', () => {
     );
     await expect(
       unsupported.connection.setConfiguration(unsupported.sessionId, 'model', 'fast')
-    ).rejects.toThrow('Unsupported');
+    ).rejects.toThrow('不支持');
     const h = await setup('race');
     await expect(h.connection.setConfiguration(h.sessionId, 'model', 'invented')).rejects.toThrow(
-      'Unsupported'
+      '不支持'
     );
     const first = h.connection.setConfiguration(h.sessionId, 'model', 'careful');
     await expect(h.connection.setConfiguration(h.sessionId, 'model', 'fast')).rejects.toThrow(
-      'in progress'
+      '正在进行中'
     );
     await first;
     h.denied.add('outbound-config-write');
     await expect(h.connection.setConfiguration(h.sessionId, 'model', 'fast')).rejects.toThrow(
-      'denied'
+      '被拒绝'
     );
     h.denied.add('outbound-config-read');
-    await expect(h.connection.configuration(h.sessionId)).rejects.toThrow('denied');
+    await expect(h.connection.configuration(h.sessionId)).rejects.toThrow('被拒绝');
   });
 });

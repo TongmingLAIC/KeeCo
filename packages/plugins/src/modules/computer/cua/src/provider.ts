@@ -582,7 +582,7 @@ export class CuaProvider implements Provider {
       frame.transformRevision !== action.transformRevision ||
       session.transformRevision !== action.transformRevision
     )
-      throw interactionError('observation_stale', 'display frame is no longer current', false);
+      throw interactionError('observation_stale', '显示帧已不再是最新的。', false);
     if (session.desktop && envelope.initiator === 'human' && frame.displayOnly && frame.captureId) {
       // The native host checks the actual displayed frame's hit target again at input time.
       const observationId = newEntityId();
@@ -937,7 +937,7 @@ export class CuaProvider implements Provider {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
     // An app-scoped resource never falls back to capturing the whole desktop.
-    throw interactionError('target_changed', 'application window is not ready', true);
+    throw interactionError('target_changed', '应用窗口尚未就绪。', true);
   }
 
   private async focusWindow(session: ResourceSession): Promise<void> {
@@ -964,7 +964,7 @@ export class CuaProvider implements Provider {
 
   private requireSession(resourceId: string): ResourceSession {
     const session = this.sessions.get(resourceId);
-    if (!session) throw interactionError('target_changed', 'no live cua session', false);
+    if (!session) throw interactionError('target_changed', '没有活跃的 cua 会话。', false);
     return session;
   }
 
@@ -981,11 +981,7 @@ export class CuaProvider implements Provider {
       // These driver refusals happen before posting any pixel input. Require
       // a fresh frame; never treat them as a delivered or replayable effect.
       if (/"code"\s*:\s*"(?:px_capture_unavailable|px_frame_mismatch)"/.test(result.message))
-        throw interactionError(
-          'observation_stale',
-          'native input requires a fresh window capture',
-          false
-        );
+        throw interactionError('observation_stale', '原生输入需要新的窗口捕获。', false);
       if (
         typeof args.desktop_id === 'string' &&
         args.human === false &&
@@ -1393,7 +1389,7 @@ export class CuaProvider implements Provider {
     switch (action.kind) {
       case 'switch_page':
       case 'respond_dialog':
-        throw interactionError('capability_unavailable', 'browser action on native window', false);
+        throw interactionError('capability_unavailable', '原生窗口上的浏览器操作不受支持。', false);
       case 'activate': {
         const descriptor = this.descriptorOf(session, action.target.targetRef);
         const result = await send(
@@ -1463,7 +1459,7 @@ export class CuaProvider implements Provider {
       case 'scroll': {
         const capture = action.at ? session.captures.get(action.at.frameRef) : undefined;
         if (action.at && (!capture || (capture.windowId === null && !session.desktop)))
-          throw interactionError('target_changed', 'frame not live', false);
+          throw interactionError('target_changed', '帧已不再活跃。', false);
         const target =
           action.at && capture
             ? {
@@ -1516,7 +1512,7 @@ export class CuaProvider implements Provider {
       case 'pointer': {
         const capture = session.captures.get(action.frameRef);
         if (!capture || (capture.windowId === null && !session.desktop))
-          throw interactionError('target_changed', 'frame not live', false);
+          throw interactionError('target_changed', '帧已不再活跃。', false);
         const result = await send(
           'click',
           {
@@ -1535,7 +1531,7 @@ export class CuaProvider implements Provider {
       case 'drag': {
         const capture = session.captures.get(action.frameRef);
         if (!capture || (capture.windowId === null && !session.desktop))
-          throw interactionError('target_changed', 'frame not live', false);
+          throw interactionError('target_changed', '帧已不再活跃。', false);
         const result = await send(
           'drag',
           {
@@ -1559,7 +1555,7 @@ export class CuaProvider implements Provider {
 
   private descriptorOf(session: ResourceSession, targetRef: string): ElementDescriptor {
     const entry = session.elements.get(targetRef);
-    if (!entry) throw interactionError('target_changed', 'element ref not live', false);
+    if (!entry) throw interactionError('target_changed', '元素引用已不再活跃。', false);
     return entry.descriptor;
   }
 }

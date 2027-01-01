@@ -16,7 +16,7 @@ export function serveKernelEntries(
   routes.connect({
     add(route) {
       const { operation } = route;
-      if (entries.has(operation)) throw new Error(`entry ${operation} belongs to the host`);
+      if (entries.has(operation)) throw new Error(`条目 ${operation} 属于宿主`);
       const entry = trustedRouteEntry<CallSource>(route, {
         payload: z
           .record(z.string(), z.unknown())

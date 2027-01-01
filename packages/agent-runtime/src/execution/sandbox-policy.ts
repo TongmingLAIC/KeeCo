@@ -233,7 +233,7 @@ export function verifiedAdapter(
   if (!capabilities.osIsolation || capabilities.adapter === 'none')
     throw new IsolationPolicyError(
       'isolation_unavailable',
-      `no verified OS isolation adapter on ${capabilities.platform}; untrusted execution is refused`
+      `在 ${capabilities.platform} 上没有经过验证的操作系统隔离适配器；拒绝不受信任的执行`
     );
   return capabilities.adapter;
 }
@@ -261,14 +261,14 @@ export function canonicalDenyPath(path: string): string {
 
 export function canonicalExistingPath(path: string, field: string): string {
   if (!existsSync(path)) {
-    throw new IsolationPolicyError('invalid_path', `${field} does not exist: ${path}`);
+    throw new IsolationPolicyError('invalid_path', `${field} 不存在：${path}`);
   }
   try {
     return realpathSync(path);
   } catch (error) {
     throw new IsolationPolicyError(
       'invalid_path',
-      `${field} could not be canonicalized: ${error instanceof Error ? error.message : 'error'}`
+      `${field} 无法规范化：${error instanceof Error ? error.message : 'error'}`
     );
   }
 }
@@ -318,7 +318,7 @@ export interface ConfineSeatbeltParams {
 
 function assertTcpPort(port: number, field: string): number {
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    throw new IsolationPolicyError('invalid_args', `${field} must be a TCP port (1-65535)`);
+    throw new IsolationPolicyError('invalid_args', `${field} 必须是 TCP 端口（1-65535）`);
   }
   return port;
 }
@@ -329,9 +329,9 @@ export function seatbeltConfineProfile(params: ConfineSeatbeltParams): string {
     index !== undefined &&
     (!Number.isInteger(index) || index < 0 || index >= params.writeRoots.length)
   )
-    throw new IsolationPolicyError('invalid_args', 'private socket root must be a host write root');
+    throw new IsolationPolicyError('invalid_args', '私有 socket 根目录必须是宿主写根目录');
   if (index !== undefined && params.writeRoots[index] === '/') {
-    throw new IsolationPolicyError('invalid_args', 'private socket root cannot be /');
+    throw new IsolationPolicyError('invalid_args', '私有 socket 根目录不能是 /');
   }
   const filteredSocketIndex =
     index === undefined
@@ -505,18 +505,18 @@ function resolvePrivateSocketWriteRoot(
 ): number | undefined {
   if (index === undefined) return undefined;
   if (!Number.isInteger(index) || index < 0 || index >= rawWriteRoots.length) {
-    throw new IsolationPolicyError('invalid_args', 'private socket root must be a host write root');
+    throw new IsolationPolicyError('invalid_args', '私有 socket 根目录必须是宿主写根目录');
   }
   const target = rawWriteRoots[index];
   if (target === '/') {
-    throw new IsolationPolicyError('invalid_args', 'private socket root cannot be /');
+    throw new IsolationPolicyError('invalid_args', '私有 socket 根目录不能是 /');
   }
   if (!target) {
-    throw new IsolationPolicyError('invalid_args', 'private socket root must be a host write root');
+    throw new IsolationPolicyError('invalid_args', '私有 socket 根目录必须是宿主写根目录');
   }
   const mappedIndex = dedupedWriteRoots.indexOf(target);
   if (mappedIndex === -1) {
-    throw new IsolationPolicyError('invalid_args', 'private socket root must be a host write root');
+    throw new IsolationPolicyError('invalid_args', '私有 socket 根目录必须是宿主写根目录');
   }
   return mappedIndex;
 }
@@ -612,23 +612,23 @@ export function normalizeEgressHost(host: string): string {
 function validateEgressTarget(input: EgressTarget, index: number): EgressTarget {
   const field = `network.egress[${index}]`;
   if (typeof input.host !== 'string' || input.host.trim().length === 0) {
-    throw new IsolationPolicyError('invalid_args', `${field}.host must be a non-empty host`);
+    throw new IsolationPolicyError('invalid_args', `${field}.host 必须是非空主机`);
   }
   const host = normalizeEgressHost(input.host);
   if (host.includes('*') || host.includes('/') || host.includes(' ') || host.includes('\0')) {
     throw new IsolationPolicyError(
       'invalid_args',
-      `${field}.host must be an exact host (no wildcards, paths or whitespace)`
+      `${field}.host 必须是精确主机（不允许通配符、路径或空白）`
     );
   }
   if (
     isIP(host) === 0 &&
     !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/.test(host)
   ) {
-    throw new IsolationPolicyError('invalid_args', `${field}.host is not a valid hostname`);
+    throw new IsolationPolicyError('invalid_args', `${field}.host 不是有效主机名`);
   }
   if (input.protocol !== 'http' && input.protocol !== 'https') {
-    throw new IsolationPolicyError('invalid_args', `${field}.protocol must be http or https`);
+    throw new IsolationPolicyError('invalid_args', `${field}.protocol 必须是 http 或 https`);
   }
   return {
     host,
@@ -643,13 +643,10 @@ function egressTargetFromUrl(entry: string, index: number): EgressTarget {
   try {
     url = new URL(entry);
   } catch {
-    throw new IsolationPolicyError(
-      'invalid_args',
-      `${field} must be an absolute http(s)://host[:port] URL`
-    );
+    throw new IsolationPolicyError('invalid_args', `${field} 必须是绝对 http(s)://host[:port] URL`);
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new IsolationPolicyError('invalid_args', `${field} must use http or https`);
+    throw new IsolationPolicyError('invalid_args', `${field} 必须使用 http 或 https`);
   }
   if (
     (url.pathname !== '/' && url.pathname !== '') ||
@@ -660,7 +657,7 @@ function egressTargetFromUrl(entry: string, index: number): EgressTarget {
   ) {
     throw new IsolationPolicyError(
       'invalid_args',
-      `${field} must name only host[:port]; paths, queries and credentials are not allowlist material`
+      `${field} 只能指定 host[:port]；路径、查询和凭据不能作为白名单内容`
     );
   }
   const protocol: EgressProtocol = url.protocol === 'https:' ? 'https' : 'http';
@@ -675,13 +672,13 @@ export function normalizeNetworkRequest(
   if (network === 'open') {
     throw new IsolationPolicyError(
       'network_unsupported',
-      'network: open is refused; approve explicit {host, port, protocol} egress targets instead'
+      '拒绝 network: open；请改为批准显式 {host, port, protocol} 出口目标'
     );
   }
   if (network === 'egress-allowlist') {
     throw new IsolationPolicyError(
       'invalid_args',
-      'egress-allowlist is an applied posture; request { egress: [{host, port, protocol}] }'
+      'egress-allowlist 是生效后的姿态；请请求 { egress: [{host, port, protocol}] }'
     );
   }
   let targets: EgressTarget[];
@@ -692,25 +689,22 @@ export function normalizeNetworkRequest(
       if (typeof entry !== 'string') {
         throw new IsolationPolicyError(
           'invalid_args',
-          `network.egressHosts[${index}] must be a string URL`
+          `network.egressHosts[${index}] 必须是字符串 URL`
         );
       }
       return egressTargetFromUrl(entry, index);
     });
   } else {
-    throw new IsolationPolicyError('invalid_args', 'network request shape is not recognized');
+    throw new IsolationPolicyError('invalid_args', '无法识别网络请求形态');
   }
   if (targets.length === 0) {
     throw new IsolationPolicyError(
       'invalid_args',
-      'egress allowlist must not be empty; use network: none for deny-all'
+      '出口白名单不能为空；全部拒绝请使用 network: none'
     );
   }
   if (targets.length > MAX_EGRESS_TARGETS) {
-    throw new IsolationPolicyError(
-      'invalid_args',
-      `egress allowlist is limited to ${MAX_EGRESS_TARGETS} targets`
-    );
+    throw new IsolationPolicyError('invalid_args', `出口白名单最多 ${MAX_EGRESS_TARGETS} 个目标`);
   }
   const seen = new Set<string>();
   const unique = targets.filter((target) => {
@@ -724,7 +718,7 @@ export function normalizeNetworkRequest(
 
 function positiveFinite(value: unknown, field: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    throw new IsolationPolicyError('invalid_args', `${field} must be a positive finite number`);
+    throw new IsolationPolicyError('invalid_args', `${field} 必须是正有限数值`);
   }
   return value;
 }
@@ -735,19 +729,19 @@ export function normalizeResourceLimits(
   const none = { cpuSeconds: null, maxProcesses: null, wallClockMs: null } as const;
   if (limits === undefined) return none;
   if (typeof limits !== 'object' || limits === null) {
-    throw new IsolationPolicyError('invalid_args', 'limits must be an object');
+    throw new IsolationPolicyError('invalid_args', 'limits 必须是对象');
   }
   const capabilities = probePlatformIsolation();
   let cpuSeconds: number | null = null;
   if (limits.cpuSeconds !== undefined) {
     const value = positiveFinite(limits.cpuSeconds, 'limits.cpuSeconds');
     if (!Number.isInteger(value)) {
-      throw new IsolationPolicyError('invalid_args', 'limits.cpuSeconds must be an integer');
+      throw new IsolationPolicyError('invalid_args', 'limits.cpuSeconds 必须是整数');
     }
     if (!capabilities.cpuLimits) {
       throw new IsolationPolicyError(
         'resource_limit_unsupported',
-        'RLIMIT_CPU is not enforceable on this platform; cpuSeconds is refused rather than faked'
+        '此平台无法强制执行 RLIMIT_CPU；拒绝 cpuSeconds 而非伪造'
       );
     }
     cpuSeconds = value;
@@ -755,7 +749,7 @@ export function normalizeResourceLimits(
   if (limits.memoryBytes !== undefined) {
     throw new IsolationPolicyError(
       'resource_limit_unsupported',
-      'memory quotas are not enforceable on macOS via setrlimit (RLIMIT_AS/DATA/RSS return EINVAL); refused rather than faked'
+      'macOS 上无法通过 setrlimit 强制内存配额（RLIMIT_AS/DATA/RSS 返回 EINVAL）；拒绝而非伪造'
     );
   }
   let maxProcesses: 1 | null = null;
@@ -764,13 +758,13 @@ export function normalizeResourceLimits(
     if (value !== 1) {
       throw new IsolationPolicyError(
         'resource_limit_unsupported',
-        'the Seatbelt profile denies process-fork, so only maxProcesses: 1 is provable'
+        'Seatbelt 配置拒绝进程 fork，因此只有 maxProcesses: 1 可证明'
       );
     }
     if (!capabilities.resourceLimits?.processCount) {
       throw new IsolationPolicyError(
         'resource_limit_unsupported',
-        'process count is only enforced under the macOS Seatbelt profile'
+        '进程数仅在 macOS Seatbelt 配置下强制'
       );
     }
     maxProcesses = 1;
@@ -794,20 +788,20 @@ export function assertStdioProfile(request: {
   if (request.id !== implemented) {
     throw new IsolationPolicyError(
       'profile_unsupported',
-      `isolation profile ${request.id} is not implemented (supported: ${implemented})`
+      `隔离配置 ${request.id} 未实现（支持：${implemented}）`
     );
   }
   if (request.version !== STDIO_PROFILE_VERSION) {
     throw new IsolationPolicyError(
       'profile_unsupported',
-      `isolation profile version ${request.version} is not implemented (supported: ${STDIO_PROFILE_VERSION})`
+      `隔离配置版本 ${request.version} 未实现（支持：${STDIO_PROFILE_VERSION}）`
     );
   }
   const network = normalizeNetworkRequest(request.network);
   if (request.cpu !== undefined || request.memoryBytes !== undefined) {
     throw new IsolationPolicyError(
       'resource_limit_unsupported',
-      'legacy cpu/memoryBytes fields are not a limit contract; request limits.cpuSeconds (memory quotas are not enforceable on macOS)'
+      '旧版 cpu/memoryBytes 字段不是限制契约；请请求 limits.cpuSeconds（macOS 上无法强制内存配额）'
     );
   }
   const limits = normalizeResourceLimits(request.limits);

@@ -31,7 +31,7 @@ export interface SessionInteraction {
 export function composeSessionInteractions(interactions: readonly SessionInteraction[]) {
   const ids = new Set<string>();
   for (const { id } of interactions) {
-    if (ids.has(id)) throw new Error('Duplicate session interaction: ' + id);
+    if (ids.has(id)) throw new Error('重复的会话交互：' + id);
     ids.add(id);
   }
   function compose<Props extends { children: ReactNode }>(

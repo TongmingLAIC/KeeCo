@@ -110,7 +110,7 @@ const utf8Bytes = (text: string): number => new TextEncoder().encode(text).lengt
 
 const boundedPositive = (value: number, name: string): number => {
   if (!Number.isSafeInteger(value) || value < 1) {
-    throw new TypeError(`${name} must be a positive safe integer`);
+    throw new TypeError(`${name} 必须是正安全整数。`);
   }
   return value;
 };

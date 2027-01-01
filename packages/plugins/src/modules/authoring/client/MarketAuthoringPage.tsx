@@ -65,7 +65,7 @@ function MarketAuthoringPage({ kind }: { kind: WorkbenchKind }) {
     [workflowReturnHref, agentBack]
   );
 
-  if (!DebugConversation) throw new Error('Authoring requires the host Session debug component');
+  if (!DebugConversation) throw new Error('作者功能需要宿主的会话调试组件。');
   return (
     <AgentWorkflowAuthoring
       DebugConversation={DebugConversation}

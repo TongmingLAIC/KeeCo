@@ -475,7 +475,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
             code: error.code,
             message: error.message
           });
-        if (error instanceof Error && error.message.includes('outside the event log'))
+        if (error instanceof Error && error.message.includes('超出事件日志范围'))
           return sendError(request, reply, {
             status: 400,
             code: 'invalid_request',

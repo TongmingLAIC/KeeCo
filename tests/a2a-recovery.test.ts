@@ -1254,7 +1254,7 @@ describe('P25b outbound: remote error semantics (review-2 regression)', () => {
     expect(result.outcome).toBe('refused');
     if (result.outcome === 'refused') {
       expect(result.code).toBe(-32602);
-      expect(result.message).toBe('request rejected as malformed by the peer'); // stable, not remote text
+      expect(result.message).toBe('对端以格式错误为由拒绝请求'); // stable, not remote text
     }
     const record = await protocolStore.getOutboundIntent({
       peerId: 'peer-1',

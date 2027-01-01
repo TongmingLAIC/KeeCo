@@ -21,8 +21,7 @@ export interface PermissionSlotProvider {
 let provider: PermissionSlotProvider | undefined;
 
 export function setPermissionSlotViews(views: PermissionSlotProvider) {
-  if (provider && provider !== views)
-    throw new Error('Permission slot provider already registered');
+  if (provider && provider !== views) throw new Error('权限槽提供方已注册。');
   provider = views;
 }
 

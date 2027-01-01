@@ -9,7 +9,7 @@ export function registerFilePanel(
   View: ComponentType<SlotOwner<'files.section'>> = () => null
 ) {
   const pluginKey = filePanels.find(({ panel }) => panel.key === key)?.panel.pluginKey;
-  if (!pluginKey) throw new Error('Unknown runtime file panel: ' + key);
+  if (!pluginKey) throw new Error('未知的运行时文件面板：' + key);
   const root = new Context();
   const registry = new UISurfaceRegistry(root);
   const dispose = registry.registerSlot(

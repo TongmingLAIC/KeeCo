@@ -196,7 +196,8 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'provider_timeout',
     label: '模型服务响应超时',
-    message: /^model provider HTTP 408$|model provider timed out after \d+ms/i,
+    message:
+      /^model provider HTTP 408$|model provider timed out after \d+ms|模型提供方在 \d+ms 后超时/i,
     get text() {
       return interfaceCopy('模型响应超时，请重新发送。');
     }

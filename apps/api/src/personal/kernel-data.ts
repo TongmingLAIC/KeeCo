@@ -35,7 +35,7 @@ export async function connectKernelData(
     admission,
     ownerColumn: 'owner_id',
     ...(secrets ? { vault: () => secrets.box() } : {}),
-    failed: (error, job) => app.log.warn({ err: error, ...job }, 'plugin job failed')
+    failed: (error, job) => app.log.warn({ err: error, ...job }, '插件任务失败')
   });
   let stop: (() => Promise<void>) | undefined;
   app.addHook('onReady', async () => {

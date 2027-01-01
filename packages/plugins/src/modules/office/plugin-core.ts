@@ -280,9 +280,7 @@ export class OfficeHost extends Service implements DocumentRuntimeHost {
         throw new Error('不支持的附件格式。');
       const format = extension as OfficeFormat;
       if (target && format !== 'pdf' && format !== 'xlsx')
-        throw new Error(
-          'Attachment range reads are supported for PDF pages and spreadsheet ranges'
-        );
+        throw new Error('附件范围读取仅支持 PDF 页面和电子表格范围。');
       const result = await this.compute.run<{ metadata: unknown }>(
         {
           operation: 'inspect',

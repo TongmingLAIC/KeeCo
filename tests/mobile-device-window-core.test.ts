@@ -105,7 +105,7 @@ it('full suspension still refuses device operations and cannot be reopened by a 
   await engine.initialize(initialize);
   await engine.enterDeviceWindow();
   await engine.suspend();
-  expect(() => engine.leaveDeviceWindow()).toThrow('device window cannot resume');
+  expect(() => engine.leaveDeviceWindow()).toThrow('设备窗口无法恢复');
   engine.invoke('device.execution.act', {}, 'stopped');
   await engine.drain();
   expect(results[0]).toMatchObject({ ok: false });

@@ -100,7 +100,7 @@ export class InMemoryMcpIntentStore implements McpIntentStore {
   }
   private byId(id: string): McpIntent {
     const row = this.ids.get(id);
-    if (!row) throw new Error('MCP intent missing');
+    if (!row) throw new Error('MCP 意图缺失');
     return row;
   }
   async noteRequest(id: string, requestId: string | number) {

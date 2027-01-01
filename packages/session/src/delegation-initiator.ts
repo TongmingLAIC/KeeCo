@@ -374,7 +374,7 @@ export class RemoteDelegationInitiator {
     // A probe interval shorter than the stall grace would probe BEFORE the
     // row ever stalls; silent clamping would hide a composition mistake.
     if (this.forgetMs < this.stallGraceMs) {
-      throw new Error('refusedForgetMs must be >= refusedStallGraceMs');
+      throw new Error('refusedForgetMs 必须 >= refusedStallGraceMs');
     }
   }
 

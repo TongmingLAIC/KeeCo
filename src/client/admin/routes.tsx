@@ -107,7 +107,7 @@ function InstalledConsole({
         if (controller.signal.aborted) return;
         const next = loaded.createRoutes();
         if (!next.paths.includes(prefix) || !next.pages.length)
-          throw new Error('Invalid console routes');
+          throw new Error('无效的控制台路由。');
         setRoutes(next);
       })
       .catch(() => {

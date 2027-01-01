@@ -335,10 +335,7 @@ export class GraphRunDriver {
         this.options.execution.driver?.(loaded.plan, run) ?? new GraphDriver(loaded.plan);
       const state = await driver.rebase(run.driverState, run.leaseGeneration);
       if (state.runId !== run.id)
-        throw new GraphDriverError(
-          'graph_state_invalid',
-          'Graph checkpoint belongs to another run'
-        );
+        throw new GraphDriverError('graph_state_invalid', '图检查点属于另一个运行');
       const prior = state.steers?.find((entry) => entry.inputId === input.inputId);
       if (prior)
         return prior.text === input.text && sameSteerParts(prior.parts, input.parts)
@@ -442,21 +439,14 @@ export class GraphRunDriver {
         return;
       if (execution.canAdvance && !(await execution.canAdvance(run))) return;
       const loaded = await execution.load(run);
-      if (!loaded)
-        throw new GraphDriverError(
-          'graph_state_invalid',
-          'A persisted graph requires its sealed plan'
-        );
+      if (!loaded) throw new GraphDriverError('graph_state_invalid', '持久化的图需要其封存计划');
       const driver = execution.driver?.(loaded.plan, run) ?? new GraphDriver(loaded.plan);
       this.checkBinding(run, loaded.plan);
       // A checkpoint this runtime's plan cannot read is refused, never failed:
       // the run stays open for a runtime that can read it.
       const state = await driver.rebase(run.driverState, run.leaseGeneration);
       if (state.runId !== run.id)
-        throw new GraphDriverError(
-          'graph_state_invalid',
-          'Graph checkpoint belongs to another run'
-        );
+        throw new GraphDriverError('graph_state_invalid', '图检查点属于另一个运行');
       try {
         const settled = await this.settle(run, driver, loaded.plan, state);
         if (settled === 'done') return;
@@ -697,10 +687,7 @@ export class GraphRunDriver {
           (call) => call.generation === run.leaseGeneration && call.idempotencyKey === callKey
         )
       )
-        throw new GraphDriverError(
-          'graph_state_invalid',
-          'Graph continuation proposed an existing call'
-        );
+        throw new GraphDriverError('graph_state_invalid', '图延续提出了已存在的调用');
       const nodeTimeout = request.node.failurePolicy.timeoutSeconds;
       const timeoutAtMs =
         nodeTimeout && nodeTimeout > 0 ? now().getTime() + nodeTimeout * 1000 : undefined;
@@ -882,9 +869,6 @@ export class GraphRunDriver {
         run.binding.graph.planDigest !== plan.digest ||
         run.binding.graph.definitionDigest !== plan.definitionDigest)
     )
-      throw new GraphDriverError(
-        'graph_state_invalid',
-        'Graph plan differs from the sealed execution binding'
-      );
+      throw new GraphDriverError('graph_state_invalid', '图计划与封存的执行绑定不同');
   }
 }

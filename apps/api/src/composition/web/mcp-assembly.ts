@@ -232,7 +232,7 @@ export async function registerInstalledMcpExecutors(deps: {
       level: 'error',
       component: 'protocol-mcp',
       name: 'installed_mcp.resume_failed',
-      message: `installed MCP binding ${failure.id} (tenant ${failure.tenantId}) failed to resume: ${failure.code}`
+      message: `已安装的 MCP 绑定 ${failure.id}（租户 ${failure.tenantId}）恢复失败：${failure.code}`
     });
   }
 }

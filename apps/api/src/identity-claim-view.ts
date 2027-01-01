@@ -54,7 +54,7 @@ export function createIdentityClaimView(
     if (!actor?.accountId) {
       throw new AccountClaimStateError(
         'account_claim_state_unavailable',
-        'No local default account yet — the claim view renders only for a bootstrapped host'
+        '尚无本地默认账户——认领视图仅对已引导的宿主渲染'
       );
     }
     const resolution = await deps.accountMerge.resolveAccountId(actor.accountId);
@@ -85,7 +85,7 @@ export function createIdentityClaimView(
     if (typeof claimInFlight !== 'function') {
       throw new AccountClaimStateError(
         'account_claim_state_unavailable',
-        'The claim store exposes no claimInFlight read face on this host'
+        '此宿主上认领存储未暴露 claimInFlight 读取面'
       );
     }
     let claiming: boolean;
@@ -94,7 +94,7 @@ export function createIdentityClaimView(
     } catch (error) {
       throw new AccountClaimStateError(
         'account_claim_state_unavailable',
-        `The claim-in-flight read failed: ${error instanceof Error ? error.message : String(error)}`
+        `进行中认领读取失败：${error instanceof Error ? error.message : String(error)}`
       );
     }
     return viewAccountClaimState({

@@ -329,7 +329,7 @@ describe('ACP agent role host lifecycle over real byte streams (P25c item 9)', (
     // The SDK does not necessarily end its writable on an input error, so
     // the assertion is the closed admission, not stream EOF.
     const inFlightAfterClose = bounded.request('session/new', { cwd: CWD, mcpServers: [] }, 500);
-    await expect(inFlightAfterClose).rejects.toThrow(/closed/);
+    await expect(inFlightAfterClose).rejects.toThrow(/已关闭/);
 
     // A NEW connection on the SAME role works end to end — one bad peer
     // never wedges the host.
@@ -449,7 +449,7 @@ describe('ACP agent role host lifecycle over real byte streams (P25c item 9)', (
     // Admission is closed for new peers.
     await expect(
       harness.role.openConnection({ transport: 'stdio:test-pipe', metadata: { token: 'alice' } })
-    ).rejects.toThrow(/admission is closed|closed/i);
+    ).rejects.toThrow(/准入已关闭|已关闭/);
   });
 
   it('is idempotent: repeated close() resolves once and emits exactly one close fact', async () => {

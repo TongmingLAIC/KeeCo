@@ -116,7 +116,7 @@ export function negotiateView(input: ViewNegotiationInput): ViewNegotiationOutco
     return {
       negotiated: false,
       reason: 'no_common_transport',
-      detail: 'provider transports and client preference share no transport'
+      detail: '提供方传输与客户端偏好没有共同传输'
     };
   }
   // A client that cannot render images (or one whose only common transport is

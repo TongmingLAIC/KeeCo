@@ -17,12 +17,12 @@ import type { MobileEntries, MobileEntry } from '@keeco/plugins/composition/bind
 
 export function assembleMobileRuntime(runtime: readonly MobileRuntime[]) {
   const policies = runtime.flatMap(({ toolPolicy }) => (toolPolicy ? [toolPolicy] : []));
-  if (policies.length > 1) throw new Error('Duplicate mobile tool policy');
+  if (policies.length > 1) throw new Error('重复的移动端工具策略');
   const mobileToolPolicy = policies[0];
   const devicePolicies = runtime.flatMap(({ deviceDiscovery }) =>
     deviceDiscovery ? [deviceDiscovery] : []
   );
-  if (devicePolicies.length > 1) throw new Error('Duplicate mobile device policy');
+  if (devicePolicies.length > 1) throw new Error('重复的移动端设备策略');
   const mobileDeviceDiscoveryPolicy = devicePolicies[0];
 
   function runtimeEntries(open: (extension: MobileRuntime) => MobileEntries | undefined) {

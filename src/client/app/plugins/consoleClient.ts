@@ -166,7 +166,7 @@ for (const [path, load] of Object.entries(
   import.meta.glob('../../../../packages/plugins/src/modules/**/client/capabilities/console.*.ts')
 )) {
   const name = '@keeco/capabilities/' + path.slice(path.lastIndexOf('/') + 1, -3);
-  if (Object.hasOwn(sdk, name)) throw new Error('Duplicate console capability: ' + name);
+  if (Object.hasOwn(sdk, name)) throw new Error('重复的控制台能力：' + name);
   sdk[name] = load;
 }
 
@@ -185,7 +185,7 @@ for (const { owner, value } of contributionEntries<typeof sdk>(
       Object.hasOwn(sdk, name) ||
       typeof load !== 'function'
     )
-      throw new Error('Invalid console import: ' + name);
+      throw new Error('无效的控制台导入：' + name);
     sdk[name] = load;
   }
 }
@@ -209,7 +209,7 @@ export async function loadConsoleClient(
     new URL(asset.url, document.baseURI).pathname !== path ||
     manifest.external.some((name) => !Object.hasOwn(sdk, name))
   )
-    throw new Error('Invalid management client manifest');
+    throw new Error('无效的管理客户端清单');
 
   const imports = await Promise.all(
     manifest.external.map(async (name) => [name, await sdk[name]()] as const)
@@ -224,7 +224,7 @@ export async function loadConsoleClient(
     const loaded = await loader.load(manifest, signal);
     signal.throwIfAborted();
     const { createRoutes } = (loaded.exports ?? {}) as Partial<ConsoleClient>;
-    if (typeof createRoutes !== 'function') throw new Error('Missing management client routes');
+    if (typeof createRoutes !== 'function') throw new Error('缺少管理客户端路由');
     signal.addEventListener('abort', dispose, { once: true });
     return { createRoutes, dispose };
   } catch (error) {

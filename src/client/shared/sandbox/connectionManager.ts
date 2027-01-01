@@ -91,7 +91,7 @@ export class ConnectionManager {
       options.baseDelayMs <= 0 ||
       options.maxDelayMs < options.baseDelayMs
     ) {
-      throw new Error('invalid reconnect budget');
+      throw new Error('重连预算无效');
     }
     this.opts = options;
     if (typeof BroadcastChannel !== 'undefined' && options.channelName) {
@@ -263,7 +263,7 @@ export class ConnectionManager {
 
   resetCircuit(authorized: boolean): void {
     if (!authorized) {
-      throw new Error('circuit reset unauthorized');
+      throw new Error('熔断重置未授权');
     }
     this.attempts = 0;
     this.circuitOpenUntil = 0;

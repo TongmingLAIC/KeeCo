@@ -87,11 +87,7 @@ export type DelegationActualBillOutcome =
 /** Per-call half-up rounding: 14_999n micros → 1 cent, 15_000n → 2 cents. */
 export function modelBillMicrosToCents(micros: bigint, field = 'costMicros'): number {
   if (micros < 0n) {
-    throw new DelegationNonCanonicalIntegerError(
-      'model bill micros is negative',
-      field,
-      `${micros}n`
-    );
+    throw new DelegationNonCanonicalIntegerError('模型账单微单位金额为负', field, `${micros}n`);
   }
   // Exact in bigint, then refused (not clamped) if the cents leave the
   // canonical safe range — e.g. 10n**20n micros cannot become a money fact.

@@ -57,7 +57,7 @@ it('does not silently drop unknown DSH service contracts', () => {
   const root = new Context();
   const registry = new UISurfaceRegistry(root);
   expect(() => dshClientPlugin({ inject: ['account'], apply() {} }, descriptor, registry)).toThrow(
-    'unsupported'
+    'DSH Client 插件需要不受支持的服务契约'
   );
 });
 
@@ -81,7 +81,7 @@ it.each(['priority', 'children', 'store', 'inject', 'locale'])(
       )
     );
     try {
-      await expect(Promise.resolve(fiber)).rejects.toThrow('unsupported contract');
+      await expect(Promise.resolve(fiber)).rejects.toThrow('DSH Client 插槽注册需要不受支持的契约');
       expect(registry.core.snapshot()).toEqual([]);
     } finally {
       await fiber.dispose();

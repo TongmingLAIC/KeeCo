@@ -232,7 +232,7 @@ describe('R09 orchestrator classification without a generation (I-12 either/or)'
       });
       expect(selection.path).toBe('legacy');
       if (selection.path === 'legacy')
-        expect(selection.reason).toContain('no harness generation is mounted');
+        expect(selection.reason).toContain('本进程未挂载 harness 代次');
       // No run was registered as bridged: the ledger loop keeps full ownership.
       expect(orchestrator.bridgedRunIds()).toEqual([]);
       // Delivering to an unbridged run reports false — never a silent no-op.

@@ -2,7 +2,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 export function officeCallFailure(raw: string, failureCode?: string) {
   // The legacy bridge appended argument guidance even to review errors.
-  const message = raw.replace(/\. Supply correct parameters before retrying\.$/, '');
+  const message = raw.replace(/(?:\. )?请在重试前提供正确参数。$/, '');
   const [summary, finding] = message.split('\n已发现待修改内容：', 2);
   const timeout =
     /^内容核验超时，草稿已保存。已完成 (\d{1,7}) 条初核、(\d{1,7}) 条复核。继续导出将从这里接续。$/.exec(

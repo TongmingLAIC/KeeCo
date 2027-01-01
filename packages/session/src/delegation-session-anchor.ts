@@ -48,6 +48,6 @@ export async function resolveDelegationSessionAnchor(
     case 'agent':
       return null;
     default:
-      throw new Error(`Unknown session owner type: ${String(session.ownerType)}`);
+      throw new Error(`未知的会话所有者类型：${String(session.ownerType)}`);
   }
 }

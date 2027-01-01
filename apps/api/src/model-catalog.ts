@@ -152,10 +152,7 @@ export function registerModelCatalogRoutes(
     if (!hook) return;
     for (const modelId of modelIds)
       await hook(request, modelId).catch((cause: unknown) => {
-        request.log.error(
-          { cause, modelId },
-          'speech model removed but its saved voices were not forgotten'
-        );
+        request.log.error({ cause, modelId }, '已移除语音模型，但其保存的音色未被遗忘');
       });
   };
   const speechModelIds = (models: readonly ModelView[]): string[] =>

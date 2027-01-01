@@ -3678,7 +3678,7 @@ function attachDurableDispatch(
           `dispatch ${callId} crashed unsettled at ${begin.intentRecordedAt}; external effect unknown — retry blocked until reconciled`
         );
       if (begin.state === 'refused')
-        throw new LlmDispatchBlockedError(`dispatch ${callId} refused: ${begin.reason}`);
+        throw new LlmDispatchBlockedError(`派发 ${callId} 被拒绝：${begin.reason}`);
       if (modelInput) sealedModelInputs.set(options, modelInput);
       let modelEntered = false;
       let entryUnconfirmed = false;
@@ -4484,7 +4484,7 @@ export function planSessionRecovery(
 ): SessionRecoveryDisposition {
   if (!claim.claimed)
     return { kind: 'writer-conflict', record, currentFence: claim.currentFence ?? claim.fence };
-  if (record === null) return { kind: 'create', reason: 'no durable session mapping' };
+  if (record === null) return { kind: 'create', reason: '没有持久的会话映射' };
   if (!available.has(record.publicationId)) return { kind: 'publication-missing', record };
   return { kind: 'resumable', record };
 }

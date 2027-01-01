@@ -80,10 +80,7 @@ export function externalAppChannelCredentialKey(installationId: string) {
 }
 
 function unavailable(): ChannelError {
-  return new ChannelError(
-    'channel_event_credentials',
-    'External application channel credentials are unavailable.'
-  );
+  return new ChannelError('channel_event_credentials', '外部应用渠道凭据不可用。');
 }
 
 function identity(binding: ExternalAppChannelBinding): string {

@@ -572,7 +572,7 @@ describe('plugin-platform localized messages', () => {
   it('localizes digest, version and archive validation', async () => {
     expect(() => assertValidDigest('not-a-digest')).toThrow(/sha256/);
     expect(() => assertValidDigest('not-a-digest')).toThrow(CHINESE);
-    expect(() => assertValidVersion('latest')).toThrow('version must be an explicit semver');
+    expect(() => assertValidVersion('latest')).toThrow('version 必须是显式的 semver');
 
     const cases: string[][] = [
       Array.from({ length: 10_001 }, (_, index) => `file-${index}.txt`),
@@ -16614,5 +16614,60 @@ describe('localized harness session errors and execution-plane refusals', () => 
       '不可达分支（位于 switch-site）："unexpected"'
     );
     expect(() => assertNever('unexpected' as never)).toThrow('不可达分支："unexpected"');
+  });
+});
+
+describe('localized plugin platform, interaction and bridge messages', () => {
+  it('localizes plugin platform version, digest and route refusals', async () => {
+    expect(() => assertValidVersion('latest')).toThrow('version 必须是显式的 semver');
+    expect(() => assertValidVersion('v1.2.3')).toThrow(/显式的 semver/);
+  });
+
+  it('localizes A2UI JSONL validation', async () => {
+    const { validateA2uiJsonl } = await import('@keeco/genui');
+    expect(() => validateA2uiJsonl('')).toThrow('A2UI 需要 1–256 条 JSONL 消息。');
+    expect(() => validateA2uiJsonl('{"not":"a message"}')).toThrow(/A2UI 消息 1：/);
+  });
+
+  it('localizes interaction view frame and control refusals', async () => {
+    const { FrameRing } = await import('@keeco/interaction-view');
+    const ring = new FrameRing();
+    expect(() => ring.ingest({ dataRef: '', width: 1, height: 1, capturedAt: 0 } as never)).toThrow(
+      '不含字节的帧不是有效帧'
+    );
+    const { ControlChannel } = await import('@keeco/interaction-view/control');
+    const channel = new ControlChannel(
+      {} as never,
+      { execute: async () => ({ refused: { code: 'x', message: 'x' } }) },
+      { currentTransformRevision: () => null }
+    );
+    await expect(
+      channel.submit({ token: '', action: { kind: 'scroll' } as never })
+    ).resolves.toMatchObject({
+      refused: { code: 'token_unknown', message: '控制者令牌在此处未知' }
+    });
+  });
+
+  it('localizes interaction node option bounds and pairing validation', async () => {
+    const { NodeBrokerClient, NodeWsClient } = await import('@keeco/interaction-node');
+    expect(
+      () =>
+        new NodeBrokerClient({
+          baseUrl: 'http://127.0.0.1:1',
+          nodeId: 'node-1',
+          secret: 'secret',
+          maxResponseBytes: 0
+        })
+    ).toThrow('maxResponseBytes 必须是正安全整数');
+    expect(
+      () =>
+        new NodeWsClient({
+          url: 'ws://127.0.0.1:1',
+          claims: {} as never,
+          secret: 'secret',
+          link: {} as never,
+          maxPayloadBytes: 0
+        })
+    ).toThrow('maxPayloadBytes 必须是正安全整数');
   });
 });

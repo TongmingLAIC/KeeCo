@@ -761,7 +761,7 @@ export class SqlWorkflowStore implements SqlWorkflowMethods {
     if (!owner || row[this.ownerKey === 'accountId' ? 'ownerId' : 'accountId'] !== undefined)
       throw new AgentPlatformError(
         'agent_invalid',
-        this.ownerKey === 'accountId' ? 'Cloud account required' : 'Local owner required'
+        this.ownerKey === 'accountId' ? '需要云账户' : '需要本地所有者'
       );
     const current = await this.one(
       `SELECT ${installationColumns} FROM workflow_account_installations

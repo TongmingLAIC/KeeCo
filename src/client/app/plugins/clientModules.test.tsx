@@ -46,7 +46,7 @@ it('shares the host React instance and releases stylesheet and module ownership'
   const module = await loading;
   expect(module.exports).toBe(react);
   expect(document.head.textContent).toContain('.plugin-fixture');
-  await expect(loader.load(input)).rejects.toThrow('conflicting');
+  await expect(loader.load(input)).rejects.toThrow('客户端模块存在冲突的活动安装');
   module.dispose();
   expect(document.head.textContent).not.toContain('.plugin-fixture');
   const second = loader.load(descriptor('two'));
@@ -63,7 +63,7 @@ it('fences late registration after cancellation and refuses cross-origin or unde
   const factory = vi.fn();
   signal.abort();
   handoff(script, { id: input.moduleId, factory });
-  await expect(loading).rejects.toThrow('canceled');
+  await expect(loading).rejects.toThrow('客户端模块加载已取消');
   expect(factory).not.toHaveBeenCalled();
   const invalid = descriptor();
   invalid.assets[0]!.url = 'https://outside.test/client.js';
@@ -73,14 +73,14 @@ it('fences late registration after cancellation and refuses cross-origin or unde
     id: input.moduleId,
     factory: (require: (name: string) => unknown) => require('unapproved-service')
   });
-  await expect(unsupported).rejects.toThrow('not supported');
+  await expect(unsupported).rejects.toThrow('不支持的客户端模块请求');
   loader.dispose();
 });
 it('rejects scripts registering another package and removes failed script elements', async () => {
   const loader = new ClientModuleLoader(document, {});
   const loading = loader.load(descriptor());
   handoff(document.querySelector('script')!, { id: '@other/package', factory: () => ({}) });
-  await expect(loading).rejects.toThrow('differs');
+  await expect(loading).rejects.toThrow('客户端模块注册与已批准的资产不一致');
   expect(document.querySelector('script')).toBeNull();
   loader.dispose();
 });
@@ -94,7 +94,7 @@ it('shares script dispatch without exposing one loader’s imports to another', 
   const second = ordinary.load(input);
   const scripts = document.querySelectorAll('script');
   handoff(scripts[1], { id: input.moduleId, factory });
-  await expect(second).rejects.toThrow('not supported');
+  await expect(second).rejects.toThrow('不支持的客户端模块请求');
   ordinary.dispose();
   handoff(scripts[0], { id: input.moduleId, factory });
   expect((await first).exports).toBe(host['@keeco/shared/auth']);
@@ -114,7 +114,7 @@ it('binds declared public exports and leaves unavailable optional modules undefi
   };
   try {
     const provider = { version: '1.3.0', exports: { available: true } };
-    await expect(loader.load(input)).rejects.toThrow('dependency is unavailable');
+    await expect(loader.load(input)).rejects.toThrow('客户端依赖不可用');
     expect(document.querySelector('script')).toBeNull();
     const bindings = new Map([
       ['published', provider],

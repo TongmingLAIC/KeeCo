@@ -73,7 +73,7 @@ export class SessionChannelConversationStarter implements ConversationStarter {
 
   constructor(private readonly options: SessionChannelConversationStarterOptions) {
     if (!options.sessions || !options.store) {
-      throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
+      throw new ChannelError('channel_unavailable', 'messaging: 渠道不可用。');
     }
     this.now = options.now ?? (() => new Date());
   }
@@ -105,15 +105,12 @@ export class SessionChannelConversationStarter implements ConversationStarter {
       submittedText === '' ||
       [...message].length > MESSAGE_MAX_RUNES
     ) {
-      throw new ChannelError('channel_invalid', 'messaging: conversation request is invalid');
+      throw new ChannelError('channel_invalid', 'messaging: 会话请求无效。');
     }
     if (actor.tenantId !== this.options.scope.tenantId) {
       // Single-scope session surface: cross-tenant channel admission needs a
       // per-tenant factory; refuse bounded instead of laundering.
-      throw new ChannelError(
-        'channel_unavailable',
-        'messaging: conversation runtime is unavailable for the actor tenant'
-      );
+      throw new ChannelError('channel_unavailable', 'messaging: 该操作者租户的会话运行时不可用。');
     }
     // Find-or-create the unified session by the channel conversation key.
     // The channel-mapped human owns it; concurrent webhooks for one channel
@@ -157,11 +154,11 @@ export class SessionChannelConversationStarter implements ConversationStarter {
     if (!submitted.ok) {
       if (submitted.code === 'submission_conflict') {
         // Same requestKey with a different payload: legacy command conflict.
-        throw new ChannelError('channel_invalid', 'messaging: conversation command conflict');
+        throw new ChannelError('channel_invalid', 'messaging: 会话命令冲突。');
       }
       // model_admission_refused / session_not_writable / ...: bounded
       // unavailability, surfaced to the webhook as retryable.
-      throw new ChannelError('channel_unavailable', 'messaging: conversation run was refused');
+      throw new ChannelError('channel_unavailable', 'messaging: 会话运行被拒绝。');
     }
     return {
       sessionId: channelSessionId,

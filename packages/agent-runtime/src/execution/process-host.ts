@@ -234,31 +234,21 @@ export class IsolatedStdioHost {
   }
 
   async spawn(launch: IsolatedStdioLaunch): Promise<OwnedStdioProcess> {
-    if (this.closed)
-      throw new IsolationPolicyError('host_closed', 'stdio host is not accepting spawns');
+    if (this.closed) throw new IsolationPolicyError('host_closed', 'stdio 宿主不再接受启动请求');
     const startTimeoutMs = launch.startTimeoutMs ?? 10_000;
     if (!Number.isFinite(startTimeoutMs) || startTimeoutMs <= 0) {
-      throw new IsolationPolicyError(
-        'invalid_args',
-        'startTimeoutMs must be a positive finite number'
-      );
+      throw new IsolationPolicyError('invalid_args', 'startTimeoutMs 必须是正有限数值');
     }
     if (launch.exitTimeoutMs !== undefined) {
       if (!Number.isFinite(launch.exitTimeoutMs) || launch.exitTimeoutMs <= 0) {
-        throw new IsolationPolicyError(
-          'invalid_args',
-          'exitTimeoutMs must be a positive finite number'
-        );
+        throw new IsolationPolicyError('invalid_args', 'exitTimeoutMs 必须是正有限数值');
       }
     }
     const localAbort = new AbortController();
     const deadlineAt = Date.now() + startTimeoutMs;
     const timer = setTimeout(() => {
       localAbort.abort(
-        new IsolationPolicyError(
-          'spawn_timeout',
-          'stdio spawn exceeded startTimeoutMs including credential resolution'
-        )
+        new IsolationPolicyError('spawn_timeout', 'stdio 启动超出 startTimeoutMs（含凭据解析）')
       );
     }, startTimeoutMs);
     timer.unref();
@@ -311,10 +301,10 @@ export class IsolatedStdioHost {
     deadlineAt: number
   ): IsolationPolicyError {
     if (this.closed) {
-      return new IsolationPolicyError('host_closed', 'stdio host is not accepting spawns');
+      return new IsolationPolicyError('host_closed', 'stdio 宿主不再接受启动请求');
     }
     if (launch.signal?.aborted) {
-      return new IsolationPolicyError('aborted', 'stdio spawn aborted');
+      return new IsolationPolicyError('aborted', 'stdio 启动已中止');
     }
     const timedOut =
       Date.now() >= deadlineAt ||
@@ -324,10 +314,10 @@ export class IsolatedStdioHost {
     if (timedOut) {
       return new IsolationPolicyError(
         'spawn_timeout',
-        'stdio spawn exceeded startTimeoutMs including credential resolution'
+        'stdio 启动超出 startTimeoutMs（含凭据解析）'
       );
     }
-    return new IsolationPolicyError('aborted', 'stdio spawn aborted');
+    return new IsolationPolicyError('aborted', 'stdio 启动已中止');
   }
 
   private throwIfNotAdmitting(
@@ -359,7 +349,7 @@ export class IsolatedStdioHost {
     if (launch.args.some((arg) => typeof arg !== 'string')) {
       throw new IsolationPolicyError(
         'invalid_args',
-        'stdio spawn args must be an argv of strings, not a shell string'
+        'stdio 启动参数必须是字符串 argv，而不是 shell 字符串'
       );
     }
     const executable = canonicalExistingPath(launch.executable, 'executable');
@@ -367,14 +357,14 @@ export class IsolatedStdioHost {
       if (!/^[0-9a-f]{64}$/i.test(launch.executableSha256)) {
         throw new IsolationPolicyError(
           'invalid_args',
-          'executableSha256 must be a 64-character hex SHA-256'
+          'executableSha256 必须是 64 位十六进制 SHA-256'
         );
       }
       const actual = createHash('sha256').update(readFileSync(executable)).digest('hex');
       if (actual.toLowerCase() !== launch.executableSha256.toLowerCase()) {
         throw new IsolationPolicyError(
           'executable_mismatch',
-          'approved executable digest does not match the file on disk'
+          '已批准的可执行文件摘要与磁盘文件不符'
         );
       }
     }
@@ -383,13 +373,13 @@ export class IsolatedStdioHost {
     if (launch.cwd !== undefined) {
       childCwd = canonicalExistingPath(launch.cwd, 'cwd');
       if (!statSync(childCwd).isDirectory()) {
-        throw new IsolationPolicyError('invalid_path', `cwd is not a directory: ${launch.cwd}`);
+        throw new IsolationPolicyError('invalid_path', `cwd 不是目录：${launch.cwd}`);
       }
       const rel = relative(workspaceRoot, childCwd);
       if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
         throw new IsolationPolicyError(
           'invalid_args',
-          'stdio spawn cwd must stay within workspace.root'
+          'stdio 启动的 cwd 必须位于 workspace.root 内'
         );
       }
     }
@@ -413,7 +403,7 @@ export class IsolatedStdioHost {
     this.throwIfNotAdmitting(launch, localAbort, deadlineAt);
     for (const name of Object.keys(injected)) {
       if (launch.envRefs && !launch.envRefs.includes(name)) {
-        throw new IsolationPolicyError('credential_scope', `injector returned unrequested ${name}`);
+        throw new IsolationPolicyError('credential_scope', `注入器返回了未请求的 ${name}`);
       }
     }
     // Darwin sockaddr_un paths are limited to 104 bytes; the per-user TMPDIR
@@ -517,7 +507,7 @@ export class IsolatedStdioHost {
       if (pid === undefined) {
         child.once('error', () => undefined);
         rmSync(scratch, { recursive: true, force: true });
-        throw new IsolationPolicyError('spawn_failed', 'stdio child did not receive a pid');
+        throw new IsolationPolicyError('spawn_failed', 'stdio 子进程未获得 pid');
       }
       attachBoundedStderr(child, this.onStderr);
       const applied: AppliedIsolation = Object.freeze({
@@ -574,7 +564,7 @@ export class IsolatedStdioHost {
         if (!cleanup.released) {
           throw new IsolationPolicyError(
             'cleanup_failed',
-            `late spawn leaked containment (${cleanup.reason ?? 'unknown'})`
+            `迟到的启动泄漏了隔离（${cleanup.reason ?? '未知'}）`
           );
         }
         throw this.admissionError(launch, localAbort, deadlineAt);
@@ -586,7 +576,7 @@ export class IsolatedStdioHost {
         if (!cleanup.released) {
           throw new IsolationPolicyError(
             'cleanup_failed',
-            `spawn failed (${started.reason}) and leaked containment (${cleanup.reason ?? 'unknown'})`
+            `启动失败（${started.reason}）且泄漏了隔离（${cleanup.reason ?? '未知'}）`
           );
         }
         if (!this.stillAdmitting(launch, localAbort, deadlineAt)) {
@@ -599,7 +589,7 @@ export class IsolatedStdioHost {
         if (!cleanup.released) {
           throw new IsolationPolicyError(
             'cleanup_failed',
-            `aborted spawn leaked containment (${cleanup.reason ?? 'unknown'})`
+            `中止的启动泄漏了隔离（${cleanup.reason ?? '未知'}）`
           );
         }
         throw this.admissionError(launch, localAbort, deadlineAt);
@@ -705,7 +695,7 @@ export class EgressProxy {
     const address = server.address();
     if (!address || typeof address === 'string') {
       server.close();
-      throw new IsolationPolicyError('spawn_failed', 'egress proxy did not bind a TCP port');
+      throw new IsolationPolicyError('spawn_failed', '出口代理未绑定 TCP 端口');
     }
     const proxy = new EgressProxy(
       server,
@@ -1339,9 +1329,7 @@ class OwnedStdioChild implements OwnedStdioProcess {
         if (settled) return;
         settled = true;
         void this.close().finally(() => {
-          reject(
-            new IsolationPolicyError('wait_timeout', `stdio child did not exit within ${budget}ms`)
-          );
+          reject(new IsolationPolicyError('wait_timeout', `stdio 子进程在 ${budget}ms 内未退出`));
         });
       }, budget);
       timer.unref();
@@ -1416,9 +1404,7 @@ async function resolveCredentials(
     const fail = (): void => {
       if (settled) return;
       settled = true;
-      reject(
-        new IsolationPolicyError('aborted', 'stdio spawn aborted during credential resolution')
-      );
+      reject(new IsolationPolicyError('aborted', '凭据解析期间 stdio 启动已中止'));
     };
     if (signal.aborted) {
       fail();
@@ -1487,7 +1473,7 @@ async function waitForSpawn(
       resolve(result);
     };
     const timer = setTimeout(() => {
-      finish({ ok: false, reason: `stdio child did not spawn within ${timeoutMs}ms` });
+      finish({ ok: false, reason: `stdio 子进程在 ${timeoutMs}ms 内未启动` });
     }, timeoutMs);
     child.once('spawn', () => finish({ ok: true }));
     child.once('error', (error) => finish({ ok: false, reason: clip(error.message, 160) }));
@@ -1564,21 +1550,18 @@ const CREDENTIAL_NAME = /^[A-Z_][A-Z0-9_]{0,127}$/;
 function validateCredentialRefs(refs: readonly string[] | undefined): readonly string[] {
   if (refs === undefined) return [];
   if (!Array.isArray(refs)) {
-    throw new IsolationPolicyError('invalid_args', 'credentialRefs must be an array of names');
+    throw new IsolationPolicyError('invalid_args', 'credentialRefs 必须是名称数组');
   }
   const unique = new Set<string>();
   for (const name of refs) {
     if (typeof name !== 'string' || !CREDENTIAL_NAME.test(name)) {
       throw new IsolationPolicyError(
         'invalid_args',
-        'credential names must be environment-style identifiers (A-Z, 0-9, _)'
+        '凭据名称必须是环境变量式标识符（A-Z、0-9、_）'
       );
     }
     if (name === 'PATH' || name === 'NODE_OPTIONS' || name === 'HOME' || name === 'TMPDIR') {
-      throw new IsolationPolicyError(
-        'invalid_args',
-        `credential name ${name} is reserved and never injected`
-      );
+      throw new IsolationPolicyError('invalid_args', `凭据名称 ${name} 是保留名称，永不注入`);
     }
     unique.add(name);
   }
@@ -1595,36 +1578,31 @@ export function createOsIsolatedAgentHost(
   deps: OsIsolatedAgentHostDeps = {}
 ): OsIsolatedAgentHostPort {
   if (!input || typeof input !== 'object') {
-    throw new IsolationPolicyError('invalid_args', 'host config must be an object');
+    throw new IsolationPolicyError('invalid_args', '宿主配置必须是对象');
   }
   if (!input.principal || typeof input.principal.tenantId !== 'string') {
-    throw new IsolationPolicyError('invalid_args', 'host config requires a principal');
+    throw new IsolationPolicyError('invalid_args', '宿主配置需要 principal');
   }
   if (!input.workspace || typeof input.workspace.root !== 'string') {
-    throw new IsolationPolicyError('invalid_args', 'host config requires workspace.root');
+    throw new IsolationPolicyError('invalid_args', '宿主配置需要 workspace.root');
   }
   const approvedRefs = validateCredentialRefs(input.credentialRefs);
   if (approvedRefs.length > 0 && !input.credentials) {
     throw new IsolationPolicyError(
       'invalid_args',
-      'credentialRefs were approved but no CredentialInjector was supplied'
+      '已批准 credentialRefs 但未提供 CredentialInjector'
     );
   }
   if (input.executableSha256 !== undefined && !/^[0-9a-f]{64}$/i.test(input.executableSha256)) {
-    throw new IsolationPolicyError(
-      'invalid_args',
-      'executableSha256 must be a 64-character hex SHA-256'
-    );
+    throw new IsolationPolicyError('invalid_args', 'executableSha256 必须是 64 位十六进制 SHA-256');
   }
   const capabilities = (deps.probe ?? probePlatformIsolation)();
   if (!capabilities.osIsolation || capabilities.adapter !== 'macos-seatbelt') {
     throw new IsolationPolicyError(
       'platform_unsupported',
-      `no verified OS isolation adapter on ${capabilities.platform} (${
-        capabilities.platform === 'darwin'
-          ? 'sandbox-exec missing'
-          : 'only macOS Seatbelt is implemented'
-      }); refusing to construct an os-isolated host`
+      `在 ${capabilities.platform} 上没有经过验证的操作系统隔离适配器（${
+        capabilities.platform === 'darwin' ? '缺少 sandbox-exec' : '仅实现了 macOS Seatbelt'
+      }）；拒绝构造操作系统隔离宿主`
     );
   }
   const host = new IsolatedStdioHost({
@@ -1657,7 +1635,7 @@ export function createOsIsolatedAgentHost(
           if (!allowed.has(key)) {
             throw new IsolationPolicyError(
               'env_refused',
-              `stdio host refuses unapproved env key ${key}; credentials inject by name, the host environment is never inherited`
+              `stdio 宿主拒绝未批准的环境变量名 ${key}；凭据按名称注入，宿主环境永不继承`
             );
           }
         }
@@ -1670,7 +1648,7 @@ export function createOsIsolatedAgentHost(
           if (!approved.has(name)) {
             throw new IsolationPolicyError(
               'credential_scope',
-              `credential ${name} is not in the host's approved credentialRefs`
+              `凭据 ${name} 不在宿主已批准的 credentialRefs 中`
             );
           }
         }
@@ -1715,7 +1693,7 @@ export function createOsIsolatedAgentHost(
           if (!cleanup.released) {
             throw new IsolationPolicyError(
               'cleanup_failed',
-              `stdio close did not confirm containment (${cleanup.reason ?? 'unknown'}) remaining=${cleanup.remainingPids.join(',')}`
+              `stdio 关闭未确认隔离完成（${cleanup.reason ?? '未知'}）剩余=${cleanup.remainingPids.join(',')}`
             );
           }
         }

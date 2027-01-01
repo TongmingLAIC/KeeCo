@@ -17,14 +17,14 @@ export function cloneRealmValue<T>(value: T): T {
       return value;
     }
     if (type !== 'object') {
-      throw new TypeError(`structuredClone: ${type} is outside the clonable domain`);
+      throw new TypeError(`structuredClone: ${type} 不在可克隆范围内`);
     }
     if (depth > MAX_CLONE_DEPTH) {
-      throw new TypeError('structuredClone: value exceeds the depth bound');
+      throw new TypeError('structuredClone: 值超出深度边界');
     }
     nodes += 1;
     if (nodes > MAX_CLONE_NODES) {
-      throw new TypeError('structuredClone: value exceeds the node bound');
+      throw new TypeError('structuredClone: 值超出节点边界');
     }
     const record = value as object;
     // Memoized BEFORE any recursion: repeated references AND cycle
@@ -95,7 +95,7 @@ export function cloneRealmValue<T>(value: T): T {
               : typeof BigUint64Array !== 'undefined' && record instanceof BigUint64Array
                 ? new BigUint64Array(buffer, record.byteOffset, record.length)
                 : (() => {
-                    throw new TypeError('structuredClone: unsupported view');
+                    throw new TypeError('structuredClone: 不支持的视图');
                   })();
       clones.set(record, copy);
       return copy;
@@ -106,7 +106,7 @@ export function cloneRealmValue<T>(value: T): T {
       return copy;
     }
     if (Object.prototype.toString.call(record) !== '[object Object]') {
-      throw new TypeError('structuredClone: value is outside the clonable domain');
+      throw new TypeError('structuredClone: 值不在可克隆范围内');
     }
     const source = record as Record<string, unknown>;
     const copy: Record<string, unknown> = Object.create(Object.prototype);

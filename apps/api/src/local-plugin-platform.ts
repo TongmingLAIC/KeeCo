@@ -216,7 +216,7 @@ export async function openLocalPluginHost(options: {
   const presentations = new Map<string, NonNullable<PersonalConnection['presentation']>>();
   for (const { id, presentation } of providers) {
     if (!presentation) continue;
-    if (presentations.has(id)) throw Error('Duplicate connection presentation: ' + id);
+    if (presentations.has(id)) throw Error('重复的连接展示：' + id);
     presentations.set(id, presentation);
   }
   options.product.standardPlugins({
@@ -290,7 +290,7 @@ export async function openLocalPluginHost(options: {
   let sweeping: Promise<void> | undefined;
   const timer = setInterval(() => {
     sweeping ??= sweep()
-      .catch((error) => options.app.log.warn(error, 'plugin recovery failed'))
+      .catch((error) => options.app.log.warn(error, '插件恢复失败'))
       .finally(() => {
         sweeping = undefined;
       });

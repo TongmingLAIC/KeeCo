@@ -45,14 +45,14 @@ function traceFromEnvelope<TTrace>(plain: Buffer): TTrace {
     !('schema' in envelope) ||
     envelope.schema !== TRACE_ARCHIVE_SCHEMA
   )
-    throw new Error('Unsupported trace archive schema');
+    throw new Error('不支持的追踪归档模式');
   if (
     !('archivedAt' in envelope) ||
     typeof envelope.archivedAt !== 'string' ||
     !Number.isFinite(Date.parse(envelope.archivedAt)) ||
     !('trace' in envelope)
   )
-    throw new Error('Invalid trace archive envelope');
+    throw new Error('无效的追踪归档信封');
   return envelope.trace as TTrace;
 }
 

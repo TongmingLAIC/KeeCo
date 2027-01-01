@@ -199,7 +199,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
               level: 'error',
               component: 'knowledge',
               name: 'lifecycle.sweep_failed',
-              message: error instanceof Error ? error.message : 'knowledge lifecycle sweep failed'
+              message: error instanceof Error ? error.message : '知识生命周期清扫失败'
             })
         })
       : null;
@@ -354,7 +354,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
   }) => {
     if (!input.runtimeSessionId || !pool)
       throw new Error(
-        'native_run_context_required: native dispatch requires a calling agent session bound to a KeeCo run (C10 mapping)'
+        'native_run_context_required: 原生派发需要绑定到 KeeCo 运行的调用方 agent 会话（C10 映射）'
       );
     const mapping = await pool.query<{ run_id: string }>(
       `SELECT run_id FROM agent_session_mappings WHERE runtime_session_id = $1 LIMIT 1`,
@@ -363,7 +363,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
     const runId = mapping.rows[0]?.run_id;
     if (!runId)
       throw new Error(
-        `native_run_context_required: no KeeCo run is mapped to session ${input.runtimeSessionId}`
+        `native_run_context_required: 没有 KeeCo 运行映射到会话 ${input.runtimeSessionId}`
       );
     const run = await runStore.getRun(runId);
     if (!run) throw new Error(`native_run_context_required：映射的运行 ${runId} 不在账本中。`);

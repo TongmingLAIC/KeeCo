@@ -62,19 +62,19 @@ export async function verifyBrowserPreRun(
     facts.nodeOnline(input.nodeId).catch(() => ({
       ok: false as const,
       code: 'precondition_node_offline',
-      message: 'node liveness check failed',
+      message: '节点存活检查失败',
       recovery: 'retry' as const
     })),
     facts.runAuthority(input.runId).catch(() => ({
       ok: false as const,
       code: 'precondition_authorization_revoked',
-      message: 'run authority check failed',
+      message: '运行授权检查失败',
       recovery: 'reconfigure' as const
     })),
     facts.runBudget(input.runId).catch(() => ({
       ok: false as const,
       code: 'precondition_budget_exhausted',
-      message: 'run budget check failed',
+      message: '运行预算检查失败',
       recovery: 'reconfigure' as const
     }))
   ]);
@@ -91,7 +91,7 @@ export function preRunOpenError(verdict: Extract<PreRunVerdict, { ok: false }>):
   error: { code: string; message: string; recovery: string };
 } {
   const [first, ...rest] = verdict.failures;
-  if (!first) throw new Error('preRunOpenError: verdict has no failures');
+  if (!first) throw new Error('preRunOpenError: 裁决没有任何失败项');
   const detail = rest.length > 0 ? ` (同时: ${rest.map((f) => f.message).join('; ')})` : '';
   return {
     opened: false,

@@ -1334,7 +1334,7 @@ describe('pending under a deterministic refusal (F-A residual 2, option (c))', (
 
   it('refuses a forget window shorter than the grace (A-10, construction)', () => {
     expect(() => build({ refusedStallGraceMs: 2_000, refusedForgetMs: 1_000 })).toThrow(
-      /refusedForgetMs must be >= refusedStallGraceMs/
+      /refusedForgetMs 必须 >= refusedStallGraceMs/
     );
   });
 });

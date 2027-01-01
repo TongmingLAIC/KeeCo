@@ -136,15 +136,13 @@ export async function verifyDelegationBudget(
   budgetReference: string
 ): Promise<'funded' | 'unprepared'> {
   if (!budget) {
-    throw new DelegationBudgetUnavailableError(
-      'delegation budget ledger not wired for a referenced order'
-    );
+    throw new DelegationBudgetUnavailableError('被引用的委托单未接入预算账本');
   }
   let hit: DelegationPendingReservation | null;
   try {
     hit = await budget.findPending(budgetReference);
   } catch (error) {
-    throw new DelegationBudgetUnavailableError('budget ledger unreadable', error);
+    throw new DelegationBudgetUnavailableError('预算账本不可读', error);
   }
   // The id is globally unique, so a row under it can only belong to one
   // tenant; a mismatch is an integrity anomaly, not funding.

@@ -331,7 +331,7 @@ export function settleTurn(
       next.usage
     );
   if (next.finishReason === 'cancelled')
-    throw providerError('provider_cancelled', 0, 'model provider call cancelled', next.usage);
+    throw providerError('provider_cancelled', 0, '模型提供方调用已取消', next.usage);
   if (!streamFinished || next.finishReason === 'interrupted')
     throw providerError(
       'provider_stream_interrupted',

@@ -44,7 +44,7 @@ export async function installRuntimeServices(input: {
       NonNullable<Parameters<typeof registerReferenceComposer>[2]>['instructions']
     >
   ) {
-    if (calls) throw new Error('Duplicate mobile memory context');
+    if (calls) throw new Error('重复的移动端内存上下文');
     const evidence: SessionEvidenceReader = new SessionEvidenceReader({
       store: stores.sessions,
       messages,

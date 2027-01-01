@@ -65,7 +65,7 @@ export class NodeWsClient {
   constructor(options: NodeWsClientOptions) {
     const maxPayloadBytes = options.maxPayloadBytes ?? DEFAULT_WS_MAX_PAYLOAD_BYTES;
     if (!Number.isSafeInteger(maxPayloadBytes) || maxPayloadBytes <= 0) {
-      throw new RangeError('maxPayloadBytes must be a positive safe integer');
+      throw new RangeError('maxPayloadBytes 必须是正安全整数');
     }
     this.options = {
       subprotocol: INTERACTION_NODE_SUBPROTOCOL,

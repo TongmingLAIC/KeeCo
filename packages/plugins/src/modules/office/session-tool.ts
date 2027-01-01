@@ -426,8 +426,8 @@ function failureMessage(cause: unknown, code: string): string {
     return code;
   const message = cause.message.replace(/\s+/g, ' ').trim();
   if (!message || message === cause.code) return code;
-  const retry = 'Supply correct parameters before retrying.';
-  const guided = message.includes(retry) ? message : `${message.replace(/[.]+$/, '')}. ${retry}`;
+  const retry = '请在重试前提供正确参数。';
+  const guided = message.includes(retry) ? message : `${message.replace(/[.。]+$/, '')}。${retry}`;
   return guided.length > 500 ? guided.slice(0, 500) : guided;
 }
 

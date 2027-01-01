@@ -406,7 +406,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
         break;
       default: {
         const exhaustive: never = node;
-        throw new Error(`unhandled graph node ${String(exhaustive)}`);
+        throw new Error(`未处理的图节点 ${String(exhaustive)}`);
       }
     }
     records.set(id, {

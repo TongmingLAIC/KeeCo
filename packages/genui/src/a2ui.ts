@@ -33,13 +33,12 @@ export const sessionA2uiToolGuidance =
  * Validate only; store the exact submitted JSONL, including message order. */
 export function validateA2uiJsonl(jsonl: string): { eventNames: string[] } {
   const lines = jsonl.split(/\r?\n/).filter((line) => line.trim());
-  if (lines.length === 0 || lines.length > 256)
-    throw new Error('A2UI requires 1–256 JSONL messages.');
+  if (lines.length === 0 || lines.length > 256) throw new Error('A2UI 需要 1–256 条 JSONL 消息。');
   const messages = lines.map((line, index) => {
     const parsed: unknown = JSON.parse(line);
     const result = A2uiMessageSchema.safeParse(parsed);
     if (!result.success)
-      throw new Error(`A2UI message ${index + 1}: ${result.error.issues[0]?.message}`);
+      throw new Error(`A2UI 消息 ${index + 1}：${result.error.issues[0]?.message}`);
     return result.data;
   });
   const processor = new MessageProcessor([basicCatalog, sessionCatalog], undefined, {

@@ -1482,7 +1482,7 @@ describe('native bridge trusted host seam', () => {
       key: KEY,
       failure: {
         code: 'mobile_bridge_malformed_envelope',
-        detail: 'request envelope is not serializable JSON'
+        detail: '请求信封不是可序列化的 JSON'
       }
     });
     for (const operation of [
@@ -1608,7 +1608,7 @@ describe('native bridge trusted host seam', () => {
       failure: { code: 'mobile_bridge_operation_failed' }
     });
     const failure = (failed as MobileNativeFailureEnvelope).failure;
-    expect(failure.detail).toBe('the native handler for host.events failed');
+    expect(failure.detail).toBe('host.events 的原生处理函数执行失败');
     expect(failure.detail).not.toContain('/Users');
     expect(failure.detail).not.toContain('token');
 
@@ -1630,7 +1630,7 @@ describe('native bridge trusted host seam', () => {
       key: KEY,
       failure: { code: 'mobile_bridge_operation_failed' }
     });
-    expect((tooBig as MobileNativeFailureEnvelope).failure.detail).toContain('envelope bound');
+    expect((tooBig as MobileNativeFailureEnvelope).failure.detail).toContain('信封边界');
 
     const cyclicResult = createMobileNativeBridgeHost({
       capabilities: {},
@@ -1654,7 +1654,7 @@ describe('native bridge trusted host seam', () => {
       key: KEY,
       failure: {
         code: 'mobile_bridge_operation_failed',
-        detail: 'the native handler result for host.events is not serializable JSON'
+        detail: 'host.events 的原生处理结果不是可序列化的 JSON'
       }
     });
   });
@@ -1697,7 +1697,7 @@ describe('native bridge trusted host seam', () => {
       key: KEY,
       failure: {
         code: 'mobile_bridge_operation_failed',
-        detail: 'the native handler for host.events must not mint its own channel'
+        detail: 'host.events 的原生处理函数不得自行生成通道'
       }
     });
 
@@ -1717,7 +1717,7 @@ describe('native bridge trusted host seam', () => {
       key: KEY,
       failure: {
         code: 'mobile_bridge_operation_failed',
-        detail: 'the native handler result for host.events must be null or an object'
+        detail: 'host.events 的原生处理结果必须是 null 或对象'
       }
     });
 
@@ -1738,7 +1738,7 @@ describe('native bridge trusted host seam', () => {
       key: KEY,
       failure: {
         code: 'mobile_bridge_operation_failed',
-        detail: 'the host channel factory produced an invalid channel generation'
+        detail: '宿主通道工厂生成了无效的通道代次'
       }
     });
   });
@@ -1773,7 +1773,7 @@ describe('native bridge trusted host seam', () => {
       key: KEY,
       failure: {
         code: 'mobile_bridge_operation_failed',
-        detail: 'the host channel factory failed to mint a channel generation'
+        detail: '宿主通道工厂未能生成通道代次'
       }
     });
     const failure = (answer as MobileNativeFailureEnvelope).failure;
@@ -1823,7 +1823,7 @@ describe('native bridge environment mapping', () => {
         { protocol: { major: 2, minor: 0 }, capabilities: {} },
         { secureContext: true }
       )
-    ).toThrow(/protocol/);
+    ).toThrow('宿主描述使用协议');
   });
 
   it('feeds tier admission honestly: only the full requirement set unlocks M1/M2', async () => {

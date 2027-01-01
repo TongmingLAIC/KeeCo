@@ -52,20 +52,20 @@ export type PartExtraction = TextPartExtraction | UnsupportedPartExtraction;
 
 /** Only text parts are accepted this round; anything else is a real refusal, not a coercion. */
 export function textOfParts(parts: readonly Part[]): PartExtraction {
-  if (parts.length === 0) return { ok: false, reason: 'empty', detail: 'message has no parts' };
+  if (parts.length === 0) return { ok: false, reason: 'empty', detail: '消息没有内容片段' };
   const texts: string[] = [];
   for (const part of parts) {
     if (!part.content || part.content.$case !== 'text') {
       return {
         ok: false,
         reason: 'non-text',
-        detail: 'only text parts are supported in this migration round'
+        detail: '此迁移阶段仅支持文本片段'
       };
     }
     texts.push(part.content.value);
   }
   const text = texts.join('\n');
-  if (text.length === 0) return { ok: false, reason: 'empty', detail: 'text parts are empty' };
+  if (text.length === 0) return { ok: false, reason: 'empty', detail: '文本片段为空' };
   return { ok: true, text };
 }
 
@@ -139,7 +139,7 @@ const ID_SAFE = /^[A-Za-z0-9_-]+$/;
  */
 export function stableSubmitKey(prefix: string, peerKey: string, messageId: string): string {
   if (!ID_SAFE.test(messageId))
-    throw new Error(`message id contains characters outside [A-Za-z0-9_-]: ${messageId}`);
+    throw new Error(`消息 ID 含 [A-Za-z0-9_-] 之外的字符：${messageId}`);
   return `${prefix}_${sha256Hex(`${peerKey}\n${messageId}`).slice(0, 40)}`;
 }
 
@@ -257,12 +257,12 @@ export function sliceHistory(
 }
 
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('aborted'));
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('已中止'));
   if (ms <= 0) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const onAbort = () => {
       clearTimeout(timer);
-      reject(signal?.reason ?? new Error('aborted'));
+      reject(signal?.reason ?? new Error('已中止'));
     };
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);

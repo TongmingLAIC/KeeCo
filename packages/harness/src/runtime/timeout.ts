@@ -31,9 +31,7 @@ export const MAX_TIMER_DELAY_MS = 2147483647;
 
 function assertTimerDelay(timeoutMs: number, name: string): void {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMER_DELAY_MS)
-    throw new Error(
-      `${name} must be a positive finite number no greater than ${MAX_TIMER_DELAY_MS}`
-    );
+    throw new Error(`${name} 必须是正有限数值且不大于 ${MAX_TIMER_DELAY_MS}`);
 }
 
 /**

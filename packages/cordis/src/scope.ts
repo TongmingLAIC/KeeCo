@@ -34,10 +34,10 @@ function bindPort(provider: Context, local: Context, { from, name, operations }:
         provider.fiber.uid === null ||
         provider.reflect._getImpl(from) !== implementation
       )
-        throw new Error(`Scope export withdrawn: ${name}`);
+        throw new Error(`作用域导出已撤回：${name}`);
       const source = provider.get(from);
       if (implementation.check && !implementation.check.call(source))
-        throw new Error(`Scope export withdrawn: ${name}`);
+        throw new Error(`作用域导出已撤回：${name}`);
       return invoke(source, ...args);
     };
   }
@@ -68,7 +68,7 @@ export function mountServiceScope(
     const names = new Set<string>();
     for (const { name } of entries) {
       if (!name.trim() || isSpecialProperty(name) || name in context || names.has(name))
-        throw new Error(`Invalid scope export: ${name}`);
+        throw new Error(`无效的作用域导出：${name}`);
       names.add(name);
     }
     if (!entries.length) return;
@@ -85,7 +85,7 @@ export function mountServiceScope(
       }
     });
     if (context.fiber.uid === null || fiber.state !== FiberState.ACTIVE)
-      throw new Error('Scope closed during export setup');
+      throw new Error('导出设置期间作用域已关闭');
   }
   return { context, ready: prepareExports(), dispose: context.fiber.dispose };
 }

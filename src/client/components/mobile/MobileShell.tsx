@@ -160,7 +160,7 @@ export function MobileShellTopBar({
   className?: string | undefined;
 }) {
   const shell = useContext(MobileShellContext);
-  if (!shell) throw new Error('MobileShellTopBar requires MobileShellProvider');
+  if (!shell) throw new Error('MobileShellTopBar 需要 MobileShellProvider。');
   const declared = shell.owners.back;
   return (
     <MobileTopBar
@@ -186,6 +186,6 @@ export function MobileShellTopBar({
 /** The shell's bottom action area; empty until a page renders a MobileActionBar. */
 export function MobileShellActionBar() {
   const shell = useContext(MobileShellContext);
-  if (!shell) throw new Error('MobileShellActionBar requires MobileShellProvider');
+  if (!shell) throw new Error('MobileShellActionBar 需要 MobileShellProvider。');
   return <div className="keeco-mobile-shell-action-bar" ref={shell.setSlot.actionBar} />;
 }

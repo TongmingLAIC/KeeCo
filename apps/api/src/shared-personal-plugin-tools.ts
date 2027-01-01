@@ -16,7 +16,7 @@ export function sharedPersonalPluginTools(
     if (!offered.length) return [];
     const authority = authorityFor(domain);
     const key = authority.packageKey;
-    if (keys.has(key)) throw Error('Duplicate shared plugin: ' + key);
+    if (keys.has(key)) throw Error('重复的共享插件：' + key);
     keys.add(key);
     return [{ key, authority, tools: offered }];
   });

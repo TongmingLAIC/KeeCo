@@ -27,10 +27,7 @@ export function pgPluginPlatformStore(
 function twoConnections(pool: Pool, engine: ReturnType<typeof postgresIsolatedEngine>) {
   const refuse = () => {
     if ((pool.options.max ?? 10) < 2)
-      throw new StandardPluginError(
-        'owner_unavailable',
-        'Standard lifecycle transitions require two database connections'
-      );
+      throw new StandardPluginError('owner_unavailable', '标准生命周期转换需要两个数据库连接');
   };
   return {
     ...engine,

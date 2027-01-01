@@ -478,8 +478,7 @@ export async function composeHostServices(d: IdentityScope) {
           return agent === null ? 0 : agent.dispatchReady(limit);
         }
       },
-      onError: (error, phase) =>
-        app.log.warn(error, `personal-local execution pump ${phase} pass failed`)
+      onError: (error, phase) => app.log.warn(error, `personal-local 执行泵 ${phase} 轮次失败`)
     });
   }
   // Shared tool owners, account authorization, and harness execution all use
@@ -578,7 +577,7 @@ export async function composeHostServices(d: IdentityScope) {
       const row = await notifications.create(message);
       // The stored record is the delivery; the system pop-up is an extra that may be refused.
       await announce?.(row).catch((error: unknown) =>
-        app.log.warn({ err: error }, 'system notification was not shown')
+        app.log.warn({ err: error }, '系统通知未显示')
       );
       return row;
     }
@@ -760,7 +759,7 @@ export async function composeHostServices(d: IdentityScope) {
               code: pluginHostErrorCode(cause),
               ...(pluginHostErrorLogFields(cause) as Record<string, unknown>)
             },
-            'narration voice verification failed'
+            '旁白音色校验失败'
           );
           const status = speechDiagnosticOf(cause)?.status;
           if (status === 401) return { ok: false, reason: '密钥验证失败，请更换 API Key 后重试。' };
@@ -784,7 +783,7 @@ export async function composeHostServices(d: IdentityScope) {
       const { name } = entry;
       const executableId = 'bundle.' + name;
       if (producers.has(executableId) || unavailableProducers.has(name))
-        throw Error('Duplicate personal producer: ' + name);
+        throw Error('重复的个人生产者：' + name);
       if (entry.requiresProjectDirectory && !options.hostKey?.chooseProjectDirectory) {
         unavailableProducers.add(name);
         continue;
@@ -792,7 +791,7 @@ export async function composeHostServices(d: IdentityScope) {
       const bundle = await readHostBundle(name);
       const admission = d.personalPlugins.authority(name);
       if (bundle.supply.packageKey !== admission.packageKey)
-        throw Error('Producer owner mismatch: ' + name);
+        throw Error('生产者所有者不匹配：' + name);
       const producer = entry.create({
         directory: join(layout.root, name),
         evidenceDirectory: join(layout.root, 'application-engine-evidence'),

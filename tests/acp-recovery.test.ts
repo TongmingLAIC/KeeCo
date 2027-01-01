@@ -480,10 +480,10 @@ describe('ACP restart recovery (P25c items 3-4)', () => {
 
     const conflictTurn = (await world.protocolStore.listTurns(sessionKey))[1]!;
     expect(conflictTurn.state).toBe('refused');
-    expect(conflictTurn.failureDetail).toMatch(/digest/);
+    expect(conflictTurn.failureDetail).toMatch(/摘要/);
     const vanishedTurn = (await world.protocolStore.listTurns(`a:${session2.sessionId}`))[0]!;
     expect(vanishedTurn.state).toBe('refused');
-    expect(vanishedTurn.failureDetail).toMatch(/missing from ledger/);
+    expect(vanishedTurn.failureDetail).toMatch(/账本中缺失/);
     const runs = await world.runStore.listRuns(SCOPE, { limit: 10 });
     expect(runs).toHaveLength(2); // turn 1 + the divergent pre-submitted run
   });

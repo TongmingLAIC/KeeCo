@@ -21,7 +21,7 @@ export const consoleMounts = contributionEntries<ConsoleMount>(
     !value.paths.length ||
     value.paths.some((path) => !/^\/[a-z][a-z0-9-]*$/.test(path))
   )
-    throw new Error('Invalid console mount: ' + owner);
+    throw new Error('无效的控制台挂载：' + owner);
   return value;
 });
 uniqueEntries(

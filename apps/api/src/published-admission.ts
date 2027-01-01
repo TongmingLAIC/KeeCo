@@ -57,7 +57,7 @@ export async function prepareMountedPublishedApiAdmission(options: {
       if (!(await options.store.released(claim, new Date())))
         throw new Error('失败的 API 领取未被释放。', { cause });
     } catch (cleanupError) {
-      throw new AggregateError([cause, cleanupError], 'Published API preparation cleanup failed', {
+      throw new AggregateError([cause, cleanupError], '已发布 API 准备清理失败', {
         cause: cleanupError
       });
     }

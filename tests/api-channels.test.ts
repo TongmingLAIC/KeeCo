@@ -253,19 +253,14 @@ describe('channel webhooks', () => {
         resolveActor: () =>
           mode.current === 'unbound'
             ? Promise.reject(
-                new ChannelError(
-                  'channel_identity_unbound',
-                  'messaging: channel identity is not bound'
-                )
+                new ChannelError('channel_identity_unbound', 'messaging: 渠道身份未绑定。')
               )
             : Promise.resolve({ tenantId: 't1', userId: 'u1' })
       },
       channelConversations: {
         startConversation: () =>
           mode.current === 'down'
-            ? Promise.reject(
-                new ChannelError('channel_unavailable', 'messaging: channel is unavailable')
-              )
+            ? Promise.reject(new ChannelError('channel_unavailable', 'messaging: 渠道不可用。'))
             : Promise.resolve({ sessionId: 's', conversationId: 'r', created: true })
       },
       channelAdmissionLimiter: {
@@ -519,10 +514,7 @@ describe('channel host callback', () => {
           resolveActor: () => {
             if (mode.current === 'unbound')
               return Promise.reject(
-                new ChannelError(
-                  'channel_identity_unbound',
-                  'messaging: channel identity is not bound'
-                )
+                new ChannelError('channel_identity_unbound', 'messaging: 渠道身份未绑定。')
               );
             return Promise.resolve({
               tenantId: mode.current === 'other-tenant' ? 't2' : 't1',

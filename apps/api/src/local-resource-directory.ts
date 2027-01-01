@@ -587,7 +587,7 @@ export async function mountResourceDirectory(
   await initializeVersions(db);
   const directory = await LocalResourceDirectory.open(db, adapter);
   const onError = (error: unknown) =>
-    app.log.warn({ err: error, resource: adapter.kind }, 'Local resource index refresh failed');
+    app.log.warn({ err: error, resource: adapter.kind }, '本地资源索引刷新失败');
   const watcher = directory.watch(currentOwner, onError);
   app.addHook('onClose', watcher.close);
   app.addHook('onResponse', async (request, reply) => {

@@ -263,7 +263,7 @@ export function createMachineCredentialAuthority(deps: {
       throw new MachineCredentialError(
         'unavailable',
         'machine_credential_unavailable',
-        'The account authority is unavailable.'
+        '账户权威不可用。'
       );
     }
   };
@@ -277,7 +277,7 @@ export function createMachineCredentialAuthority(deps: {
         throw new MachineCredentialError(
           'invalid',
           'machine_credential_required',
-          'A bearer gateway API key is required.'
+          '需要 bearer 网关 API 密钥。'
         );
       }
       let view: GatewayApiKeyView;
@@ -292,7 +292,7 @@ export function createMachineCredentialAuthority(deps: {
           throw new MachineCredentialError(
             'unavailable',
             'machine_credential_unavailable',
-            'The gateway key authority is unavailable.'
+            '网关密钥权威不可用。'
           );
         }
         // Scrubbed failure: the verifier's code says why, never the token.
@@ -301,7 +301,7 @@ export function createMachineCredentialAuthority(deps: {
         throw new MachineCredentialError(
           'invalid',
           'machine_credential_invalid',
-          `Gateway credential rejected (${code}).`
+          `网关凭据被拒绝（${code}）。`
         );
       }
       if (!view.serviceAccountId || view.recoverable) {
@@ -309,7 +309,7 @@ export function createMachineCredentialAuthority(deps: {
         throw new MachineCredentialError(
           'invalid',
           'machine_credential_invalid',
-          'A machine credential is required for this protocol.'
+          '此协议需要机器凭据。'
         );
       }
       const account = await readAccount(view.tenantId, view.serviceAccountId);
@@ -322,7 +322,7 @@ export function createMachineCredentialAuthority(deps: {
         throw new MachineCredentialError(
           'invalid',
           'machine_credential_account_inactive',
-          'The credential is not bound to an active service account with a live owner.'
+          '凭据未绑定到拥有活跃所有者的有效服务账户。'
         );
       }
       const remoteAddress = request.remoteAddress ?? null;
@@ -338,7 +338,7 @@ export function createMachineCredentialAuthority(deps: {
         throw new MachineCredentialError(
           'invalid',
           'machine_credential_ip_rejected',
-          'The credential is not valid for this address.'
+          '此凭据对此地址无效。'
         );
       }
       const endpointScope = keyScopeArray(view.scopes, 'endpoints');
@@ -354,7 +354,7 @@ export function createMachineCredentialAuthority(deps: {
           throw new MachineCredentialError(
             'invalid',
             'machine_credential_endpoint_rejected',
-            'The credential is not valid for this endpoint.'
+            '此凭据对此端点无效。'
           );
         }
       }
@@ -390,7 +390,7 @@ export function createMachineCredentialAuthority(deps: {
             subjectId: query.subject.id,
             credentialId: query.credentialId
           });
-          return { decision: 'unavailable', reason: 'account authority unavailable' };
+          return { decision: 'unavailable', reason: '账户权威不可用' };
         }
         throw error;
       }
@@ -455,13 +455,13 @@ export function createMachineCredentialAuthority(deps: {
             tenantId: query.tenantId,
             credentialId: query.credentialId
           });
-          return { decision: 'unavailable', reason: 'key authority unavailable' };
+          return { decision: 'unavailable', reason: '密钥权威不可用' };
         }
         fail('revalidate', 'machine_credential_unavailable', {
           tenantId: query.tenantId,
           credentialId: query.credentialId
         });
-        return { decision: 'unavailable', reason: 'key authority failure' };
+        return { decision: 'unavailable', reason: '密钥权威失败' };
       }
       if (view.serviceAccountId !== query.subject.id) {
         fail('revalidate', 'credential_not_bound', {

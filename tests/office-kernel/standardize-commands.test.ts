@@ -150,7 +150,7 @@ test('setTextBody drops an empty expectedText and still rejects a foreign field'
     expect(error).toBeInstanceOf(OfficeError);
     expect((error as OfficeError).message).toMatch(/invalid arguments: commands\[0\]/);
     expect((error as OfficeError).message).toMatch(/imageBase64/);
-    expect((error as OfficeError).message).toMatch(/Supply correct parameters before retrying/);
+    expect((error as OfficeError).message).toMatch(/请在重试前提供正确参数/);
     expect((error as OfficeError).message).not.toContain('do-not-keep');
   }
 });

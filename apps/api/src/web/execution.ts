@@ -542,9 +542,7 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
     startConversation: (request) => {
       const bridge = channelSessionBridge.current;
       if (!bridge) {
-        return Promise.reject(
-          new ChannelError('channel_unavailable', 'messaging: channel is unavailable')
-        );
+        return Promise.reject(new ChannelError('channel_unavailable', 'messaging: 渠道不可用。'));
       }
       let starter = channelSessionStarter.current;
       if (starter === null) {
@@ -562,18 +560,14 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
     launch: (request, completion) => {
       const launcher = resolveChannelLauncher();
       if (!launcher) {
-        return Promise.reject(
-          new ChannelError('channel_unavailable', 'messaging: channel is unavailable')
-        );
+        return Promise.reject(new ChannelError('channel_unavailable', 'messaging: 渠道不可用。'));
       }
       return launcher.launch(request, completion);
     },
     outcome: (request) => {
       const launcher = resolveChannelLauncher();
       if (!launcher) {
-        return Promise.reject(
-          new ChannelError('channel_unavailable', 'messaging: channel is unavailable')
-        );
+        return Promise.reject(new ChannelError('channel_unavailable', 'messaging: 渠道不可用。'));
       }
       return launcher.outcome(request);
     }
@@ -606,7 +600,7 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
               level: 'error',
               component: 'channels',
               name: `${phase}.tick_failed`,
-              message: error instanceof Error ? error.message : 'Channel scan failed'
+              message: error instanceof Error ? error.message : '渠道扫描失败'
             }),
           inbound: {
             ...(routingIdentity ? { routingIdentity } : {}),
@@ -693,7 +687,7 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
         level: 'error',
         component: 'agent-runtime',
         name: 'dispatch.tick_failed',
-        message: error instanceof Error ? error.message : 'dispatcher tick failed'
+        message: error instanceof Error ? error.message : '调度器轮次失败'
       });
     }
     // P14/F06: the workflow lane drain — CAS-claim pending workflow
@@ -721,7 +715,7 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
           level: 'error',
           component: 'agent-runtime',
           name: 'workflow_dispatch.tick_failed',
-          message: error instanceof Error ? error.message : 'workflow dispatch tick failed'
+          message: error instanceof Error ? error.message : '工作流派发轮次失败'
         });
       }
     }

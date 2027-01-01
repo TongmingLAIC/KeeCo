@@ -351,7 +351,7 @@ export class NodeControlSession {
         key.nodeId !== this.claims?.nodeId ||
         key.authorityDomain !== this.options.authorityDomain
       )
-        throw new Error('Unsettled journal identity mismatch');
+        throw new Error('未结算日志身份不匹配');
     }
     // Effects the node settled that this control plane has no record of are
     // CP-restart (or ACK-loss) recovery: hand them to the ledger, then mark.
@@ -360,7 +360,7 @@ export class NodeControlSession {
         effect.key.nodeId !== this.claims?.nodeId ||
         effect.key.authorityDomain !== this.options.authorityDomain
       )
-        throw new Error('Journal report identity mismatch');
+        throw new Error('日志报告身份不匹配');
       await this.options.onUnacknowledgedEffect?.(effect);
       await this.settlements.markSettled(effect.key.invocationId);
       this.pending.delete(effect.key.invocationId);

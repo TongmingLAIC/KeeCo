@@ -45,7 +45,7 @@ if (
   roles.size !== declarations.length ||
   roles.size !== keecoCreationKinds.length * modeSchema.options.length
 )
-  throw Error('KeeCo-Creation requires a distinct skill for each resource and operation');
+  throw Error('KeeCo-Creation 要求每个资源与操作使用不同的技能');
 
 export function creationMaterials(
   service: StandardPluginService,

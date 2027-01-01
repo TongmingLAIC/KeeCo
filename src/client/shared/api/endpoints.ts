@@ -647,7 +647,7 @@ export const platformModelSpecsApi = {
 function platformModelSpecQuery(id: string): { vendor: string; model: string } {
   const separator = id.indexOf('/');
   if (separator <= 0 || separator === id.length - 1 || id.indexOf('/', separator + 1) !== -1) {
-    throw new Error('Model spec ID must use vendor/model format.');
+    throw new Error('模型 spec ID 必须使用 vendor/model 格式。');
   }
   const vendor = id.slice(0, separator);
   const model = id.slice(separator + 1);

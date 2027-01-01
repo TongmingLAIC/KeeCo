@@ -287,13 +287,13 @@ export class SqlExitResourceAuthority implements ExitResourceAuthorityFacts {
     if (raw === null || raw === undefined)
       throw new ExitFactsError(
         'exit_enumeration_unreadable',
-        'The document count projection returned no document_count row'
+        '文档计数投影未返回 document_count 行'
       );
     const count = Number(raw);
     if (!Number.isSafeInteger(count) || count < 0)
       throw new ExitFactsError(
         'exit_enumeration_unreadable',
-        `The document count projection returned a non-count value: ${String(raw)}`
+        `文档计数投影返回了非计数值：${String(raw)}`
       );
     return {
       domain: 'document',
@@ -313,7 +313,7 @@ export class SqlExitResourceAuthority implements ExitResourceAuthorityFacts {
     if (rows.length > this.limit)
       throw new ExitFactsError(
         'exit_enumeration_truncated',
-        `More than ${this.limit} ${kind} resources; the exit plan cannot be complete`
+        `超过 ${this.limit} 个 ${kind} 资源；退出计划无法完整`
       );
     return rows;
   }
@@ -410,7 +410,7 @@ export class SqlCloudExitFacts {
     if (policy === null)
       throw new ExitFactsError(
         'exit_enumeration_unreadable',
-        `The identity authority has no exit policy for tenant ${tenantId}`
+        `身份授权方没有租户 ${tenantId} 的退出策略`
       );
     const facts = await this.authority.listResources(tenantId);
     return facts.map((fact) => ({ ...fact, governance: policy.governance }));

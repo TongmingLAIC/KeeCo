@@ -239,11 +239,11 @@ export function sealExperience(snapshot: ExperienceSnapshot): ExperienceSnapshot
     Number.isNaN(sealed.acceptance.occurredAt.getTime()) ||
     sealed.acceptance.summary.trim() === ''
   ) {
-    throw new Error('conversion: incomplete experience evidence');
+    throw new Error('conversion: 经验证据不完整');
   }
   const body = encodeExperienceJson(sealed, 'pascal');
   if (Buffer.byteLength(body, 'utf8') > MAX_EXPERIENCE_BYTES) {
-    throw new Error('conversion: invalid experience evidence');
+    throw new Error('conversion: 无效的经验证据');
   }
   const digest = createHash('sha256').update(body, 'utf8').digest('hex');
   sealed.id = `experience:${digest.slice(0, 32)}`;

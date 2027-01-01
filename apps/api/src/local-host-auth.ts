@@ -110,9 +110,7 @@ export function registerLocalHostAuth(
   const initialize = async (owner: { tenantId: string; userId: string; ownerId: string }) => {
     await options
       .initializeOwner?.({ tenantId: owner.tenantId, userId: owner.userId, ownerId: owner.ownerId })
-      .catch((error: unknown) =>
-        app.log.error({ err: error }, 'Resident Agent initialization failed')
-      );
+      .catch((error: unknown) => app.log.error({ err: error }, '常驻 Agent 初始化失败'));
   };
   for (const path of ['/api/v1/auth/local-host', '/api/v1/auth/local-default']) {
     app.post(path, async (request, reply) => {

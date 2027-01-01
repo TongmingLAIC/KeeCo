@@ -632,7 +632,7 @@ export async function mountLocalBuiltinTools(input: {
     for (const group of [tools.workspace, tools.commands, tools.preparation]) {
       for (const tool of group ?? [])
         if (builtinCapabilityOwner(tool.id) !== module)
-          throw Error('Workspace tool owner mismatch: ' + tool.id);
+          throw Error('工作区工具所有者不匹配：' + tool.id);
     }
     return tools;
   });

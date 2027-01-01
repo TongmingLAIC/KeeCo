@@ -126,7 +126,7 @@ export interface MobileExecution {
 export function openMobileExecution(options: MobileExecutionOptions): MobileExecution {
   const { ports } = options;
   if (ports === null || typeof ports !== 'object' || ports.store === undefined) {
-    throw new TypeError('openMobileExecution requires the ports from openMobileRunLedger()');
+    throw new TypeError('openMobileExecution 需要来自 openMobileRunLedger() 的端口');
   }
   const targets = [...options.targets];
   if (!targets.some((target) => target.canExecute(MODEL_CAPABILITY_ID))) {
@@ -134,7 +134,7 @@ export function openMobileExecution(options: MobileExecutionOptions): MobileExec
     // accepted runs into `no_execution_target` failures. The honest M2 host
     // without a model configuration keeps the ledger and does not open this.
     throw new TypeError(
-      'mobile_execution_requires_model_target: no target declares model.generate; keep the ledger-only M2 seam instead'
+      'mobile_execution_requires_model_target: 没有目标声明 model.generate；请保留仅账本的 M2 接缝'
     );
   }
   const service = new AgentRunService({

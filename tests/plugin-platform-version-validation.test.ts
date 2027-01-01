@@ -8,6 +8,6 @@ it('admits an explicit prerelease with build metadata', () => {
 it.each(['01.2.3', '1.2.3-rc.01', 'latest', 'v1.2.3'])(
   'refuses ambiguous plugin versions (%s)',
   (version) => {
-    expect(() => assertValidVersion(version)).toThrow('version must be an explicit semver');
+    expect(() => assertValidVersion(version)).toThrow('version 必须是显式的 semver');
   }
 );

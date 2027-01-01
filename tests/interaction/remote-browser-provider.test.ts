@@ -553,7 +553,7 @@ describe('WP10 remote browser provider — full loop over real bindings', () => 
     const stack = await remoteStack({ providerAlias: 'other-driver' });
     const spec = fakeSpec(stack.nodeId);
     await expect(stack.provider.open(spec, AbortSignal.timeout(5_000))).rejects.toThrow(
-      /node refused dispatch \(out_of_scope\)/
+      /节点拒绝派发（out_of_scope）/
     );
     expect(stack.nodeDriver.calls).toHaveLength(0);
   });
@@ -587,7 +587,7 @@ describe('WP10 remote browser provider — full loop over real bindings', () => 
         fakeTee(opened.binding),
         AbortSignal.timeout(5_000)
       )
-    ).rejects.toThrow(/digest/i);
+    ).rejects.toThrow('暂存参数摘要不匹配');
     // The driver never executed the tampered call.
     expect(
       stack.nodeDriver.calls.some(
@@ -609,7 +609,7 @@ describe('WP10 remote browser provider — full loop over real bindings', () => 
         fakeTee(opened.binding),
         AbortSignal.timeout(5_000)
       )
-    ).rejects.toThrow(/remote node unreachable/);
+    ).rejects.toThrow(/远端节点不可达/);
 
     const acted = await stack.provider.act(
       {

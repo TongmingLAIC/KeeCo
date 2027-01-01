@@ -114,7 +114,7 @@ export function assembleMobileProfiles<Domain extends string>(
   ].flatMap((provider) => (provider ? [provider.domain] : []));
   function mobileEntryOwner(name: string, kind: 'entry' | 'transfer') {
     const owners = [...profiles].filter(([, p]) => p[kind]?.(name));
-    if (owners.length > 1) throw new Error('Ambiguous mobile entry ' + name);
+    if (owners.length > 1) throw new Error('移动端条目不明确：' + name);
     return owners[0]?.[0];
   }
 

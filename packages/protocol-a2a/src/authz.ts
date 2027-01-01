@@ -156,7 +156,7 @@ export interface A2AAuthorizationPort {
 export function sessionExecutionPrincipalOf(principal: A2ATransportPrincipal): ExecutionPrincipal {
   if (principal.kind !== 'user' || principal.authenticatedBy !== 'http-session') {
     throw new Error(
-      `execution principal requested for a non-session principal (kind=${principal.kind}, authenticatedBy=${principal.authenticatedBy})`
+      `为非会话主体请求了执行主体（kind=${principal.kind}, authenticatedBy=${principal.authenticatedBy}）`
     );
   }
   return {

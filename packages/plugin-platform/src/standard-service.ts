@@ -134,7 +134,7 @@ async function ownerOperation<T>(
       throw cause;
     throw new StandardPluginError(
       phase,
-      'Plugin component operation failed',
+      '插件组件操作失败',
       capabilityMismatch(cause)
         ? 'capability_contract_mismatch'
         : (owner.failureReason?.(cause) ?? 'component_failed')

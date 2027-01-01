@@ -69,8 +69,7 @@ export async function generateWithEmptyCompletionRetry(
   wait?: (attempt: number, signal?: AbortSignal) => Promise<void>,
   policy?: { transientHttpRetries: 0 | 1 | 2 }
 ): Promise<ModelResponse> {
-  if (request.signal?.aborted)
-    throw providerError('provider_cancelled', 0, 'model provider call cancelled');
+  if (request.signal?.aborted) throw providerError('provider_cancelled', 0, '模型提供方调用已取消');
   for (let attempt = 0; ; attempt++) {
     const toolDeltas: ModelStreamDelta[] = [];
     let previewed = false;

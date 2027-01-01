@@ -166,14 +166,14 @@ export class UISurfaceRegistry extends Service {
             errors.push(error);
           }
         }
-        if (errors.length) throw new AggregateError(errors, 'Client UI activation cleanup failed');
+        if (errors.length) throw new AggregateError(errors, '客户端 UI 激活清理失败。');
       });
     };
     return {
       context,
       dispose,
       publish: () => {
-        if (state.closed) throw new Error('Client UI activation was canceled');
+        if (state.closed) throw new Error('客户端 UI 激活已被取消。');
         if (state.published) return;
         this.core.batch(() => {
           try {
@@ -190,7 +190,7 @@ export class UISurfaceRegistry extends Service {
   private add(ctx: Context, entry: SlotEntry<Binding | TypedBinding>) {
     const state = (ctx[Context.intercept].slots as RegistrationScope | undefined)?.[activation];
     if (!state) return this.core.add(entry);
-    if (state.closed) throw new Error('Client UI activation was canceled');
+    if (state.closed) throw new Error('客户端 UI 激活已被取消。');
     let remove: (() => void) | undefined;
     const pending: PendingEntry = {
       install: () => {
@@ -212,7 +212,7 @@ export class UISurfaceRegistry extends Service {
     return pending.dispose;
   }
   register(ctx: Context, entry: UIContribution) {
-    if (isPermissionSlot(entry.slot)) throw new Error('Reserved permission slot');
+    if (isPermissionSlot(entry.slot)) throw new Error('保留的权限槽。');
     const source = ctx[Context.intercept].slots as RegistrationScope | undefined;
     if (
       source?.installationId &&
@@ -220,7 +220,7 @@ export class UISurfaceRegistry extends Service {
         entry.version !== source.version ||
         (entry.installationId !== undefined && entry.installationId !== source.installationId))
     )
-      throw new Error('UI contribution does not match its installation');
+      throw new Error('UI 贡献与其安装不匹配。');
     if (
       entry.contractVersion !== 1 ||
       !entry.pluginKey ||
@@ -228,9 +228,8 @@ export class UISurfaceRegistry extends Service {
       !entry.slot ||
       !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(entry.version)
     )
-      throw new Error('Invalid UI contribution');
-    if (this.legacyEntries.some((value) => value.id === entry.id))
-      throw new Error('UI contribution already registered');
+      throw new Error('无效的 UI 贡献。');
+    if (this.legacyEntries.some((value) => value.id === entry.id)) throw new Error('UI 贡献已注册');
     const lifetime = new AbortController();
     const binding: Binding = {
       ...entry,
@@ -262,9 +261,9 @@ export class UISurfaceRegistry extends Service {
     options: SlotRegistration<N>,
     load: () => Promise<ComponentType<SlotOwner<N>>>
   ) {
-    if (isPermissionSlot(options?.name)) throw new Error('Reserved permission slot');
+    if (isPermissionSlot(options?.name)) throw new Error('保留的权限槽。');
     const kind = this.core.kind(options?.name);
-    if (!kind) throw new Error(`Slot is not declared: ${options?.name}`);
+    if (!kind) throw new Error(`插槽未声明：${options?.name}`);
     const presentation = options.presentation as SlotPresentation | undefined;
     // A getter is first read by the host; a fixed title must name the contribution from the start.
     const validPresentation =
@@ -289,7 +288,7 @@ export class UISurfaceRegistry extends Service {
       (kind === 'single' && (options.id !== undefined || options.key !== undefined)) ||
       !validPresentation
     )
-      throw new Error('Invalid slot registration contract');
+      throw new Error('无效的槽注册契约。');
     const lifetime = new AbortController();
     const id = options.id ?? options.key ?? options.name;
     const binding: TypedBinding = {
@@ -352,7 +351,7 @@ class SlotService extends Service<SlotSource> implements Slots {
     kind: SlotMap[N]['kind'];
     scope: SlotMap[N]['scope'];
   }) {
-    if (isPermissionSlot(definition.name)) throw new Error('Reserved permission slot');
+    if (isPermissionSlot(definition.name)) throw new Error('保留的权限槽。');
     return this.ctx.effect(() => {
       const declaration = this.registry.core.declare(definition);
       this.registry.hostSlots[definition.name] = declaration.handle;

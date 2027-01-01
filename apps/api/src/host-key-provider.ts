@@ -99,7 +99,7 @@ export function parseHostControlOptions(argv: readonly string[]): HostControlOpt
   if (socket.value === null || handshake.value === null) {
     throw new HostKeyError(
       'host_control_options_incomplete',
-      'Both --host-control and --host-control-handshake are required.'
+      '--host-control 与 --host-control-handshake 均为必填。'
     );
   }
   return { socketPath: socket.value, handshakePath: handshake.value };

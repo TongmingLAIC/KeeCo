@@ -348,7 +348,7 @@ export class BrowserUseService {
             dispatchRefused: true,
             error: {
               code: 'capability_unavailable',
-              message: `attach endpoint ref is registered by more than one of your enterprises: ${input.attachRef}; an enterprise admin must rename one`,
+              message: `附加端点引用 ${input.attachRef} 已被你的多个企业注册；需要企业管理员重命名其中一个`,
               recovery: 'reconfigure'
             }
           };
@@ -420,7 +420,7 @@ export class BrowserUseService {
           dispatchRefused: true,
           error: {
             code: 'capacity_exceeded',
-            message: `All ${this.deps.capacity.maxLive} pages of this node are in use, so nothing was opened. Leave existing tabs open. Continue in a page this session already has, or read a public page with web.fetch.`,
+            message: `此节点的全部 ${this.deps.capacity.maxLive} 个页面都在使用中，因此未打开新页面。请保留现有标签页打开，并在此会话已有的页面中继续 has, or read a public page with web.fetch.`,
             recovery: input.temporary ? 'stop' : 'retry'
           }
         };
@@ -445,7 +445,7 @@ export class BrowserUseService {
         opened: false,
         error: {
           code: 'resource_busy',
-          message: `provision ${provisioned.status}: ${'reason' in provisioned ? provisioned.reason : ''}`,
+          message: `准备 ${provisioned.status}：${'reason' in provisioned ? provisioned.reason : ''}`,
           recovery: 'retry'
         }
       };
@@ -537,7 +537,7 @@ export class BrowserUseService {
         opened: false,
         error: {
           code: 'resource_busy',
-          message: `lease refused: ${lease.refused}`,
+          message: `租约被拒绝：${lease.refused}`,
           recovery: 'retry'
         }
       };
@@ -613,7 +613,7 @@ export class BrowserUseService {
       return {
         refused: {
           code: 'authorization_revoked',
-          message: `resource is bound to enterprise attach endpoint ${ref} but the enterprise resolver is unavailable`,
+          message: `资源绑定到企业附加端点 ${ref}，但企业解析器不可用`,
           recovery: 'stop'
         }
       };
@@ -626,7 +626,7 @@ export class BrowserUseService {
     return {
       refused: {
         code: 'authorization_revoked',
-        message: `enterprise attach endpoint ${ref} was revoked or the account's membership is no longer active`,
+        message: `企业附加端点 ${ref} 已撤销，或账户成员关系已不再有效`,
         recovery: 'stop'
       }
     };
@@ -659,7 +659,7 @@ export class BrowserUseService {
       return {
         refused: {
           code: 'authorization_revoked',
-          message: `resource routes to remote node ${nodeId} but the node entitlement resolver is unavailable`,
+          message: `资源路由到远端节点 ${nodeId}，但节点权益解析器不可用`,
           recovery: 'stop'
         }
       };

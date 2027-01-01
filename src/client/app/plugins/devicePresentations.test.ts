@@ -97,9 +97,9 @@ it('rejects duplicate action ownership and does not guess the platform for confl
       '/system/android/calendar/client/review.tsx': android,
       '/system/android/other/client/review.tsx': android
     })
-  ).toThrow('Duplicate device presentation');
+  ).toThrow('重复的设备展示：android/calendar.read');
   expect(() => devicePresentations({ '/system/android/other/client/review.tsx': android })).toThrow(
-    'Unexpected device presentation owner'
+    '意外的设备展示所有者'
   );
 });
 

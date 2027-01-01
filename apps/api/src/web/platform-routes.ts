@@ -357,7 +357,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
         level: 'error',
         component: 'a2a',
         name: 'inbound.start.failed',
-        message: 'A2A inbound card projection failed to load; surface stays fail-closed'
+        message: 'A2A 入站卡片投影加载失败；该表面保持按失败关闭处理'
       });
     });
     const a2aHandler = createA2AHttpHandler({
@@ -544,10 +544,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
                 assertExecutableGraphPlan(plan);
                 graphRuntimeRequirements(plan.definition.executionRequirements, sandboxLane);
               } catch {
-                throw new AgentPlatformError(
-                  'agent_graph_unsupported',
-                  'Graph runtime cannot execute this definition'
-                );
+                throw new AgentPlatformError('agent_graph_unsupported', '图运行时无法执行此定义');
               }
             }
           }
@@ -702,7 +699,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
               if (!pkg)
                 throw new PluginPlatformError(
                   'plugin_not_found',
-                  `plugin package ${packageId} not found for content acquisition`
+                  `内容获取时未找到插件包 ${packageId}`
                 );
               const installed = await installationLifecycle.service.installPackageContent(
                 {

@@ -844,7 +844,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
               level: 'warn',
               component: 'session',
               name: 'session_title.generation_failed',
-              message: error instanceof Error ? error.message : 'title generation failed',
+              message: error instanceof Error ? error.message : '标题生成失败',
               sessionId
             } as Parameters<typeof monitor.record>[0])
         })
@@ -899,7 +899,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           level: 'error',
           component: 'agent-runtime',
           name: 'session_scheduler.advance_failed',
-          message: error instanceof Error ? error.message : 'session advance failed',
+          message: error instanceof Error ? error.message : '会话推进失败',
           sessionId
         } as Parameters<typeof monitor.record>[0])
     });
@@ -1441,7 +1441,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           level: 'error',
           component: 'agent-runtime',
           name: 'session_delegation_pump.converge_failed',
-          message: error instanceof Error ? error.message : 'delegation convergence failed',
+          message: error instanceof Error ? error.message : '委托收敛失败',
           sessionId
         } as Parameters<typeof monitor.record>[0])
     });
@@ -1860,9 +1860,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
                         put: async (input) => {
                           const { record } = await artifacts.put(input);
                           if (record.digest === null || record.status !== 'available') {
-                            throw new Error(
-                              `delivery export upload did not reach an available digest (status ${record.status})`
-                            );
+                            throw new Error(`交付导出上传未达到可用摘要（状态 ${record.status}）`);
                           }
                           return {
                             record: {

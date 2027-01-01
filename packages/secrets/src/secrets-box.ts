@@ -226,13 +226,13 @@ export class SecretsBox {
     } catch {
       throw new SecretsError(
         'secret_ciphertext_malformed',
-        'Ciphertext is not base64(nonce||ciphertext||tag) in the legacy format'
+        '密文不是旧格式的 base64(nonce||ciphertext||tag)。'
       );
     }
     if (blob.length < NONCE_SIZE + TAG_SIZE) {
       throw new SecretsError(
         'secret_ciphertext_malformed',
-        'Ciphertext is not base64(nonce||ciphertext||tag) in the legacy format'
+        '密文不是旧格式的 base64(nonce||ciphertext||tag)。'
       );
     }
     for (const key of this.keys) {

@@ -92,7 +92,7 @@ export class SqlMcpIntentStore implements McpIntentStore {
     );
     if (added.rows[0]) return { outcome: 'created' as const, record: readIntent(added.rows[0]) };
     const existing = await this.get(identity);
-    if (!existing) throw new Error('MCP intent missing after conflict');
+    if (!existing) throw new Error('冲突后 MCP 意图缺失');
     return {
       outcome:
         existing.requestDigest === requestDigest ? ('duplicate' as const) : ('conflict' as const),
@@ -126,7 +126,7 @@ export class SqlMcpIntentStore implements McpIntentStore {
       const row = (
         await this.engine.query('SELECT wire_request_ids FROM mcp_intents WHERE id=?', [id])
       ).rows[0];
-      if (!row) throw new Error('MCP intent missing');
+      if (!row) throw new Error('MCP 意图缺失');
       const ids = JSON.parse(String(row['wire_request_ids'])) as (string | number)[];
       await this.engine.query('UPDATE mcp_intents SET wire_request_ids=? WHERE id=?', [
         JSON.stringify([...ids, requestId]),
@@ -157,7 +157,7 @@ export class SqlMcpIntentStore implements McpIntentStore {
         [...params, id]
       )
     ).rows[0];
-    if (!row) throw new Error('MCP intent missing');
+    if (!row) throw new Error('MCP 意图缺失');
     return readIntent(row);
   }
 }
@@ -174,7 +174,7 @@ function verifyLease(lease: string | null) {
       !Number.isFinite(Date.parse(lease)) ||
       new Date(lease).toISOString() !== lease)
   )
-    throw new Error('Invalid MCP owner lease');
+    throw new Error('无效的 MCP 所有者租约');
 }
 
 /**
@@ -205,7 +205,7 @@ export class SqlInstalledMcpStore implements InstalledMcpStore {
       binding.tenantId !== tenantId ||
       (approval && (approval.tenantId !== tenantId || approval.id !== binding.approvalId))
     )
-      throw new Error('Invalid MCP installed binding identity');
+      throw new Error('无效的 MCP 已安装绑定身份');
     if ('ownerLeaseUntil' in binding) verifyLease(binding.ownerLeaseUntil);
     return { binding, approval };
   }
@@ -226,9 +226,9 @@ export class SqlInstalledMcpStore implements InstalledMcpStore {
       const writes: EngineStatement[] = [];
       for (const [table, key] of INSTALLED_TABLES) {
         if (new Set(state[key].map((row) => row.id)).size !== state[key].length)
-          throw new Error('Duplicate MCP installed identity');
+          throw new Error('重复的 MCP 已安装身份');
         for (const row of state[key]) {
-          if (row.tenantId !== tenantId) throw new Error('MCP installed row left its tenant');
+          if (row.tenantId !== tenantId) throw new Error('MCP 已安装行离开了所属租户');
           const lease = 'ownerLeaseUntil' in row ? row.ownerLeaseUntil : null;
           verifyLease(lease);
           if (JSON.stringify(before[key].find((old) => old.id === row.id)) === JSON.stringify(row))
@@ -266,7 +266,7 @@ export class SqlInstalledMcpStore implements InstalledMcpStore {
     });
   }
   async listRecoverable(at: string) {
-    if (!Number.isFinite(Date.parse(at))) throw new Error('Invalid MCP recovery boundary');
+    if (!Number.isFinite(Date.parse(at))) throw new Error('无效的 MCP 恢复边界');
     const { rows } = await this.engine.query(
       `SELECT tenant_id,id FROM mcp_installed_bindings
         WHERE state='suspended' OR (state IN ('preparing','ready') AND owner_lease_until<=?)

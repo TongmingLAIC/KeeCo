@@ -12,7 +12,7 @@ export async function selectOption(control: HTMLElement, label: string | RegExp)
     const popup = Array.from(document.querySelectorAll<HTMLElement>('.ant-select-dropdown'))
       .filter((node) => !node.className.includes('-hidden') && !node.className.includes('-leave'))
       .at(-1);
-    if (!popup) throw new Error('Select popup is not open');
+    if (!popup) throw new Error('选择弹层未打开');
     return within(popup).getByText(label, { selector: '.ant-select-item-option-content' });
   });
   fireEvent.click(option);

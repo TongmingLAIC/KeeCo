@@ -169,10 +169,9 @@ export class GraphDriver {
   rebase(source: unknown, generation: number): GraphDriverState {
     const state = readGraphDriverState(this.plan, source);
     if (!Number.isSafeInteger(generation) || generation < state.generation)
-      return invalid('Cannot move graph state to an older or invalid generation');
+      return invalid('无法将图状态回退到更旧或无效的代次');
     if (generation === state.generation) return state;
-    if (state.status !== 'running')
-      return invalid('Only an active graph checkpoint can be resumed');
+    if (state.status !== 'running') return invalid('只有活动的图检查点才能恢复');
     state.generation = generation;
     state.settled = [];
     for (const pending of state.pending) {
@@ -199,7 +198,7 @@ export class GraphDriver {
     let checkpointName: string | null = null;
     const before = new Set(state.pending.map((row) => row.key));
     if (state.transitions >= GRAPH_DRIVER_LIMITS.maxTransitions) {
-      this.fail(state, token, 'graph_state_budget', 'Graph transition budget exceeded', true);
+      this.fail(state, token, 'graph_state_budget', '图转换预算已超限', true);
     } else {
       state.transitions++;
       this.record(state, token, 'running');
@@ -211,7 +210,7 @@ export class GraphDriver {
           state,
           token,
           error instanceof GraphEvaluationError ? error.code : 'graph_node_failed',
-          error instanceof Error ? error.message : 'Graph node failed'
+          error instanceof Error ? error.message : '图节点失败'
         );
       }
     }
@@ -255,23 +254,20 @@ export class GraphDriver {
     const settled = state.settled.find((row) => row.key === receipt.key);
     if (settled) {
       if (settled.digest !== digest)
-        throw new GraphDriverError(
-          'graph_receipt_conflict',
-          'Graph request already settled with different data'
-        );
+        throw new GraphDriverError('graph_receipt_conflict', '图请求已以不同数据结算');
       return { outcome: 'duplicate', state, nodeTransitions: [] };
     }
     const pending = state.pending.find((row) => row.key === receipt.key);
     if (state.status !== 'running' || !pending)
       return { outcome: 'stale', state, nodeTransitions: [] };
     if (receipt.key !== this.requestKey(state, pending.token, pending.attempt))
-      return invalid('Pending graph request identity is corrupt');
+      return invalid('待处理图请求标识已损坏');
     if (
       receipt.outcome === 'succeeded' &&
       (receipt.port === 'error' ||
         !graphControlOutputs(this.node(pending.token).node).includes(receipt.port))
     )
-      return invalid('Executor returned an undeclared success/timeout/branch port');
+      return invalid('执行器返回了未声明的成功/超时/分支端口');
     state.pending = state.pending.filter((row) => row.key !== receipt.key);
     state.settled.push({ key: receipt.key, digest });
     this.receiptAttempt = {
@@ -288,7 +284,7 @@ export class GraphDriver {
           state,
           pending.token,
           error instanceof GraphEvaluationError ? error.code : 'graph_node_failed',
-          error instanceof Error ? error.message : 'Graph output invalid'
+          error instanceof Error ? error.message : '图输出无效'
         );
       }
     } else if (
@@ -348,7 +344,7 @@ export class GraphDriver {
   }
 
   private node(token: GraphToken): GraphPlanNode {
-    return this.nodes.get(token.nodeId) ?? invalid('Unknown graph node');
+    return this.nodes.get(token.nodeId) ?? invalid('未知的图节点');
   }
   private scope(
     token: GraphToken,
@@ -375,7 +371,7 @@ export class GraphDriver {
   }
   private request(state: GraphDriverState, pending: GraphPendingNode): GraphNodeRequest {
     if (pending.key !== this.requestKey(state, pending.token, pending.attempt))
-      return invalid('Pending graph request identity is corrupt');
+      return invalid('待处理图请求标识已损坏');
     const planned = this.node(pending.token);
     return structuredClone({
       key: pending.key,
@@ -403,7 +399,7 @@ export class GraphDriver {
           state.pending.length ||
           state.frames.length
         )
-          return invalid('End cannot complete an execution with active siblings');
+          return invalid('End 无法在存在活动兄弟节点时完成执行');
         validateGraphValue(
           result.outputs,
           this.schemas.get(this.plan.definition.interface.outputSchemaRef)!
@@ -420,7 +416,7 @@ export class GraphDriver {
         this.finish(state, token, input, node.config.parallel.branches);
         return null;
       case 'Join':
-        return invalid('Join must be reached through its matching branch frame');
+        return invalid('Join 必须通过其匹配的分支帧到达');
       case 'Loop':
       case 'Batch':
       case 'ToolLoop':
@@ -435,7 +431,7 @@ export class GraphDriver {
             (frame): frame is GraphLoopFrame =>
               frame?.kind === 'loop' && this.node(frame.parent).node.kind !== 'ToolLoop'
           );
-        if (!owner) return invalid('Loop control has no owning collection scope');
+        if (!owner) return invalid('循环控制没有所属的集合作用域');
         if (node.kind === 'Break') owner.stopped = true;
         this.finish(state, token, input, ['success']);
         return null;
@@ -460,10 +456,7 @@ export class GraphDriver {
                   throw error;
               }
             }
-            throw new GraphEvaluationError(
-              'graph_value_unresolved',
-              'Variable aggregation has no resolved source'
-            );
+            throw new GraphEvaluationError('graph_value_unresolved', '变量聚合没有已解析的来源');
           })
         );
         this.finish(state, token, output, ['success']);
@@ -475,7 +468,7 @@ export class GraphDriver {
           state.pending.some((row) => row.key === pending.key) ||
           state.settled.some((row) => row.key === pending.key)
         )
-          return invalid('The same node path was activated twice');
+          return invalid('同一节点路径被激活两次');
         state.pending.push(pending);
         return null;
       }
@@ -503,7 +496,7 @@ export class GraphDriver {
   private route(state: GraphDriverState, token: GraphToken, ports: readonly string[]): void {
     const planned = this.node(token);
     if (!ports.length || new Set(ports).size !== ports.length)
-      return invalid('Node produced no control continuation or duplicate ports');
+      return invalid('节点未产生控制延续或产生重复端口');
     const join = this.plan.joins.find((row) => row.sourceNodeId === token.nodeId);
     let fork: GraphForkFrame | undefined;
     if (join) {
@@ -515,13 +508,12 @@ export class GraphDriver {
         branches: [...ports],
         arrivals: []
       };
-      if (state.frames.some((row) => row.id === fork!.id))
-        return invalid('Duplicate active branch scope');
+      if (state.frames.some((row) => row.id === fork!.id)) return invalid('重复的活动分支作用域');
       state.frames.push(fork);
     }
     for (const port of ports) {
       const edge = planned.outgoing.find((row) => row.from.port === port);
-      if (!edge) return invalid('Node selected a control port absent from the plan');
+      if (!edge) return invalid('节点选择了计划中不存在的控制端口');
       const next = structuredClone(token);
       if (fork) {
         next.path.push({ nodeId: token.nodeId, kind: 'branch', key: port });
@@ -552,7 +544,7 @@ export class GraphDriver {
       ref!.branch !== branch ||
       frame.arrivals.some((row) => row.branch === branch)
     )
-      return invalid('Join arrival does not match its branch activation');
+      return invalid('Join 到达与其分支激活不匹配');
     const joined = structuredClone(frame.parent);
     joined.nodeId = nodeId;
     if (!frame.arrivals.length) this.record(state, joined, 'running');
@@ -561,7 +553,7 @@ export class GraphDriver {
     // All activated branches must finish even for select/any. Selection uses
     // declaration order, never whichever executor happened to return first.
     const node = this.node(joined).node;
-    if (node.kind !== 'Join') return invalid('Join plan kind mismatch');
+    if (node.kind !== 'Join') return invalid('Join 计划类型不匹配');
     const first = node.config.join.branches
       .map((name) => frame.arrivals.find((a) => a.branch === name))
       .find(Boolean)!;
@@ -586,10 +578,7 @@ export class GraphDriver {
                 ] as const;
               });
               if (!resolved.length)
-                throw new GraphEvaluationError(
-                  'graph_value_unresolved',
-                  'Join has no contributing source'
-                );
+                throw new GraphEvaluationError('graph_value_unresolved', 'Join 没有贡献来源');
               return [
                 merge.outputName,
                 merge.strategy === 'select' ? resolved[0]![1] : graphObject(resolved)
@@ -604,7 +593,7 @@ export class GraphDriver {
         state,
         joined,
         error instanceof GraphEvaluationError ? error.code : 'graph_node_failed',
-        error instanceof Error ? error.message : 'Join failed'
+        error instanceof Error ? error.message : 'Join 失败'
       );
     }
   }
@@ -612,16 +601,16 @@ export class GraphDriver {
   private enterLoop(state: GraphDriverState, token: GraphToken): void {
     const node = this.node(token).node;
     if (node.kind !== 'Loop' && node.kind !== 'Batch' && node.kind !== 'ToolLoop')
-      return invalid('Loop kind mismatch');
+      return invalid('循环类型不匹配');
     let items: GraphValue[] | null = null;
     if (node.kind !== 'ToolLoop') {
       const config = node.kind === 'Loop' ? node.config.loop : node.config.batch;
       const collection = evaluateGraphExpression(config.collection, this.scope(token));
       if (collection.kind !== 'array')
-        throw new GraphEvaluationError('graph_schema_mismatch', 'Loop collection must be an array');
+        throw new GraphEvaluationError('graph_schema_mismatch', '循环集合必须是数组');
       items = [];
       const size = node.kind === 'Batch' ? node.config.batch.batchSize : 1;
-      if (!Number.isSafeInteger(size) || size < 1) return invalid('Invalid batch size');
+      if (!Number.isSafeInteger(size) || size < 1) return invalid('无效的批量大小');
       for (let i = 0; i < collection.items.length; i += size)
         items.push(
           node.kind === 'Batch'
@@ -644,8 +633,7 @@ export class GraphDriver {
             })),
       stopped: false
     };
-    if (state.frames.some((row) => row.id === frame.id))
-      return invalid('Duplicate active loop scope');
+    if (state.frames.some((row) => row.id === frame.id)) return invalid('重复的活动循环作用域');
     if (items?.length === 0) {
       this.finishLoop(state, frame);
       return;
@@ -671,10 +659,7 @@ export class GraphDriver {
       if (node.kind === 'Loop') {
         const key = evaluateGraphExpression(node.config.loop.itemKey, this.scope(token));
         if (key.kind !== 'string' && key.kind !== 'number')
-          throw new GraphEvaluationError(
-            'graph_schema_mismatch',
-            'Loop item key must be a string or number'
-          );
+          throw new GraphEvaluationError('graph_schema_mismatch', '循环项键必须是字符串或数字');
       }
     }
     token.nodeId = this.node(frame.parent).outgoing.find(
@@ -687,7 +672,7 @@ export class GraphDriver {
     const ref = token.frames.at(-1);
     const frame = ref && state.frames.find((row) => row.id === ref.id);
     if (!frame || frame.kind !== 'loop' || frame.parent.nodeId !== nodeId || ref!.branch !== null)
-      return invalid('Loop continuation belongs to a different activation');
+      return invalid('循环延续属于另一个激活');
     const planned = this.node(frame.parent),
       node = planned.node;
     try {
@@ -695,10 +680,7 @@ export class GraphDriver {
       if (node.kind === 'ToolLoop') {
         const calls = evaluateGraphExpression(node.config.toolLoop.toolCalls, scope);
         if (calls.kind !== 'array')
-          throw new GraphEvaluationError(
-            'graph_schema_mismatch',
-            'ToolLoop result must be an array'
-          );
+          throw new GraphEvaluationError('graph_schema_mismatch', 'ToolLoop 结果必须是数组');
         frame.parent.input = token.input;
         frame.index++;
         if (!calls.items.length) this.finishLoop(state, frame);
@@ -715,7 +697,7 @@ export class GraphDriver {
         frame.index++;
         if (frame.stopped || frame.index === frame.items!.length) this.finishLoop(state, frame);
         else this.enterIteration(state, frame);
-      } else return invalid('Loop continuation kind mismatch');
+      } else return invalid('循环延续类型不匹配');
     } catch (error) {
       if (error instanceof GraphDriverError) throw error;
       state.frames = state.frames.filter((row) => row.id !== frame.id);

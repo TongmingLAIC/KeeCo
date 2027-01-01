@@ -356,8 +356,8 @@ async function runMcpOperation(
 }
 
 export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecutorRuntime {
-  if (!options.owner) throw new Error('mcp: executor requires the real InstalledMcpOwner');
-  if (!options.pluginKey) throw new Error('mcp: executor requires the standard package key');
+  if (!options.owner) throw new Error('mcp：执行器需要真实的 InstalledMcpOwner');
+  if (!options.pluginKey) throw new Error('mcp：执行器需要标准包键');
   const packageKey = options.packageKey ?? options.pluginKey;
   // A tool call and a resource read are both remote calls whose completion this
   // process cannot prove, so one operation shape serves both.

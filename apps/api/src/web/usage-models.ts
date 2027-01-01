@@ -210,14 +210,8 @@ export async function composeUsageAndModels(d: SessionCatalogScope) {
             );
           } catch (error) {
             if (error instanceof ChannelBindingError && error.code === 'channel_identity_unbound')
-              throw new ChannelError(
-                'channel_identity_unbound',
-                'messaging: channel identity is not bound'
-              );
-            throw new ChannelError(
-              'channel_unavailable',
-              'messaging: channel identity resolution is unavailable'
-            );
+              throw new ChannelError('channel_identity_unbound', 'messaging: 渠道身份未绑定。');
+            throw new ChannelError('channel_unavailable', 'messaging: 渠道身份解析不可用。');
           }
         }
       }
@@ -490,7 +484,7 @@ export async function composeUsageAndModels(d: SessionCatalogScope) {
         level: 'error',
         component: 'model-gateway',
         name: 'harness.route_registration_failed',
-        message: `governed LLM route registration failed: ${String(error)}`
+        message: `受管 LLM 路由注册失败：${String(error)}`
       });
     }
   }

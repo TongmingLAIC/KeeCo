@@ -447,7 +447,7 @@ export class SqlAcpProtocolStore implements AcpProtocolStore {
             now
           ]
         );
-        if (!inserted.rows[0]) throw new TurnConflict('ACP turn conflicts with a stored turn');
+        if (!inserted.rows[0]) throw new TurnConflict('ACP 回合与已存储的回合冲突');
         return inserted.rows[0];
       });
     } catch (error) {

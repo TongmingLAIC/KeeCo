@@ -26,14 +26,13 @@ const channels = new WeakMap<Document, Channel>();
 // Only script dispatch is shared. Each loader keeps its own imports and active installations.
 function acquireChannel(document: Document): Channel {
   const window = document.defaultView as (Window & { __ModuleLoader__?: Facade }) | null;
-  if (!window) throw new Error('Client document has no browser window');
+  if (!window) throw new Error('客户端文档没有浏览器窗口');
   const current = channels.get(document);
   if (current && current.facade === window.__ModuleLoader__) {
     current.owners++;
     return current;
   }
-  if (window.__ModuleLoader__ || current)
-    throw new Error('A client module loader already owns this document');
+  if (window.__ModuleLoader__ || current) throw new Error('已有客户端模块加载器拥有此文档');
   const pending = new WeakMap<HTMLScriptElement, (value: Handoff) => void>();
   const facade: Facade = {
     load(value) {
@@ -74,7 +73,7 @@ export class ClientModuleLoader {
       url.hash ||
       !/^sha256-[A-Za-z0-9+/]{43}=$/.test(asset.integrity)
     )
-      throw new Error('Client asset is outside the authenticated content boundary');
+      throw new Error('客户端资源不在已认证内容边界之内');
     return url.href;
   }
 
@@ -100,14 +99,11 @@ export class ClientModuleLoader {
         this.channel.pending.delete(script);
         script.remove();
         if (error) reject(error);
-        else if (!handoff) reject(new Error('Client script did not register its declared module'));
+        else if (!handoff) reject(new Error('客户端脚本未注册其声明的模块'));
         else resolve(handoff);
       };
-      const canceled = () => finish(new Error('Client module loading canceled'));
-      const timeout = setTimeout(
-        () => finish(new Error('Client module loading timed out')),
-        15_000
-      );
+      const canceled = () => finish(new Error('客户端模块加载已取消'));
+      const timeout = setTimeout(() => finish(new Error('客户端模块加载超时')), 15_000);
       this.channel.pending.set(script, (value) => {
         if (signal.aborted || this.closed) return;
         if (
@@ -117,15 +113,14 @@ export class ClientModuleLoader {
           typeof value.factory !== 'function' ||
           (asset.path === descriptor.entry ? value.chunk !== undefined : value.chunk !== asset.path)
         ) {
-          finish(new Error('Client module registration differs from the approved asset'));
+          finish(new Error('客户端模块注册与已批准的资产不一致'));
           return;
         }
         handoff = value;
       });
       signal.addEventListener('abort', canceled, { once: true });
       script.onload = () => finish();
-      script.onerror = () =>
-        finish(new Error('Client asset failed to load or failed integrity verification'));
+      script.onerror = () => finish(new Error('客户端资源加载失败或完整性校验失败'));
       this.document.head.append(script);
     });
   }
@@ -137,21 +132,21 @@ export class ClientModuleLoader {
     providers: ReadonlyMap<string, ClientExport> = this.modules
   ): Promise<{ exports: unknown; dispose(): void }> {
     descriptor = pluginClientModuleSchema.parse(descriptor);
-    if (this.closed) throw new Error('Client module loader is closed');
+    if (this.closed) throw new Error('客户端模块加载器已关闭');
     const shared = visibility === 'shared';
     if (!shared && (descriptor.format !== 'keeco-client-v1' || !descriptor.members?.length))
-      throw new Error('An installation-local client requires declared members');
+      throw new Error('安装本地客户端需要声明成员');
     if (
       this.installations.has(descriptor.installationId) ||
       (shared && (this.modules.has(descriptor.moduleId) || this.inflight.has(descriptor.moduleId)))
     )
-      throw new Error('Client module has a conflicting active installation');
+      throw new Error('客户端模块存在冲突的活动安装');
     const paths = new Set(descriptor.assets.map((asset) => asset.path));
     if (
       paths.size !== descriptor.assets.length ||
       !descriptor.assets.some((asset) => asset.path === descriptor.entry && asset.kind === 'script')
     )
-      throw new Error('Client asset manifest has no unique entry');
+      throw new Error('客户端资产清单没有唯一入口');
     for (const asset of descriptor.assets) this.assetUrl(asset);
     const imports = new Map<string, unknown>();
     for (const [name, requirement] of clientRequirements(descriptor)) {
@@ -160,7 +155,7 @@ export class ClientModuleLoader {
       if (provider && compatibleClient(requirement, provider.version))
         imports.set(name, provider.exports);
       else if (requirement.optional) imports.set(name, undefined);
-      else throw new Error(`Client dependency is unavailable: ${name}`);
+      else throw new Error(`客户端依赖不可用：${name}`);
     }
     const lifetime = new AbortController();
     const canceled = () => dispose();
@@ -194,9 +189,9 @@ export class ClientModuleLoader {
       const evaluating = new Set<string>();
       const evaluate = (path: string): unknown => {
         if (cache.has(path)) return cache.get(path);
-        if (evaluating.has(path)) throw new Error('Client chunk dependency cycle');
+        if (evaluating.has(path)) throw new Error('客户端 chunk 依赖循环');
         const chunk = chunks.get(path);
-        if (!chunk) throw new Error(`Client chunk is outside the approved manifest: ${path}`);
+        if (!chunk) throw new Error(`客户端 chunk 不在已批准清单内：${path}`);
         evaluating.add(path);
         const require = ((name: string) => {
           lifetime.signal.throwIfAborted();
@@ -205,7 +200,7 @@ export class ClientModuleLoader {
             if (imports.has(name)) return imports.get(name);
             if (Object.hasOwn(this.hostModules, name)) return this.hostModules[name];
           }
-          throw new Error(`Client module request is not supported: ${name}`);
+          throw new Error(`不支持的客户端模块请求：${name}`);
         }) as Require;
         require.async = async (name) => require(name);
         const result = chunk.factory(require);
@@ -223,7 +218,7 @@ export class ClientModuleLoader {
               const asset = descriptor.assets.find(
                 (entry) => entry.path === path.replace(/^\.\//, '')
               );
-              if (!asset) throw new Error('Stylesheet asset is outside the approved manifest');
+              if (!asset) throw new Error('样式表资产不在已批准清单内');
               return this.assetUrl(asset);
             }
           });

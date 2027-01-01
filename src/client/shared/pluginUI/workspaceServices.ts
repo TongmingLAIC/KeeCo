@@ -15,8 +15,7 @@ const providers = uniqueEntries<() => unknown>(
   'workspace.services',
   entries.flatMap(({ value, owner }) =>
     Object.entries(value).map(([key, factory]) => {
-      if (typeof factory !== 'function')
-        throw new Error('Invalid workspace service: ' + owner + '/' + key);
+      if (typeof factory !== 'function') throw new Error('无效的工作区服务：' + owner + '/' + key);
       return [key, factory] as const;
     })
   )

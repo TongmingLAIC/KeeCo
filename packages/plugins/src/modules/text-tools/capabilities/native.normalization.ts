@@ -22,7 +22,7 @@ const source = `export default {
     const form = config.form ?? 'NFKC';
     const casing = config.casing ?? 'preserve';
     if (!['NFC', 'NFKC'].includes(form) || !['preserve', 'lower', 'upper'].includes(casing))
-      throw new Error('invalid text normalization configuration');
+      throw new Error('无效的文本规范化配置。');
     ctx.tools.register({
       name: 'text.normalize',
       sideEffect: 'none',

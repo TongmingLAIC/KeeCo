@@ -49,10 +49,10 @@ function receiptEntries(value: unknown): Entries<string> {
   let receipts: unknown;
   try {
     const compressed = decodeBase64Text(encoded.data);
-    if (encodeBase64Text(compressed) !== encoded.data) throw new Error('invalid base64');
+    if (encodeBase64Text(compressed) !== encoded.data) throw new Error('无效的 base64');
     // One byte past the limit detects an oversized stream without unbounded allocation.
     const decoded = gunzipSync(compressed, { out: new Uint8Array(MAX_DOCUMENT_HANDOFF_BYTES + 1) });
-    if (decoded.length > MAX_DOCUMENT_HANDOFF_BYTES) throw new Error('receipt index too large');
+    if (decoded.length > MAX_DOCUMENT_HANDOFF_BYTES) throw new Error('回执索引过大');
     receipts = JSON.parse(decodeUtf8Bytes(decoded));
   } catch {
     return invalid();

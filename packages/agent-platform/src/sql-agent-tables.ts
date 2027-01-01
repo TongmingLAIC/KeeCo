@@ -589,7 +589,7 @@ export const selected = (table: TableDefinition, alias?: string): string =>
 const insert = (table: TableDefinition, values: Record<string, EngineValue>): EngineStatement => {
   const names = Object.keys(table.columns);
   for (const name of Object.keys(values))
-    if (!names.includes(name)) throw new Error(`Unknown column ${table.name}.${name}`);
+    if (!names.includes(name)) throw new Error(`未知列 ${table.name}.${name}`);
   const present = names.filter((name) => Object.hasOwn(values, name));
   return {
     sql: `INSERT INTO ${table.name} (${present.join(', ')}) VALUES (${present.map(() => '?').join(', ')})`,

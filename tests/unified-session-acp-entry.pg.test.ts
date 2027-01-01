@@ -567,7 +567,7 @@ describe('US11 acp agent-role glue (projection after the durable turn↔run bind
     await loopback.initialize();
     const { sessionId } = (await newSession(loopback)) as { sessionId: string };
     const failure = await rpcError(prompt(loopback, sessionId, 'heal me'));
-    expect(failure.message).toContain('projection failed');
+    expect(failure.message).toContain('投影失败');
 
     // The durable accept stands: the turn is claimed AND run-bound.
     const turns = await h.protocolStore.listTurns(`a:${sessionId}`);

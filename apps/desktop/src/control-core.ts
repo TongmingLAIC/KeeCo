@@ -148,11 +148,7 @@ export class HostControlSession {
       this.closed = true;
       this.log('line_too_large');
       return {
-        reply: this.error(
-          null,
-          'control_line_too_large',
-          'Request exceeds the control channel limit.'
-        ),
+        reply: this.error(null, 'control_line_too_large', '请求超过控制通道上限。'),
         close: true
       };
     }
@@ -161,7 +157,7 @@ export class HostControlSession {
     try {
       input = JSON.parse(line);
     } catch {
-      return this.rejectMalformed(null, 'control_json_invalid', 'Request is not valid JSON.');
+      return this.rejectMalformed(null, 'control_json_invalid', '请求不是有效的 JSON。');
     }
 
     const envelope = this.readEnvelope(input);
@@ -172,11 +168,7 @@ export class HostControlSession {
     if (!this.handshaked && envelope.op !== 'hello') {
       this.log('handshake_required');
       return {
-        reply: this.error(
-          envelope.id,
-          'control_handshake_required',
-          'The hello handshake must come first.'
-        ),
+        reply: this.error(envelope.id, 'control_handshake_required', '必须先完成 hello 握手。'),
         close: true
       };
     }
@@ -213,11 +205,7 @@ export class HostControlSession {
           const target = hostNetworkTarget.safeParse(envelope.body['url']);
           if (!target.success || !this.options.resolveSystemProxy)
             return {
-              reply: this.error(
-                envelope.id,
-                'system_proxy_unavailable',
-                'System proxy resolution is unavailable.'
-              ),
+              reply: this.error(envelope.id, 'system_proxy_unavailable', '系统代理解析不可用。'),
               close: false
             };
           try {
@@ -227,11 +215,7 @@ export class HostControlSession {
             );
           } catch {
             return {
-              reply: this.error(
-                envelope.id,
-                'system_proxy_failed',
-                'System proxy resolution failed.'
-              ),
+              reply: this.error(envelope.id, 'system_proxy_failed', '系统代理解析失败。'),
               close: false
             };
           }
@@ -289,7 +273,7 @@ export class HostControlSession {
             this.log('original_file_unavailable');
           }
           return {
-            reply: this.error(envelope.id, 'original_file_unavailable', 'File is unavailable.'),
+            reply: this.error(envelope.id, 'original_file_unavailable', '文件不可用。'),
             close: false
           };
         }
@@ -310,11 +294,7 @@ export class HostControlSession {
             typeof reveal !== 'boolean'
           )
             return {
-              reply: this.error(
-                envelope.id,
-                'managed_file_unavailable',
-                'File could not be opened.'
-              ),
+              reply: this.error(envelope.id, 'managed_file_unavailable', '无法打开文件。'),
               close: false
             };
           return this.ok(envelope.id, {
@@ -324,11 +304,7 @@ export class HostControlSession {
         case 'project.choose':
           if (!this.options.chooseProject)
             return {
-              reply: this.error(
-                envelope.id,
-                'project_picker_unavailable',
-                'Project selection is unavailable.'
-              ),
+              reply: this.error(envelope.id, 'project_picker_unavailable', '项目选择不可用。'),
               close: false
             };
           return this.ok(envelope.id, { path: await this.options.chooseProject() });
@@ -339,7 +315,7 @@ export class HostControlSession {
               reply: this.error(
                 envelope.id,
                 'system_notifications_unavailable',
-                'System notifications are unavailable.'
+                '系统通知不可用。'
               ),
               close: false
             };
@@ -355,16 +331,12 @@ export class HostControlSession {
             (typeof meetingCode !== 'string' || !/^\d{9,12}$/.test(meetingCode))
           )
             return {
-              reply: this.error(envelope.id, 'meeting_open_denied', 'Invalid meeting number.'),
+              reply: this.error(envelope.id, 'meeting_open_denied', '会议号无效。'),
               close: false
             };
           if (!url || !this.options.openMeeting)
             return {
-              reply: this.error(
-                envelope.id,
-                'meeting_open_denied',
-                'Meeting launch is unavailable or the link is invalid.'
-              ),
+              reply: this.error(envelope.id, 'meeting_open_denied', '会议启动不可用或链接无效。'),
               close: false
             };
           try {
@@ -372,11 +344,7 @@ export class HostControlSession {
             return this.ok(envelope.id, receipt ?? { requested: true, target: 'external' });
           } catch {
             return {
-              reply: this.error(
-                envelope.id,
-                'meeting_open_failed',
-                'The operating system could not open the meeting.'
-              ),
+              reply: this.error(envelope.id, 'meeting_open_failed', '操作系统无法打开该会议。'),
               close: false
             };
           }
@@ -401,38 +369,34 @@ export class HostControlSession {
 
   private readEnvelope(input: unknown): Envelope | { code: string; message: string } {
     if (input === null || typeof input !== 'object' || Array.isArray(input)) {
-      return { code: 'control_request_invalid', message: 'Request must be a JSON object.' };
+      return { code: 'control_request_invalid', message: '请求必须是 JSON 对象。' };
     }
     const record = input as Record<string, unknown>;
     if (record['v'] !== 1) {
       return {
         code: 'control_version_unsupported',
-        message: 'Only protocol version 1 is accepted.'
+        message: '仅接受协议版本 1。'
       };
     }
     if (typeof record['id'] !== 'string' || !REQUEST_ID_PATTERN.test(record['id'])) {
-      return { code: 'control_request_invalid', message: 'Request id is missing or malformed.' };
+      return { code: 'control_request_invalid', message: '请求 ID 缺失或格式错误。' };
     }
     const op = record['op'];
     if (typeof op !== 'string' || !(CONTROL_OPS as readonly string[]).includes(op)) {
-      return { code: 'control_op_unknown', message: 'Operation is not allowed on this channel.' };
+      return { code: 'control_op_unknown', message: '此通道不允许该操作。' };
     }
     return { id: record['id'], op: op as ControlOp, body: record };
   }
 
   private handleHello(envelope: Envelope): ControlLineOutcome {
     if (this.handshaked) {
-      return this.rejectMalformed(
-        envelope.id,
-        'control_handshake_duplicate',
-        'The handshake already completed.'
-      );
+      return this.rejectMalformed(envelope.id, 'control_handshake_duplicate', '握手已完成。');
     }
     const provided = envelope.body['nonce'];
     if (typeof provided !== 'string') {
       this.closed = true;
       return {
-        reply: this.error(envelope.id, 'control_handshake_failed', 'Handshake nonce missing.'),
+        reply: this.error(envelope.id, 'control_handshake_failed', '缺少握手 nonce。'),
         close: true
       };
     }
@@ -457,7 +421,7 @@ export class HostControlSession {
       return this.rejectMalformed(envelope.id, keyId.code, keyId.message);
     const createIfMissing = envelope.body['createIfMissing'];
     if (createIfMissing !== undefined && typeof createIfMissing !== 'boolean')
-      return this.rejectMalformed(envelope.id, 'bad_request', 'createIfMissing must be a boolean.');
+      return this.rejectMalformed(envelope.id, 'bad_request', 'createIfMissing 必须是布尔值。');
     const masterKey = await this.options.vault.get(keyId, createIfMissing === true);
     return this.ok(envelope.id, { keyId, masterKey });
   }
@@ -471,7 +435,7 @@ export class HostControlSession {
       return this.rejectMalformed(
         envelope.id,
         'host_key_invalid_material',
-        'masterKey must be canonical base64 of exactly 32 bytes.'
+        'masterKey 必须是恰好 32 字节的规范 base64。'
       );
     }
     await this.options.vault.put(keyId, masterKey);
@@ -543,7 +507,7 @@ export class HostControlSession {
       this.log('managed_file_unavailable', op);
     }
     return {
-      reply: this.error(id, 'managed_file_unavailable', 'The file could not be delivered.'),
+      reply: this.error(id, 'managed_file_unavailable', '无法交付文件。'),
       close: false
     };
   }
@@ -551,7 +515,7 @@ export class HostControlSession {
   private handleFileResolve(envelope: Envelope): ControlLineOutcome {
     const token = envelope.body['token'];
     if (typeof token !== 'string' || !token.startsWith('fsel_')) {
-      return this.rejectMalformed(envelope.id, 'file_token_invalid', 'File token is malformed.');
+      return this.rejectMalformed(envelope.id, 'file_token_invalid', '文件令牌格式错误。');
     }
     const resolved = this.options.files.resolve(token);
     if (resolved === null) {
@@ -568,7 +532,7 @@ export class HostControlSession {
   private readKeyId(envelope: Envelope): string | { code: string; message: string } {
     const keyId = envelope.body['keyId'];
     if (typeof keyId !== 'string' || !CONTROL_KEY_ID_PATTERN.test(keyId)) {
-      return { code: 'host_key_id_invalid', message: 'keyId is malformed.' };
+      return { code: 'host_key_id_invalid', message: 'keyId 格式错误。' };
     }
     return keyId;
   }
@@ -602,12 +566,12 @@ export class HostControlSession {
         ? (error as { code: string }).code
         : 'host_key_storage_failed';
     if (VAULT_ERROR_CODES.has(code)) {
-      return this.error(id, code, VAULT_MESSAGES[code] ?? 'Key operation failed.');
+      return this.error(id, code, VAULT_MESSAGES[code] ?? '密钥操作失败。');
     }
     return this.error(
       id,
       'host_key_storage_failed',
-      VAULT_MESSAGES['host_key_storage_failed'] ?? 'Key operation failed.'
+      VAULT_MESSAGES['host_key_storage_failed'] ?? '密钥操作失败。'
     );
   }
 
@@ -626,10 +590,10 @@ export class HostControlSession {
 
 const VAULT_MESSAGES: Readonly<Record<string, string>> = {
   host_key_not_found: '该密钥 ID 下没有存储密钥。',
-  host_key_unavailable: 'The OS keychain is not available on this host.',
-  host_key_decrypt_failed: 'The stored key could not be decrypted by the OS keychain.',
-  host_key_invalid_material: 'Key material is invalid.',
-  host_key_storage_failed: 'The OS keychain operation failed.'
+  host_key_unavailable: '此宿主上操作系统钥匙串不可用。',
+  host_key_decrypt_failed: '无法通过操作系统钥匙串解密已存储的密钥。',
+  host_key_invalid_material: '密钥材料无效。',
+  host_key_storage_failed: '操作系统钥匙串操作失败。'
 };
 
 /** Canonical base64 of exactly 32 bytes — the only accepted master key shape. */

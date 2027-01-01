@@ -18,10 +18,7 @@ import type { AgentPlatformActor } from './agent-platform.js';
 export function requireServerValidationRequest(body: unknown): void {
   if (body === undefined || body === null) return;
   if (typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 0)
-    throw new AgentPlatformError(
-      'agent_invalid',
-      'validation and admission accept only an empty request body'
-    );
+    throw new AgentPlatformError('agent_invalid', 'validation 与 admission 仅接受空请求体');
 }
 
 /**
@@ -252,10 +249,7 @@ export function registerAgentLifecycleRoutes(
     try {
       requireServerValidationRequest(request.body);
       if (!options.admission)
-        throw new AgentPlatformError(
-          'agent_validation_unavailable',
-          'server admission unavailable'
-        );
+        throw new AgentPlatformError('agent_validation_unavailable', '服务端准入不可用');
       const { decision, revision } = await options.admission.requestAdmission(who, {
         agentId: queryOf(request, 'agentId'),
         candidateId: queryOf(request, 'candidateId')
@@ -284,10 +278,7 @@ export function registerAgentLifecycleRoutes(
     try {
       requireServerValidationRequest(request.body);
       if (!options.admission)
-        throw new AgentPlatformError(
-          'agent_validation_unavailable',
-          'server admission unavailable'
-        );
+        throw new AgentPlatformError('agent_validation_unavailable', '服务端准入不可用');
       const agentId = queryOf(request, 'agentId');
       await requireUnmanaged(who.tenantId, agentId);
       const { decision } = await options.admission.revoke(who, {
@@ -336,7 +327,7 @@ export function registerAgentLifecycleRoutes(
       const agentId = queryOf(request, 'agentId');
       await requireUnmanaged(who.tenantId, agentId);
       if (body.publicationTarget !== undefined && body.publicationTarget !== 'enterprise')
-        throw new AgentPlatformError('agent_invalid', 'publicationTarget is invalid');
+        throw new AgentPlatformError('agent_invalid', 'publicationTarget 无效');
       const enterprise = body.publicationTarget === 'enterprise';
       if (enterprise && !(await options.authorizeEnterprisePublication?.(request, who, agentId)))
         throw new AgentPlatformError(
@@ -384,9 +375,9 @@ export function registerAgentLifecycleRoutes(
     const resource = (request.query as { agentId?: unknown }).agentId;
     try {
       if (typeof body.reasonCode !== 'string')
-        throw new AgentPlatformError('agent_invalid', 'reasonCode is required');
+        throw new AgentPlatformError('agent_invalid', 'reasonCode 是必填项');
       if (resource !== undefined && (typeof resource !== 'string' || !resource.trim()))
-        throw new AgentPlatformError('agent_invalid', 'agentId is invalid');
+        throw new AgentPlatformError('agent_invalid', 'agentId 无效');
       const { revocation, replayed } = await lifecycle.revokeRelease({
         tenantId: who.tenantId,
         ...(typeof resource === 'string' ? { agentId: resource.trim() } : {}),
@@ -416,7 +407,7 @@ export function registerAgentLifecycleRoutes(
     const body = (request.body ?? {}) as { agentId?: string; releaseId?: string };
     try {
       if (!body.agentId?.trim() || !body.releaseId?.trim())
-        throw new AgentPlatformError('agent_invalid', 'agentId and releaseId are required');
+        throw new AgentPlatformError('agent_invalid', 'agentId 与 releaseId 是必填项');
       await requireUnmanaged(who.tenantId, body.agentId);
       const installation = await lifecycle.install({
         tenantId: who.tenantId,
@@ -460,7 +451,7 @@ export function registerAgentLifecycleRoutes(
     const body = (request.body ?? {}) as { agentId?: string; revisionId?: string };
     try {
       if (!body.agentId?.trim() || !body.revisionId?.trim())
-        throw new AgentPlatformError('agent_invalid', 'agentId and revisionId are required');
+        throw new AgentPlatformError('agent_invalid', 'agentId 与 revisionId 是必填项');
       await requireUnmanaged(who.tenantId, body.agentId);
       const { release, installation, replayed } = await lifecycle.activateForPersonalUse({
         tenantId: who.tenantId,
@@ -487,7 +478,7 @@ export function registerAgentLifecycleRoutes(
     const body = (request.body ?? {}) as { agentId?: string; enabled?: boolean };
     try {
       if (!body.agentId?.trim() || typeof body.enabled !== 'boolean')
-        throw new AgentPlatformError('agent_invalid', 'agentId and enabled (boolean) are required');
+        throw new AgentPlatformError('agent_invalid', 'agentId 与 enabled（布尔值）是必填项');
       const agent = await lifecycle.setA2ADisabled({
         tenantId: who.tenantId,
         agentId: body.agentId,

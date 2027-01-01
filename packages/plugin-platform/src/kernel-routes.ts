@@ -83,7 +83,7 @@ export class KernelRoutes implements KernelPort<'routes'> {
 
   private add(plugin: string, contract: Contract, serving: () => Promise<Serving>): Mounted {
     const { operation, path, capability: permission } = contract;
-    if (!path.startsWith('/api/v1/')) throw new Error(`route ${path} is outside /api/v1/`);
+    if (!path.startsWith('/api/v1/')) throw new Error(`路由 ${path} 不在 /api/v1/ 之内`);
     for (const { route } of this.mounted)
       if (route.operation === operation || shape(route) === shape(contract))
         throw new Error(`路由 ${contract.method} ${path} 已挂载。`);

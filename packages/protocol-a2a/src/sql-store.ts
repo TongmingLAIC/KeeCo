@@ -197,7 +197,7 @@ export class SqlA2AProtocolStore implements A2AProtocolStore {
        WHERE peer_key = ? AND message_id = ? AND agent_key = ?`,
       [input.peerKey, input.messageId, input.agentKey]
     );
-    if (!row) throw new Error('inbound intent conflict arbitration failed');
+    if (!row) throw new Error('入站意图冲突仲裁失败');
     const record = rowToInbound(row);
     if (record.requestDigest !== input.requestDigest)
       return { outcome: 'conflict', record, reason: 'digest-mismatch' };
@@ -302,7 +302,7 @@ export class SqlA2AProtocolStore implements A2AProtocolStore {
     const [row] = await this.rows(`SELECT * FROM a2a_task_bindings WHERE external_task_id = ?`, [
       input.externalTaskId
     ]);
-    if (!row) throw new Error('task binding conflict arbitration failed');
+    if (!row) throw new Error('任务绑定冲突仲裁失败');
     return { outcome: 'exists', record: rowToBinding(row) };
   }
 
@@ -383,7 +383,7 @@ export class SqlA2AProtocolStore implements A2AProtocolStore {
        WHERE peer_id = ? AND message_id = ? AND scope_key = ?`,
       [input.peerId, input.messageId, input.scopeKey]
     );
-    if (!row) throw new Error('outbound intent conflict arbitration failed');
+    if (!row) throw new Error('出站意图冲突仲裁失败');
     const record = rowToOutbound(row);
     if (record.requestDigest !== input.requestDigest)
       return { outcome: 'conflict', record, reason: 'digest-mismatch' };
@@ -539,7 +539,7 @@ export class SqlA2AProtocolStore implements A2AProtocolStore {
         (record.observedAt ?? new Date()).toISOString()
       ]
     );
-    if (!row) throw new Error('peer card upsert returned no row');
+    if (!row) throw new Error('对端卡片写入未返回行');
     return rowToPeerCard(row);
   }
 
@@ -567,7 +567,7 @@ export class SqlA2AProtocolStore implements A2AProtocolStore {
        RETURNING *`,
       [input.peerId, input.cursor, input.now.toISOString()]
     );
-    if (!row) throw new Error('observation cursor upsert returned no row');
+    if (!row) throw new Error('观测游标写入未返回行');
     return rowToCursor(row);
   }
 
@@ -675,7 +675,7 @@ export class SqlA2APeerApprovalStore implements A2APeerApprovalStore {
       ).rows;
       return current;
     });
-    if (!row) throw new Error('a2a peer approvals: approve arbitration failed');
+    if (!row) throw new Error('a2a 对端审批：批准仲裁失败');
     return rowToApproval(row);
   }
 

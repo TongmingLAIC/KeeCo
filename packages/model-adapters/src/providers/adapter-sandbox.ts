@@ -14,7 +14,7 @@ function invalid() {
 }
 
 function timeout() {
-  return new ProviderHttpError('provider_timeout', 0, 'Model adapter timed out');
+  return new ProviderHttpError('provider_timeout', 0, '模型适配器超时');
 }
 
 function unavailable() {

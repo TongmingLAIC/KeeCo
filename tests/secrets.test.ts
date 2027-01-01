@@ -87,8 +87,12 @@ describe('secrets box', () => {
 
   it('rejects malformed ciphertext and malformed master keys', () => {
     const box = new SecretsBox({ masterKey: GO_KEY });
-    expect(() => box.decrypt('not base64 !!!')).toThrow(/legacy format/);
-    expect(() => box.decrypt(Buffer.from('short').toString('base64'))).toThrow(/legacy format/);
+    expect(() => box.decrypt('not base64 !!!')).toThrow(
+      '密文不是旧格式的 base64(nonce||ciphertext||tag)。'
+    );
+    expect(() => box.decrypt(Buffer.from('short').toString('base64'))).toThrow(
+      '密文不是旧格式的 base64(nonce||ciphertext||tag)。'
+    );
     expect(() => new SecretsBox({ masterKey: 'c2hvcnQ=' })).toThrow(SecretsError); // 5 bytes
     expect(() => new SecretsBox({ masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQ' })).toThrow(
       SecretsError

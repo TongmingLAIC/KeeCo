@@ -253,7 +253,7 @@ describe('A2A inbound SSE heartbeat lifecycle and close safety', () => {
 
     const bodyText = await res.text();
     expect(bodyText).toContain('"step":"initial"');
-    expect(bodyText).not.toContain('stream failed');
+    expect(bodyText).not.toContain('流式传输失败');
     expect(generatorCleanedUp).toBe(true);
   });
 
@@ -457,7 +457,7 @@ describe('A2AOutboundService.cancelTask peer error sanitization', () => {
     }
     expect(caught).toBeInstanceOf(A2AOutboundRefusedError);
     expect((caught as A2AOutboundRefusedError).code).toBe('-32601');
-    expect((caught as Error).message).toBe('method not supported by the peer');
+    expect((caught as Error).message).toBe('对端不支持此方法');
     expect((caught as Error).message).not.toContain('secret-peer-token-123');
   });
 

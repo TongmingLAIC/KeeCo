@@ -62,6 +62,6 @@ export interface SessionNavigationHost {
 export const SessionNavigationContext = createContext<SessionNavigationHost | null>(null);
 export function useSessionNavigationHost() {
   const host = useContext(SessionNavigationContext);
-  if (!host) throw new Error('Missing session navigation provider');
+  if (!host) throw new Error('缺少会话导航提供方');
   return host;
 }

@@ -21,7 +21,7 @@ type PersonalScope = {
 };
 
 const packageFor = (id: string) => {
-  if (!/^[a-z][a-z0-9-]*$/.test(id)) throw Error('Invalid personal plugin key: ' + id);
+  if (!/^[a-z][a-z0-9-]*$/.test(id)) throw Error('无效的个人插件键：' + id);
   return '@keeco/plugins/' + id;
 };
 
@@ -45,23 +45,23 @@ export function personalAuthorities(
       !permissions.length ||
       entry.capabilities?.some((id) => !permissions.includes(id))
     )
-      throw Error('Invalid or duplicate personal application: ' + domain);
+      throw Error('无效或重复的个人应用：' + domain);
     domains.set(domain, entry);
     authority(domain);
   }
   const connectionPlugins = new Map<string, LocalPluginAuthority>();
   const bind = ({ id, aliases = [] }: PersonalConnection) => {
     for (const key of [id, ...aliases]) {
-      if (!key || connectionPlugins.has(key)) throw Error('Duplicate connection provider: ' + key);
+      if (!key || connectionPlugins.has(key)) throw Error('重复的连接提供方：' + key);
       connectionPlugins.set(key, authority(id));
     }
   };
   const linkOwners = providers.filter((provider) => provider.links);
-  if (linkOwners.length > 1) throw Error('Duplicate personal link owner');
+  if (linkOwners.length > 1) throw Error('重复的个人链接所有者');
   const linkOwner = linkOwners[0];
   for (const provider of providers) bind(provider);
   for (const { id, name } of repositoryProviders) {
-    if (name !== packageFor(id)) throw Error('Repository owner mismatch: ' + id);
+    if (name !== packageFor(id)) throw Error('仓库所有者不匹配：' + id);
     bind({ id });
   }
 
@@ -97,7 +97,7 @@ export function personalAuthorities(
     ) {
       const scopes = new Map(embedded);
       for (const [domain, entry] of domains) {
-        if (embedded.has(domain)) throw Error('Reserved personal application: ' + domain);
+        if (embedded.has(domain)) throw Error('保留的个人应用：' + domain);
         if (entry.producer && !activeProducers.has('bundle.' + domain)) continue;
         scopes.set(
           domain,

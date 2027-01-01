@@ -81,12 +81,12 @@ export async function packConsoleRelease({
 }) {
   consoleReleaseKey.parse(key);
   if (privateKey.type !== 'private' || privateKey.asymmetricKeyType !== 'ed25519')
-    throw Error('Expected an Ed25519 private key');
+    throw Error('需要 Ed25519 私钥');
   const root = join(plugins, 'src/modules', key);
   const release = JSON.parse(await readFile(join(root, 'release.json'), 'utf8'));
   const { kind, metadata } = yaml.load(await readFile(join(root, 'keeco.yaml'), 'utf8'));
   if (kind !== 'Plugin' || metadata.name !== key || metadata.icon !== 'icon.svg')
-    throw Error('Console manifest identity mismatch');
+    throw Error('控制台清单身份不匹配');
   const icon = await readFile(join(root, 'icon.svg'));
   const en = metadata.i18n.en;
   if (!script) {
@@ -119,7 +119,7 @@ async function publish(bytes, publisher, directory) {
   const root = join(directory, release.key);
   await mkdir(root, { recursive: true });
   const source = await lstat(root);
-  if (!source.isDirectory()) throw Error('Invalid console source directory');
+  if (!source.isDirectory()) throw Error('无效的控制台源目录');
   const staging = await mkdtemp(join(root, '.publish-'));
   try {
     const file = release.digest.slice(7) + '.keeco-console';
@@ -175,9 +175,7 @@ function failure(error, action) {
       return '密钥文件已存在，未覆盖。请继续使用原密钥对，或为新密钥指定两个不同的空闲文件名。';
     return '无法写入密钥文件。请确认两个目标目录已创建且可写，并将私钥保存在仓库外。';
   }
-  const invalid = /^Invalid console release: ((?:tenant|platform)-console\/[\w.+-]+)$/.exec(
-    error.message
-  );
+  const invalid = /^无效的控制台发布：((?:tenant|platform)-console\/[\w.+-]+)$/.exec(error.message);
   const cause = error.cause ?? error;
   const message = invalid ? `版本 ${invalid[1]} 校验失败。` : '';
   const problem = cause.message;
@@ -193,7 +191,7 @@ function failure(error, action) {
   if (cause.code === 'ENOSPC') return '磁盘空间不足。请释放空间后重试，保留仍在使用的已发布版本。';
   if (
     ['ENOTDIR', 'EISDIR', 'EACCES', 'EPERM', 'EROFS', 'ENOENT', 'EEXIST'].includes(cause.code) ||
-    problem === 'Invalid console source directory'
+    problem === '无效的控制台源目录'
   )
     return (
       message +
@@ -201,7 +199,7 @@ function failure(error, action) {
         ? '请确认 --output 的父目录已创建且可写，插件源码与依赖完整。'
         : '请核对 --directory 的路径和权限。发布需要写入目录，校验需要读取目录及其版本文件。')
     );
-  if (problem === 'Untrusted console package signature')
+  if (problem === '不受信任的控制台包签名')
     return (
       message + '验签失败。请核对发布方的 Ed25519 公钥和原始签名包，勿用新密钥替换当前受信公钥。'
     );
@@ -209,7 +207,7 @@ function failure(error, action) {
     cause.name === 'ZodError' ||
     cause.name === 'YAMLException' ||
     (action === 'pack' && cause instanceof SyntaxError) ||
-    problem === 'Console manifest identity mismatch'
+    problem === '控制台清单身份不匹配'
   )
     return (
       message +
@@ -218,7 +216,7 @@ function failure(error, action) {
   if (
     action === 'verify' ||
     invalid ||
-    /console (package|script|release)/i.test(problem) ||
+    /console (package|script|release)|控制台(?:包|脚本|发布)/i.test(problem) ||
     cause instanceof SyntaxError
   )
     return (

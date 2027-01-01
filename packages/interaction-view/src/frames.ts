@@ -56,7 +56,7 @@ export class FrameRing {
   /** Ingest one frame from the source; returns its sequence id. */
   ingest(frame: Omit<ScreenFrame, 'frameId'>, pixels?: Uint8Array): number {
     if (typeof frame.dataRef !== 'string' || frame.dataRef.length === 0)
-      throw new Error('frame without bytes is not a frame');
+      throw new Error('不含字节的帧不是有效帧');
     this.sequence += 1;
     const entry: ScreenFrame = { ...frame, frameId: this.sequence };
     if (pixels) this.pixels.set(entry, pixels);

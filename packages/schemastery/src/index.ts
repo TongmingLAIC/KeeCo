@@ -547,7 +547,7 @@ for (const key of ['default', 'link', 'comment', 'description', 'max', 'min', 's
 }
 
 Schema.prototype.volatile = function volatile() {
-  if (this.meta.volatile) throw new TypeError('volatile schema is already wrapped');
+  if (this.meta.volatile) throw new TypeError('volatile schema 已被包装。');
   return this.extra('volatile', true);
 };
 

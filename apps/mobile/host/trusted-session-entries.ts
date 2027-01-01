@@ -213,7 +213,7 @@ export async function openTrustedSessionStores(
           : kind.includes('UNAVAILABLE')
             ? 'secret_key_unavailable'
             : 'secret_decrypt_failed';
-      throw new SecretsError(code, 'the stored credential could not be opened');
+      throw new SecretsError(code, '无法打开已存储的凭据');
     }
     if (opened === null) {
       // null means ONLY "ref names nothing stored"; a provider that HAS a

@@ -137,14 +137,13 @@ export class PgDatabaseMonitor implements DatabaseMonitor {
       try {
         await client.query('ROLLBACK');
       } catch (rollbackError) {
-        releaseError =
-          rollbackError instanceof Error ? rollbackError : new Error('Monitoring rollback failed');
+        releaseError = rollbackError instanceof Error ? rollbackError : new Error('监控回滚失败');
       }
       throw error;
     } finally {
       client.release(releaseError);
     }
-    if (!row) throw new Error('empty statistics');
+    if (!row) throw new Error('统计结果为空');
     const values: Record<string, number> = {
       conns: row.backends,
       active: row.active,

@@ -294,7 +294,7 @@ export async function composeLifecycle(d: DispatchScope) {
             name: 'dispatch.shutdown_failed',
             message: failure.message
           });
-        app.log.error({ component: 'shutdown', phase: name, err: error }, 'Pre-close phase failed');
+        app.log.error({ component: 'shutdown', phase: name, err: error }, '关闭前阶段失败');
       } finally {
         if (timer) clearTimeout(timer);
       }
@@ -377,7 +377,7 @@ export async function composeLifecycle(d: DispatchScope) {
         app.log.info({ component: 'shutdown', owner, durationMs }, 'Resource owner released');
       } catch (error) {
         const durationMs = Math.round(performance.now() - ownerStarted);
-        const message = error instanceof Error ? error.message : 'resource cleanup failed';
+        const message = error instanceof Error ? error.message : '资源清理失败';
         monitor.record({
           layer: 'L5',
           level: 'error',
@@ -387,7 +387,7 @@ export async function composeLifecycle(d: DispatchScope) {
         });
         app.log.error(
           { component: 'shutdown', owner, durationMs, err: error },
-          'Resource owner cleanup failed'
+          '资源所有者清理失败'
         );
         throw error;
       } finally {
@@ -472,7 +472,7 @@ export async function composeLifecycle(d: DispatchScope) {
     if (failed.length || preCloseErrors.length)
       throw new AggregateError(
         [...preCloseErrors, ...failed.map((result) => result.reason)],
-        'Resource cleanup failed'
+        '资源清理失败'
       );
   });
   startupCleanup.handoff();

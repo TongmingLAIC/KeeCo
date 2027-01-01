@@ -60,7 +60,7 @@ export function Inject<K extends InjectKey>(
         });
       });
     } else {
-      throw new Error('@Inject() can only be used on class or class methods');
+      throw new Error('@Inject() 只能用于类或类方法');
     }
   };
 }
@@ -319,10 +319,7 @@ export class RegistryService {
     // check if it's a valid plugin
     const callback = this.resolve(plugin);
     if (!callback)
-      throw new Error(
-        'invalid plugin, expect function or object with an "apply" method, received ' +
-          typeof plugin
-      );
+      throw new Error('无效插件：需要函数或带 "apply" 方法的对象，实际为 ' + typeof plugin);
     this.ctx.fiber.assertActive();
 
     let runtime = this._internal.get(callback);

@@ -18,10 +18,7 @@ import {
 } from './value.js';
 
 const mismatch = (path: string): never => {
-  throw new GraphEvaluationError(
-    'graph_schema_mismatch',
-    `graph value does not satisfy schema at ${path}`
-  );
+  throw new GraphEvaluationError('graph_schema_mismatch', `图值在 ${path} 处不满足模式`);
 };
 
 export function graphSchemaRegistry(
@@ -220,10 +217,7 @@ export function executeGraphDataNode(
       if (node.outputs.length) return mismatch(`${node.id}/outputs`);
       const config = node.kind === 'Condition' ? node.config.condition : node.config.router;
       if (config.selectionMode !== 'firstMatch')
-        throw new GraphEvaluationError(
-          'graph_expression_invalid',
-          'unsupported predicate selection mode'
-        );
+        throw new GraphEvaluationError('graph_expression_invalid', '不支持的谓词选择模式');
       const branches = 'branches' in config ? config.branches : config.routes;
       const ports: string[] = [];
       for (const branch of branches) {
@@ -237,7 +231,7 @@ export function executeGraphDataNode(
     default:
       throw new GraphEvaluationError(
         'graph_node_unsupported',
-        `node ${node.kind} requires its execution owner`
+        `节点 ${node.kind} 需要其执行所有者`
       );
   }
 }

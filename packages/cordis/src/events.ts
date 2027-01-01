@@ -201,7 +201,7 @@ export class EventsService {
           if (!cb) return next();
           let called = false;
           return cb.call(this, config, noSave, () => {
-            if (called) throw new Error('Cordis continuation already called');
+            if (called) throw new Error('Cordis continuation 已被调用');
             called = true;
             return dispatch(index + 1);
           });
@@ -366,7 +366,7 @@ export class EventsService {
       if (!cb) return inner(...args);
       let called = false;
       return cb.call(thisArg, ...args, () => {
-        if (called) throw new Error('Cordis continuation already called');
+        if (called) throw new Error('Cordis continuation 已被调用');
         called = true;
         return dispatch(index + 1);
       });

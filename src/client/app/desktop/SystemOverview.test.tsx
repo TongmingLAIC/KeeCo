@@ -156,7 +156,7 @@ it('names a local service startup failure in the UI language without exposing it
       phase: 'failed',
       lastError: {
         code: 'backend_start_timeout',
-        message: 'The local backend did not become ready in time.'
+        message: '本地后端未及时就绪。'
       }
     })
   );

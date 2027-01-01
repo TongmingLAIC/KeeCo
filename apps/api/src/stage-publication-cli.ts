@@ -41,6 +41,6 @@ async function main(): Promise<void> {
 }
 
 main().catch(() => {
-  console.error('KeeCo could not stage the API publication; check config and artifact storage.');
+  console.error('KeeCo 无法暂存 API 发布；请检查配置与产物存储。');
   process.exitCode = 1;
 });

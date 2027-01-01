@@ -1793,10 +1793,7 @@ export class SqlRunLedger implements RunLedgerPort {
           mintWriterFence('run'),
           now
         );
-        if (!claim)
-          throw new Error(
-            `session mapping for ${record.runtimeSessionId} disappeared during claim`
-          );
+        if (!claim) throw new Error(`会话 ${record.runtimeSessionId} 的映射在认领期间消失`);
         if (claim.claimed)
           return {
             claimed: true,
@@ -2875,8 +2872,7 @@ export class SqlRunLedger implements RunLedgerPort {
       event.data.source.inputId !== input.inputId
     )
       throw new Error(
-        `accept input ${input.inputId} on run ${input.runId}: event envelope must be user/message` +
-          ` at seq ${String(input.expectedSessionEventCount)} carrying this inputId`
+        `接受输入 ${input.inputId} 到运行 ${input.runId}：事件信封必须是 seq ${String(input.expectedSessionEventCount)} 处携带此 inputId 的 user/message`
       );
     return input.event;
   }

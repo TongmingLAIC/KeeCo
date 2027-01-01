@@ -107,7 +107,7 @@ export const INSTRUCTION_RULES = JSON.stringify({
   rules: patterns.map(([id, pattern]) => ({
     id: `keeco.${id}`,
     languages: ['generic'],
-    message: 'Blocked by instruction policy',
+    message: '被指令策略阻止',
     severity: 'ERROR',
     'pattern-regex': pattern
   }))

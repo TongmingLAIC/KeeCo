@@ -248,7 +248,7 @@ export async function nativeGatewayInference(
     // diagnostic without logging prompts, tokens, provider bodies or credentials.
     request.log.warn(
       { event: 'gateway.native.failed', requestId: request.id, protocol, code, statusCode },
-      'Native model request failed'
+      '原生模型请求失败'
     );
     return reply.code(statusCode).send({
       error: {

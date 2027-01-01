@@ -120,10 +120,10 @@ it('rejects unsupported contracts and duplicate ownership without replacing a bi
   await install();
   const owner = new Context();
   const base = registry.snapshot()[0]!;
-  expect(() => registry.register(owner, { ...base, contractVersion: 2 as 1 })).toThrow('Invalid');
-  expect(() => registry.register(owner, { ...base, pluginKey: 'other' })).toThrow(
-    'already registered'
+  expect(() => registry.register(owner, { ...base, contractVersion: 2 as 1 })).toThrow(
+    '无效的 UI 贡献。'
   );
+  expect(() => registry.register(owner, { ...base, pluginKey: 'other' })).toThrow('UI 贡献已注册');
   expect(registry.snapshot()[0]).toBe(base);
 });
 
@@ -140,7 +140,7 @@ it('binds legacy entries to the host receipt and rejects a different installatio
   const entry = { ...base, id: 'new' };
   for (const forged of [{ pluginKey: 'other' }, { installationId: 'two' }, { version: '9.9.9' }])
     expect(() => registry.register(prepared.context, { ...entry, ...forged })).toThrow(
-      'does not match'
+      'UI 贡献与其安装不匹配。'
     );
   registry.register(prepared.context, entry);
   prepared.publish();

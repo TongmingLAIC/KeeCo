@@ -161,10 +161,7 @@ class DashScopeClient implements AsrStreamClient {
 
   private write(payload: string | Uint8Array): Promise<void> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new Error('asr outbound: write timed out')),
-        WRITE_TIMEOUT_MS
-      );
+      const timer = setTimeout(() => reject(new Error('asr 出站：写入超时')), WRITE_TIMEOUT_MS);
       timer.unref?.();
       this.socket.send(payload, (error) => {
         clearTimeout(timer);
@@ -221,11 +218,11 @@ export function dialAliyunDashScopeAt(
     };
     const onError = (error: Error): void => fail(error);
     const onClose = (): void =>
-      fail(new AsrProviderError('aliyun_dashscope', 'connection closed before task started'));
+      fail(new AsrProviderError('aliyun_dashscope', '连接在任务开始前已关闭。'));
     const onAckMessage = (raw: Buffer, isBinary: boolean): void => {
       if (settled) return;
       if (isBinary) {
-        fail(new AsrProviderError('aliyun_dashscope', 'unexpected task start acknowledgement'));
+        fail(new AsrProviderError('aliyun_dashscope', '意外的任务启动确认。'));
         return;
       }
       let parsed: unknown;
@@ -236,7 +233,7 @@ export function dialAliyunDashScopeAt(
         return;
       }
       if (!isPlainObject(parsed)) {
-        fail(new AsrProviderError('aliyun_dashscope', 'unexpected task start acknowledgement'));
+        fail(new AsrProviderError('aliyun_dashscope', '意外的任务启动确认。'));
         return;
       }
       const message = parsed as DashScopeMessage;
@@ -245,7 +242,7 @@ export function dialAliyunDashScopeAt(
         return;
       }
       if (message.header?.event !== 'task-started' || message.header.task_id !== taskId) {
-        fail(new AsrProviderError('aliyun_dashscope', 'unexpected task start acknowledgement'));
+        fail(new AsrProviderError('aliyun_dashscope', '意外的任务启动确认。'));
         return;
       }
       settled = true;
@@ -254,8 +251,7 @@ export function dialAliyunDashScopeAt(
     };
     const onOpen = (): void => {
       ackTimer = setTimeout(
-        () =>
-          fail(new AsrProviderError('aliyun_dashscope', 'task start acknowledgement timed out')),
+        () => fail(new AsrProviderError('aliyun_dashscope', '任务启动确认超时。')),
         ackTimeoutMs
       );
       ackTimer.unref?.();

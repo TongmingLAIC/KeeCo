@@ -120,7 +120,7 @@ test('preserves pinned console releases across atomic upgrades and cache changes
     (await source.list()).map((entry) => entry.digest),
     [old.digest]
   );
-  await assert.rejects(openConsoleReleases(config, true).list(), /Invalid console release/);
+  await assert.rejects(openConsoleReleases(config, true).list(), /无效的控制台发布/);
 });
 
 test('refuses an altered signature or a signed release for the wrong console ABI, identity or version', async () => {

@@ -144,7 +144,7 @@ function matchesJsonType(value: unknown, expected: string): boolean {
   }
 }
 
-const RETRY_GUIDANCE = 'Supply correct parameters before retrying.';
+const RETRY_GUIDANCE = '请在重试前提供正确参数。';
 
 function report(message: string): string {
   return message.includes(RETRY_GUIDANCE) ? message : `${message}. ${RETRY_GUIDANCE}`;

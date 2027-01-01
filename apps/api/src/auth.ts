@@ -676,7 +676,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       level: 'info',
       component: 'identity',
       name: 'auth.account_purged',
-      message: `Personal space purged (${principal.user.id}, tenant ${principal.user.tenantId})`,
+      message: `个人空间已清除（${principal.user.id}，租户 ${principal.user.tenantId}）`,
       requestId: request.id
     });
     return { ok: true };

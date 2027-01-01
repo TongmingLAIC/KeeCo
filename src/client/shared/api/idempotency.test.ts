@@ -11,7 +11,7 @@ describe('createClientIdempotencyKey', () => {
   });
 
   it('rejects an empty operation scope', () => {
-    expect(() => createClientIdempotencyKey(' ')).toThrow('Idempotency operation is required.');
+    expect(() => createClientIdempotencyKey(' ')).toThrow('幂等操作是必填项。');
   });
 });
 

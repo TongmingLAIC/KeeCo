@@ -293,7 +293,7 @@ export async function assembleModelBinding(
         level: 'error',
         component: 'model-gateway',
         name: 'harness.route_registration_failed',
-        message: `governed LLM route registration failed: ${String(error)}`
+        message: `受管 LLM 路由注册失败：${String(error)}`
       });
     }
   }

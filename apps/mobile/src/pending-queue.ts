@@ -184,10 +184,10 @@ export function createMobilePendingQueue(options: MobilePendingQueueOptions): Mo
   const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
   if (!Number.isSafeInteger(maxEntries) || maxEntries < 1) {
-    throw new TypeError('maxEntries must be a positive safe integer');
+    throw new TypeError('maxEntries 必须是正安全整数。');
   }
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
-    throw new TypeError('maxBytes must be a positive safe integer');
+    throw new TypeError('maxBytes 必须是正安全整数。');
   }
 
   let drainRun: Promise<MobileDrainOutcome> | undefined;

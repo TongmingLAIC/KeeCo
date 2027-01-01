@@ -135,33 +135,32 @@ export function assertSteerParts(
   parts: readonly ModelContentPart[]
 ): asserts parts is readonly SteerSupplementPart[] {
   if (parts.length > STEER_PARTS_MAX) {
-    throw new Error(`steer_parts_invalid: at most ${STEER_PARTS_MAX} parts per supplement`);
+    throw new Error(`steer_parts_invalid：每条补充最多 ${STEER_PARTS_MAX} 个片段`);
   }
   for (const part of parts) {
     if (part.type === 'text') {
       if (typeof part.text !== 'string' || part.text.length > STEER_PART_TEXT_MAX)
-        throw new Error('steer_parts_invalid: text part exceeds its bound');
+        throw new Error('steer_parts_invalid：文本片段超出长度上限');
       if (part.source !== undefined && part.source.kind !== 'attachment')
-        throw new Error('steer_parts_invalid: only attachment sources are allowed');
+        throw new Error('steer_parts_invalid：只允许附件来源');
     } else if (
       part.type === 'image' ||
       part.type === 'audio' ||
       part.type === 'video' ||
       part.type === 'file'
     ) {
-      if (part.source.kind !== 'attachment')
-        throw new Error('steer_parts_invalid: only attachment sources are allowed');
+      if (part.source.kind !== 'attachment') throw new Error('steer_parts_invalid：只允许附件来源');
       if (
         part.source.attachmentId.length === 0 ||
         part.source.attachmentId.length > STEER_PART_REF_MAX
       )
-        throw new Error('steer_parts_invalid: attachment reference exceeds its bound');
+        throw new Error('steer_parts_invalid：附件引用超出上限');
       if (part.source.mediaType.length === 0 || part.source.mediaType.length > 255)
-        throw new Error('steer_parts_invalid: attachment media type exceeds its bound');
+        throw new Error('steer_parts_invalid：附件媒体类型超出上限');
       if (part.name !== undefined && part.name.length > STEER_PART_REF_MAX)
-        throw new Error('steer_parts_invalid: attachment name exceeds its bound');
+        throw new Error('steer_parts_invalid：附件名称超出上限');
     } else {
-      throw new Error('steer_parts_invalid: native parts are not steer supplements');
+      throw new Error('steer_parts_invalid：原生片段不能作为补充内容');
     }
   }
 }

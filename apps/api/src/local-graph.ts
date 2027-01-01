@@ -22,10 +22,7 @@ export function assertLocalGraphPlan(
   graphRuntimeRequirements(plan.definition.executionRequirements, sandbox);
   for (const kind of plan.requiredNodeKinds)
     if (['EventReceive', 'Question', 'HumanApproval'].includes(kind))
-      throw new AgentPlatformError(
-        'native_execution_unsupported',
-        `Graph interaction ${kind} is not assembled on this host.`
-      );
+      throw new AgentPlatformError('native_execution_unsupported', `此宿主未装配图交互 ${kind}。`);
 }
 export function createLocalGraphPort(options: {
   workflowDecision?: WorkflowDecision;

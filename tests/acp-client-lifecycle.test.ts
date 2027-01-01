@@ -157,7 +157,7 @@ describe('ACP client role lifecycle concurrency fences', () => {
     await role.close();
     spawnRelease.resolve();
 
-    await expect(pendingConnect).rejects.toThrow('admission is closed');
+    await expect(pendingConnect).rejects.toThrow('准入已关闭');
     expect(fake.killed()).toBe(true);
     expect(role.liveConnections()).toEqual([]);
     expect((await protocolStore.getConnection(openedConnectionId!))?.state).toBe('closed');
@@ -251,7 +251,7 @@ describe('ACP client role lifecycle concurrency fences', () => {
     await conn.close('shutdown');
     authRelease.resolve();
 
-    await expect(pendingTurn).rejects.toThrow('not connected');
+    await expect(pendingTurn).rejects.toThrow('尚未连接');
     expect(await protocolStore.findTurnByKey({ sessionKey, idempotencyKey: turnKey })).toBeNull();
   });
 });
