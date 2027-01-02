@@ -1104,6 +1104,74 @@ it('rebases source text typed during save before allowing another patch', async 
   );
 });
 
+it('releases both polling reads on hide and unmount and resumes without stale results', async () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  let finish!: (view: OfficeDocument) => void;
+  const pendingView = new Promise<OfficeDocument>((resolve) => {
+    finish = resolve;
+  });
+  vi.mocked(invokeOffice).mockResolvedValueOnce(latest).mockReturnValueOnce(pendingView);
+  vi.mocked(listOfficeProposals).mockImplementation(() => new Promise(() => {}));
+  const { result, unmount } = renderHook(() =>
+    useOfficeSession({ documentId: 'doc', name: '稿件.docx' })
+  );
+  try {
+    await waitFor(() => expect(result.current.refreshing).toBe(true));
+    const inspect = vi.mocked(invokeOffice).mock.calls[1]![3];
+    const proposals = vi.mocked(listOfficeProposals).mock.calls[0]![1];
+    visibility.mockReturnValue('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(inspect?.aborted).toBe(true);
+    expect(proposals?.aborted).toBe(true);
+    expect(result.current.refreshing).toBe(false);
+    expect(result.current.refreshError).toBe('');
+
+    latest = version(5);
+    visibility.mockReturnValue('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(result.current.document?.version).toBe(5);
+    await act(async () => finish(version(6)));
+    expect(result.current.document?.version).toBe(5);
+    const pending = vi.mocked(listOfficeProposals).mock.calls.at(-1)![1];
+    expect(pending?.aborted).toBe(false);
+    unmount();
+    expect(pending?.aborted).toBe(true);
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
+it('bounds stalled polling reads even when the transport ignores abort and polls again', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(invokeOffice)
+      .mockResolvedValueOnce(latest)
+      .mockImplementationOnce(() => new Promise(() => {}));
+    vi.mocked(listOfficeProposals).mockImplementationOnce(() => new Promise(() => {}));
+    const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.document?.version).toBe(4);
+    const inspect = vi.mocked(invokeOffice).mock.calls[1]![3];
+    const proposals = vi.mocked(listOfficeProposals).mock.calls[0]![1];
+    latest = version(5);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(40_000);
+    });
+    expect(inspect?.aborted).toBe(true);
+    expect(proposals?.aborted).toBe(true);
+    expect(result.current.document?.version).toBe(5);
+    expect(result.current.refreshError).toBe('');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('refreshes a collaborated document immediately even when proposal listing fails', async () => {
   vi.mocked(listOfficeProposals).mockRejectedValue(new Error('proposal service unavailable'));
   const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));

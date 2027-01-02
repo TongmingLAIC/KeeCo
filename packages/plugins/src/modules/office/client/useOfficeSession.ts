@@ -4,6 +4,7 @@ import { officeTypingDraft, editingSheetCell, type Draft } from './officeTypingD
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
+import { withRequestDeadline } from '@keeco/shared/api/requestDeadline';
 import {
   downloadOfficeAttachment,
   fetchOfficeCapabilities,
@@ -37,6 +38,20 @@ export interface OfficeSource {
   name: string;
 }
 type Pending = { operation: OfficeOperation; input: Record<string, unknown>; key: string };
+
+// These read-only plugin calls travel over POST, outside the shared GET deadline.
+const POLL_READ_MS = 30_000;
+function inspectRevision(
+  input: { documentId: string; targetVersion?: number },
+  pollSignal?: AbortSignal
+) {
+  return pollSignal
+    ? withRequestDeadline(pollSignal, POLL_READ_MS, (signal) =>
+        invokeOffice('inspect', input, undefined, signal)
+      )
+    : invokeOffice('inspect', input);
+}
+
 function cascadeNoticeText(
   entries: NonNullable<NonNullable<OfficeDocument['result']>['sheetDeletionCascade']>
 ): string {
@@ -697,7 +712,7 @@ export function useOfficeSession(source: OfficeSource) {
   );
 
   const acceptSaved = useCallback(
-    async (receipt: OfficeDocument, latest: OfficeDocument) => {
+    async (receipt: OfficeDocument, latest: OfficeDocument, pollSignal?: AbortSignal) => {
       if (
         latest.documentId !== receipt.documentId ||
         latest.version < receipt.version ||
@@ -712,10 +727,10 @@ export function useOfficeSession(source: OfficeSource) {
         latest.version > receipt.version &&
         Object.keys(inFlightEdits.current.staged).length
       ) {
-        view = await invokeOffice('inspect', {
-          documentId: receipt.documentId,
-          targetVersion: receipt.version
-        });
+        view = await inspectRevision(
+          { documentId: receipt.documentId, targetVersion: receipt.version },
+          pollSignal
+        );
         if (
           view.documentId !== receipt.documentId ||
           view.version !== receipt.version ||
@@ -723,7 +738,7 @@ export function useOfficeSession(source: OfficeSource) {
         )
           throw new Error('刚保存的内容尚未载入，请稍后重试。');
       }
-      if (!mounted.current || acknowledged.current !== receipt) return;
+      if (pollSignal?.aborted || !mounted.current || acknowledged.current !== receipt) return;
       let resumed = inFlightEdits.current;
       if (view.format === 'pptx' && typingRun.current && Object.keys(resumed.staged).length) {
         // The next range and expected text refer to the acknowledged shape, not
@@ -742,78 +757,90 @@ export function useOfficeSession(source: OfficeSource) {
     [accept, rebaseDraft]
   );
 
-  const refresh = useCallback(async () => {
-    const baseline = current.current;
-    if (!baseline || requestLock.current || pending.current) return;
-    const deferForComposition = () => {
-      if (!composition.current) return false;
-      composition.current.refresh = true;
-      return true;
-    };
-    if (deferForComposition()) return;
-    const requestGeneration = generation.current;
-    const owner = {};
-    refreshOwner.current = owner;
-    setRefreshing(true);
-    try {
-      const view = await invokeOffice('inspect', { documentId: baseline.documentId });
-      if (
-        !mounted.current ||
-        generation.current !== requestGeneration ||
-        refreshOwner.current !== owner ||
-        current.current?.documentId !== baseline.documentId ||
-        current.current?.version !== baseline.version ||
-        requestLock.current
-      )
-        return;
-      if (view.documentId !== baseline.documentId) throw new Error('office_document_changed');
-      setRefreshError('');
+  const refresh = useCallback(
+    async (pollSignal?: AbortSignal) => {
+      const baseline = current.current;
+      if (!baseline || requestLock.current || pending.current) return;
+      const deferForComposition = () => {
+        if (!composition.current) return false;
+        composition.current.refresh = true;
+        return true;
+      };
       if (deferForComposition()) return;
-      if (acknowledged.current) {
-        await acceptSaved(acknowledged.current, view);
-        return;
+      const requestGeneration = generation.current;
+      const owner = {};
+      refreshOwner.current = owner;
+      setRefreshing(true);
+      try {
+        const view = await inspectRevision({ documentId: baseline.documentId }, pollSignal);
+        if (
+          pollSignal?.aborted ||
+          !mounted.current ||
+          generation.current !== requestGeneration ||
+          refreshOwner.current !== owner ||
+          current.current?.documentId !== baseline.documentId ||
+          current.current?.version !== baseline.version ||
+          requestLock.current
+        )
+          return;
+        if (view.documentId !== baseline.documentId) throw new Error('office_document_changed');
+        setRefreshError('');
+        if (deferForComposition()) return;
+        if (acknowledged.current) {
+          await acceptSaved(acknowledged.current, view, pollSignal);
+          return;
+        }
+        if (view.version < baseline.version) return;
+        if (view.version !== baseline.version || view.digest !== baseline.digest) {
+          if (dirtyRef.current) rebaseDraft(baseline, view);
+          else accept(view);
+        }
+      } catch (reason) {
+        if (
+          !pollSignal?.aborted &&
+          mounted.current &&
+          generation.current === requestGeneration &&
+          refreshOwner.current === owner
+        )
+          setRefreshError('暂时无法检查文档更新，当前内容和未保存修改仍保留。');
+        throw reason;
+      } finally {
+        if (
+          mounted.current &&
+          generation.current === requestGeneration &&
+          refreshOwner.current === owner
+        )
+          setRefreshing(false);
       }
-      if (view.version < baseline.version) return;
-      if (view.version !== baseline.version || view.digest !== baseline.digest) {
-        if (dirtyRef.current) rebaseDraft(baseline, view);
-        else accept(view);
-      }
-    } catch (reason) {
-      if (
-        mounted.current &&
-        generation.current === requestGeneration &&
-        refreshOwner.current === owner
-      )
-        setRefreshError('暂时无法检查文档更新，当前内容和未保存修改仍保留。');
-      throw reason;
-    } finally {
-      if (
-        mounted.current &&
-        generation.current === requestGeneration &&
-        refreshOwner.current === owner
-      )
-        setRefreshing(false);
-    }
-  }, [accept, acceptSaved, rebaseDraft]);
+    },
+    [accept, acceptSaved, rebaseDraft]
+  );
 
   // Proposals are discovered while an agent is working; no reopen required.
   const pollVersion = writer ? undefined : document?.version;
   useEffect(() => {
     if (!document) return;
-    let active = true,
-      polling = false;
+    let polling: AbortController | undefined;
+    const stopPoll = () => {
+      polling?.abort();
+      polling = undefined;
+    };
     const poll = async () => {
-      if (polling || window.document.visibilityState === 'hidden') return;
-      polling = true;
+      if (window.document.visibilityState === 'hidden') return stopPoll();
+      if (polling) return;
+      const request = new AbortController();
+      polling = request;
       try {
         await Promise.allSettled([
-          listOfficeProposals(document.documentId).then((queue) => {
-            if (active) setProposals(queue);
+          withRequestDeadline(request.signal, POLL_READ_MS, (signal) =>
+            listOfficeProposals(document.documentId, signal)
+          ).then((queue) => {
+            if (polling === request) setProposals(queue);
           }),
-          refresh()
+          refresh(request.signal)
         ]);
       } finally {
-        polling = false;
+        if (polling === request) polling = undefined;
       }
     };
     void poll();
@@ -835,7 +862,7 @@ export function useOfficeSession(source: OfficeSource) {
     };
     window.addEventListener('office-document-updated', onDocumentUpdated);
     return () => {
-      active = false;
+      stopPoll();
       window.clearInterval(timer);
       window.removeEventListener('focus', poll);
       window.document.removeEventListener('visibilitychange', poll);
