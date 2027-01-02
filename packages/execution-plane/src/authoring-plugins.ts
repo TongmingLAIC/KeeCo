@@ -97,7 +97,7 @@ export function createAuthoringPluginExecution(options: {
       const prepared = await runs.prepareSessionExecution(
         {
           idempotencyKey: id,
-          prompt: 'Authoring plugin validation',
+          prompt: '创作插件校验',
           budget: { maxCalls: policy.maxToolCalls, runDeadlineMs: 300_000 },
           tools: []
         },
@@ -112,7 +112,7 @@ export function createAuthoringPluginExecution(options: {
         taskId: newEntityId(),
         ownerSessionId: actor.sessionId,
         binding,
-        prompt: 'Authoring plugin validation'
+        prompt: '创作插件校验'
       });
       let closed = false;
       let failed = false;
@@ -210,7 +210,7 @@ export function createAuthoringPluginExecution(options: {
             await options.store.advanceDriver(
               id,
               run.driverVersion,
-              { status: 'succeeded', output: 'Authoring tool session completed' },
+              { status: 'succeeded', output: '创作工具会话已完成' },
               new Date()
             );
         }

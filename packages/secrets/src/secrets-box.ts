@@ -96,7 +96,7 @@ export function requireDefaultSecretsCrypto(): SecretsCrypto {
   if (!defaultSecretsCrypto) {
     throw new SecretsError(
       'secret_crypto_missing',
-      'No secrets crypto capability available: pass one to the constructor or register it with setDefaultSecretsCrypto first (the Node barrel does this automatically)'
+      '没有可用的密钥加密能力：请传给构造函数，或先调用 setDefaultSecretsCrypto 注册（Node 入口会自动完成）'
     );
   }
   return defaultSecretsCrypto;
@@ -175,7 +175,7 @@ export class SecretsBox {
     } else {
       throw new SecretsError(
         'secret_invalid_master_key',
-        'No master key configured. Provide masterKey (base64, 32 bytes) or explicitly set allowDevFallback for local development.'
+        '未配置主密钥。请提供 masterKey（base64，32 字节），或在本地开发时显式设置 allowDevFallback。'
       );
     }
     const seen = new Set([this.keys[0]!.id]);

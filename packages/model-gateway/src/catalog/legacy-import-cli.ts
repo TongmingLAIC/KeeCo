@@ -1,12 +1,12 @@
 import { LegacyImportError } from './legacy-import-schema.js';
 
-export const LEGACY_IMPORT_CLI_USAGE = `Usage:
+export const LEGACY_IMPORT_CLI_USAGE = `用法：
   node scripts/import-legacy-models.mjs --config <yaml> --source <schema> --target <schema>
   node scripts/import-legacy-models.mjs --config <yaml> --source <schema> --target <schema> --apply --plan-digest <hex>
 
-Default is dry-run (zero target writes). --config, --source and --target are required.
-There is no implicit YAML path. Configuration is YAML only; environment variables are ignored.
-Apply binds to a previously reviewed plan digest.`;
+默认执行 dry-run（目标零写入）。必须提供 --config、--source 与 --target。
+不提供隐式 YAML 路径（no implicit YAML path）。配置仅支持 YAML；环境变量会被忽略。
+apply 绑定到之前已审核的计划摘要。`;
 
 export interface LegacyImportCliArgs {
   readonly config: string;

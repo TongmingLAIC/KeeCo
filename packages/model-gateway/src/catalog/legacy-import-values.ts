@@ -31,7 +31,7 @@ function writeJson(value: unknown, field: string): string {
   if (value instanceof JsonDecimal) return value.literal;
   if (typeof value === 'number') {
     if (!Number.isSafeInteger(value)) {
-      throw conversionError(field, 'JavaScript number is not a lossless JSON numeric');
+      throw conversionError(field, 'JavaScript 数字无法无损表示 JSON 数值');
     }
     return String(value);
   }
@@ -72,11 +72,11 @@ class JsonText {
     if (ch === 'f') return this.consume('false', false);
     if (ch === 'n') return this.consume('null', null);
     if (ch === '-' || (ch !== undefined && ch >= '0' && ch <= '9')) return this.parseNumber();
-    throw conversionError(this.field, 'invalid JSON value');
+    throw conversionError(this.field, '无效的 JSON 值');
   }
   private consume(token: string, value: unknown): unknown {
     if (this.text.slice(this.i, this.i + token.length) !== token) {
-      throw conversionError(this.field, `expected ${token}`);
+      throw conversionError(this.field, `期望 ${token}`);
     }
     this.i += token.length;
     return value;
@@ -86,21 +86,18 @@ class JsonText {
     if (this.text[this.i] === '-') this.i += 1;
     if (this.text[this.i] === '0') this.i += 1;
     else {
-      if (!/[1-9]/.test(this.text[this.i] ?? ''))
-        throw conversionError(this.field, 'invalid number');
+      if (!/[1-9]/.test(this.text[this.i] ?? '')) throw conversionError(this.field, '无效的数字');
       while (/[0-9]/.test(this.text[this.i] ?? '')) this.i += 1;
     }
     if (this.text[this.i] === '.') {
       this.i += 1;
-      if (!/[0-9]/.test(this.text[this.i] ?? ''))
-        throw conversionError(this.field, 'invalid number');
+      if (!/[0-9]/.test(this.text[this.i] ?? '')) throw conversionError(this.field, '无效的数字');
       while (/[0-9]/.test(this.text[this.i] ?? '')) this.i += 1;
     }
     if (this.text[this.i] === 'e' || this.text[this.i] === 'E') {
       this.i += 1;
       if (this.text[this.i] === '+' || this.text[this.i] === '-') this.i += 1;
-      if (!/[0-9]/.test(this.text[this.i] ?? ''))
-        throw conversionError(this.field, 'invalid number');
+      if (!/[0-9]/.test(this.text[this.i] ?? '')) throw conversionError(this.field, '无效的数字');
       while (/[0-9]/.test(this.text[this.i] ?? '')) this.i += 1;
     }
     return new JsonDecimal(this.text.slice(start, this.i));
@@ -121,7 +118,7 @@ class JsonText {
         if (esc === 'u') {
           const hex = this.text.slice(this.i, this.i + 4);
           if (!/^[0-9a-fA-F]{4}$/.test(hex))
-            throw conversionError(this.field, 'invalid unicode escape');
+            throw conversionError(this.field, '无效的 Unicode 转义');
           out += String.fromCharCode(Number.parseInt(hex, 16));
           this.i += 4;
         } else {
@@ -136,17 +133,18 @@ class JsonText {
             t: '\t'
           };
           if (esc === undefined || mapped[esc] === undefined) {
-            throw conversionError(this.field, 'invalid string escape');
+            throw conversionError(this.field, '无效的字符串转义');
           }
           out += mapped[esc];
         }
         continue;
       }
-      if (ch.charCodeAt(0) < 0x20) throw conversionError(this.field, 'unescaped control in string');
+      if (ch.charCodeAt(0) < 0x20)
+        throw conversionError(this.field, '字符串中存在未转义的控制字符');
       out += ch;
       this.i += 1;
     }
-    throw conversionError(this.field, 'unterminated string');
+    throw conversionError(this.field, '字符串未终止');
   }
   private parseArray(): unknown[] {
     this.i += 1;
@@ -163,7 +161,7 @@ class JsonText {
         this.i += 1;
         return items;
       }
-      if (this.text[this.i] !== ',') throw conversionError(this.field, 'expected comma in array');
+      if (this.text[this.i] !== ',') throw conversionError(this.field, '数组中期望逗号');
       this.i += 1;
     }
   }
@@ -177,10 +175,10 @@ class JsonText {
     }
     for (;;) {
       this.skipWs();
-      if (this.text[this.i] !== '"') throw conversionError(this.field, 'expected object key');
+      if (this.text[this.i] !== '"') throw conversionError(this.field, '期望对象键');
       const key = this.parseString();
       this.skipWs();
-      if (this.text[this.i] !== ':') throw conversionError(this.field, 'expected colon');
+      if (this.text[this.i] !== ':') throw conversionError(this.field, '期望冒号');
       this.i += 1;
       out[key] = this.parseValue();
       this.skipWs();
@@ -188,7 +186,7 @@ class JsonText {
         this.i += 1;
         return out;
       }
-      if (this.text[this.i] !== ',') throw conversionError(this.field, 'expected comma in object');
+      if (this.text[this.i] !== ',') throw conversionError(this.field, '对象中期望逗号');
       this.i += 1;
     }
   }
@@ -199,10 +197,7 @@ export function adoptJson(value: unknown, field: string): unknown {
   if (value instanceof JsonDecimal) return value;
   if (typeof value === 'number') {
     if (!Number.isSafeInteger(value)) {
-      throw conversionError(
-        field,
-        'JavaScript number cannot round-trip nested JSON numeric precision'
-      );
+      throw conversionError(field, 'JavaScript 数字无法往返保留嵌套 JSON 数值精度');
     }
     return new JsonDecimal(String(value));
   }
@@ -235,7 +230,7 @@ export function asJsonObject(value: unknown, field: string): Record<string, unkn
     Array.isArray(parsed) ||
     parsed instanceof JsonDecimal
   ) {
-    throw conversionError(field, 'expected JSON object');
+    throw conversionError(field, '期望 JSON 对象');
   }
   return parsed as Record<string, unknown>;
 }
@@ -249,16 +244,13 @@ const TIMESTAMP =
  */
 export function asRequiredTimestamptz(value: unknown, field: string): string {
   if (value instanceof Date) {
-    throw conversionError(
-      field,
-      'JavaScript Date cannot preserve PostgreSQL timestamptz microseconds'
-    );
+    throw conversionError(field, 'JavaScript Date 无法保留 PostgreSQL timestamptz 微秒精度');
   }
   if (typeof value !== 'string' || value.length === 0) {
-    throw conversionError(field, 'required timestamptz is missing or not text');
+    throw conversionError(field, '缺少必需的 timestamptz 或不是文本');
   }
   const match = TIMESTAMP.exec(value);
-  if (!match) throw conversionError(field, 'timestamptz is not a complete UTC/offset timestamp');
+  if (!match) throw conversionError(field, 'timestamptz 不是完整的 UTC/带偏移时间戳');
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
@@ -282,7 +274,7 @@ export function asRequiredTimestamptz(value: unknown, field: string): string {
     utc.getUTCMinutes() !== minute ||
     utc.getUTCSeconds() !== second
   ) {
-    throw conversionError(field, 'timestamptz civil components are invalid');
+    throw conversionError(field, 'timestamptz 的日期时间分量无效');
   }
   utc.setUTCMinutes(utc.getUTCMinutes() - offsetMinutes);
   const yyyy = String(utc.getUTCFullYear()).padStart(4, '0');
@@ -296,29 +288,27 @@ export function asRequiredTimestamptz(value: unknown, field: string): string {
 
 export function asRequiredText(value: unknown, field: string): string {
   if (typeof value !== 'string' || value.length === 0) {
-    throw conversionError(field, 'required text is missing or empty');
+    throw conversionError(field, '缺少必需的文本或为空');
   }
   return value;
 }
 
 export function asNullableText(value: unknown, field: string): string | null {
   if (value === null || value === undefined) return null;
-  if (typeof value !== 'string') throw conversionError(field, 'expected text or null');
+  if (typeof value !== 'string') throw conversionError(field, '期望文本或 null');
   return value;
 }
 
 export function asRequiredBoolean(value: unknown, field: string): boolean {
-  if (typeof value !== 'boolean')
-    throw conversionError(field, 'required boolean is missing or not boolean');
+  if (typeof value !== 'boolean') throw conversionError(field, '缺少必需的布尔值或不是布尔值');
   return value;
 }
 
 export function asTextArray(value: unknown, field: string): string[] {
   if (value === null || value === undefined) return [];
-  if (!Array.isArray(value)) throw conversionError(field, 'expected text array or null');
+  if (!Array.isArray(value)) throw conversionError(field, '期望文本数组或 null');
   return value.map((item, index) => {
-    if (typeof item !== 'string')
-      throw conversionError(`${field}[${index}]`, 'expected text array element');
+    if (typeof item !== 'string') throw conversionError(`${field}[${index}]`, '期望文本数组元素');
     return item;
   });
 }
@@ -326,21 +316,20 @@ export function asTextArray(value: unknown, field: string): string[] {
 export function asNullableInt(value: unknown, field: string): number | null {
   if (value === null || value === undefined) return null;
   if (typeof value === 'number') {
-    if (!Number.isSafeInteger(value)) throw conversionError(field, 'integer is not a safe integer');
+    if (!Number.isSafeInteger(value)) throw conversionError(field, '整数不是安全整数');
     return value;
   }
   if (typeof value === 'string' && /^-?\d+$/.test(value)) {
     const parsed = Number(value);
-    if (!Number.isSafeInteger(parsed))
-      throw conversionError(field, 'integer is not a safe integer');
+    if (!Number.isSafeInteger(parsed)) throw conversionError(field, '整数不是安全整数');
     return parsed;
   }
-  throw conversionError(field, 'expected integer or null');
+  throw conversionError(field, '期望整数或 null');
 }
 
 export function asRequiredInt(value: unknown, field: string): number {
   const parsed = asNullableInt(value, field);
-  if (parsed === null) throw conversionError(field, 'required integer is missing');
+  if (parsed === null) throw conversionError(field, '缺少必需的整数');
   return parsed;
 }
 
@@ -349,15 +338,15 @@ export function asNullableNumericText(value: unknown, field: string): string | n
   if (value instanceof JsonDecimal) return value.literal;
   if (typeof value === 'string') {
     if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)) {
-      throw conversionError(field, 'numeric text is not a decimal literal');
+      throw conversionError(field, '数值文本不是十进制字面量');
     }
     return value;
   }
   if (typeof value === 'number') {
     if (!Number.isSafeInteger(value)) {
-      throw conversionError(field, 'JavaScript number cannot preserve numeric precision');
+      throw conversionError(field, 'JavaScript 数字无法保留数值精度');
     }
     return String(value);
   }
-  throw conversionError(field, 'expected numeric text or null');
+  throw conversionError(field, '期望数值文本或 null');
 }

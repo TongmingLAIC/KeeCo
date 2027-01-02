@@ -109,7 +109,7 @@ async function failure(work: () => Promise<unknown>): Promise<unknown> {
   } catch (error) {
     return error;
   }
-  throw new Error('resolved where a rejection was required');
+  throw new Error('本应拒绝却返回了结果');
 }
 
 const codeOf = async (work: () => Promise<unknown>) =>
@@ -276,11 +276,11 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
         await waiting;
         same(order, ['attempt', 'coordinate'], 'coordinate waits for the attempt');
 
-        const reason = new Error('work failed');
+        const reason = new Error('工作失败');
         if (
           (await failure(() => engine.tryCoordinate(key, () => Promise.reject(reason)))) !== reason
         )
-          throw new Error('the rejection of the work was replaced');
+          throw new Error('工作的拒绝错误被替换');
         same(
           await promptly(
             engine.tryCoordinate(
@@ -541,7 +541,7 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
       name: 'rolls an interactive transaction back when its work rejects',
       async run(engine) {
         await open(engine);
-        const reason = new Error('work failed');
+        const reason = new Error('工作失败');
         const caught = await failure(() =>
           engine.transact(async (tx) => {
             await tx.query(setCounter, [5]);
@@ -549,7 +549,7 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
             throw reason;
           })
         );
-        if (caught !== reason) throw new Error('the rejection of the work was replaced');
+        if (caught !== reason) throw new Error('工作的拒绝错误被替换');
         same([await counter(engine), await ids(engine)], [0, 'a'], 'nothing is left');
       }
     },
@@ -606,7 +606,7 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
             same(await codeOf(() => counter(tx)), 'engine_transaction_aborted', 'a later command');
           })
         );
-        if (caught !== first) throw new Error('the transaction did not reject with the failure');
+        if (caught !== first) throw new Error('事务未以该失败拒绝');
         same(await counter(engine), 0, 'nothing is left');
       }
     },
@@ -627,7 +627,7 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
               throw reason;
             })
           );
-          if (caught !== reason) throw new Error('the inner rejection was replaced');
+          if (caught !== reason) throw new Error('内层拒绝错误被替换');
           same(await ids(tx), 'a,b', 'only the inner transaction is undone');
           await tx.transact((inner) => inner.query(add, ['d', 'd']));
         });
@@ -669,7 +669,7 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
           });
         await Promise.all([transaction, write]);
         const seen = await read;
-        if (seen !== 0 && seen !== 2) throw new Error(`an outside read saw ${String(seen)}`);
+        if (seen !== 0 && seen !== 2) throw new Error(`外部读取看到了 ${String(seen)}`);
         same(order, ['transaction', 'write'], 'the outside write waits');
         same(await write, '2', 'the outside write applies to the committed row');
         same(await counter(engine), 2, 'the committed counter is visible');
@@ -692,7 +692,7 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
           () => engine.transact(async (tx) => counter(tx))
         ]) {
           const ended = await misuse(inside);
-          if (!refused.includes(String(ended))) throw new Error(`rejected with ${String(ended)}`);
+          if (!refused.includes(String(ended))) throw new Error(`拒绝时返回了 ${String(ended)}`);
           same(await counter(engine), 0, 'nothing is left');
         }
       }
@@ -807,7 +807,7 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
             await failure(() =>
               tx.transact(async (inner) => {
                 await inner.query(setCounter, [-1]);
-                throw new Error('inner failed');
+                throw new Error('内层失败');
               })
             );
             await tx.query(setCounter, [Number(await counter(tx)) + 1]);
@@ -879,9 +879,8 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
             engine.transaction([{ sql: add, params: ['c', 'c'] }])
           )
         );
-        if (caught !== reason || batch !== reason)
-          throw new Error('the rejection of the check was replaced');
-        const work = new Error('work failed');
+        if (caught !== reason || batch !== reason) throw new Error('检查的拒绝错误被替换');
+        const work = new Error('工作失败');
         await failure(() =>
           engine.withCommitCheck(refuse, () =>
             engine.transact(async () => {
@@ -943,9 +942,9 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
         const after = await engine.now();
         for (const value of [before, inside, after])
           if (!iso.test(value) || new Date(value).toISOString() !== value)
-            throw new Error(`Not an ISO-8601 UTC instant: ${JSON.stringify(value)}`);
+            throw new Error(`不是 ISO-8601 UTC 时刻：${JSON.stringify(value)}`);
         if (!(before <= inside && inside <= after))
-          throw new Error(`The clock went back: ${before}, ${inside}, ${after}`);
+          throw new Error(`时钟倒退：${before}, ${inside}, ${after}`);
       }
     },
     {
@@ -953,7 +952,7 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
       async run(engine) {
         const scope = engine.executionScope;
         if (scope !== null && (typeof scope !== 'string' || scope === ''))
-          throw new Error(`An execution scope is null or a name, not ${JSON.stringify(scope)}`);
+          throw new Error(`执行范围应为 null 或名称，而非 ${JSON.stringify(scope)}`);
         await engine.transaction(engine.createTable(scoped).map((sql) => ({ sql })));
         const put = 'INSERT INTO engine_conformance_scoped (id, execution_scope) VALUES (?, ?)';
         await engine.query(put, ['mine', scope]);

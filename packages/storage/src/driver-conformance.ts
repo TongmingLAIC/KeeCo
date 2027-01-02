@@ -46,9 +46,9 @@ function expectErrorCode(error: unknown): string {
     typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
   if (typeof code !== 'string') {
     throw new Error(
-      `driver rejected without a taxonomy code (got: ${
+      `驱动拒绝时未给出分类错误码（实际：${
         error instanceof Error ? error.message : String(error)
-      })`
+      }）`
     );
   }
   return code;

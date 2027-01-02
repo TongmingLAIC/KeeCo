@@ -921,7 +921,7 @@ export function defineA2AProductionPlugin(
         value: {
           name: config.cookieName,
           location: 'cookie',
-          description: 'KeeCo session at the publishing site'
+          description: '发布站点上的 KeeCo 会话'
         }
       }
     }

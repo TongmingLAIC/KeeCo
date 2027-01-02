@@ -243,7 +243,7 @@ export async function composeLifecycle(d: DispatchScope) {
             }
           : {})
       },
-      'Request failed'
+      '请求失败'
     );
     reply.code(statusCode).send({
       error: {

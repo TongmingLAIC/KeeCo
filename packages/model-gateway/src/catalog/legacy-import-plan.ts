@@ -562,7 +562,7 @@ function uniqueKeyHits(
         code: 'unique_key',
         table: 'providers',
         ids: [previous, row.id].sort(),
-        note: `0006 model_providers_active_key_idx collision on tenant_id/provider_key/owner (${row.tenant_id}/${row.provider_key})`
+        note: `0006 model_providers_active_key_idx 在 tenant_id/provider_key/owner 上冲突（${row.tenant_id}/${row.provider_key}）`
       });
     } else {
       providerKeys.set(key, row.id);
@@ -582,7 +582,7 @@ function uniqueKeyHits(
         code: 'unique_key',
         table: 'providers',
         ids: [selectedId, id].sort(),
-        note: `target extra ${id} occupies model_providers_active_key_idx for ${mapped.tenant_id}/${mapped.provider_key}`
+        note: `目标额外行 ${id} 占用了 model_providers_active_key_idx（${mapped.tenant_id}/${mapped.provider_key}）`
       });
     }
   }
@@ -596,7 +596,7 @@ function uniqueKeyHits(
         code: 'unique_key',
         table: 'models',
         ids: [previous, row.id].sort(),
-        note: `0006 models_active_tenant_model_idx collision on tenant_id/model_id/owner (${row.tenant_id}/${row.model_id})`
+        note: `0006 models_active_tenant_model_idx 在 tenant_id/model_id/owner 上冲突（${row.tenant_id}/${row.model_id}）`
       });
     } else {
       modelKeys.set(key, row.id);
@@ -616,7 +616,7 @@ function uniqueKeyHits(
         code: 'unique_key',
         table: 'models',
         ids: [selectedId, id].sort(),
-        note: `target extra ${id} occupies models_active_tenant_model_idx for ${mapped.tenant_id}/${mapped.model_id}`
+        note: `目标额外行 ${id} 占用了 models_active_tenant_model_idx（${mapped.tenant_id}/${mapped.model_id}）`
       });
     }
   }
@@ -631,7 +631,7 @@ function uniqueKeyHits(
         code: 'unique_key',
         table: 'routes',
         ids: [previous, row.id].sort(),
-        note: `0006 model_routes_single_default_idx collision on tenant_id/model_catalog_id (${row.tenant_id}/${row.model_catalog_id})`
+        note: `0006 model_routes_single_default_idx 在 tenant_id/model_catalog_id 上冲突（${row.tenant_id}/${row.model_catalog_id}）`
       });
     } else {
       routeKeys.set(key, row.id);
@@ -655,7 +655,7 @@ function uniqueKeyHits(
         code: 'unique_key',
         table: 'routes',
         ids: [selectedId, id].sort(),
-        note: `target extra ${id} occupies model_routes_single_default_idx for ${mapped.tenant_id}/${mapped.model_catalog_id}`
+        note: `目标额外行 ${id} 占用了 model_routes_single_default_idx（${mapped.tenant_id}/${mapped.model_catalog_id}）`
       });
     }
   }
@@ -669,7 +669,7 @@ function uniqueKeyHits(
         code: 'unique_key',
         table: 'grants',
         ids: [previous, row.id].sort(),
-        note: `0006 model_grants_active_idx collision on tenant/catalog/scope/subject (${row.tenant_id}/${row.model_catalog_id})`
+        note: `0006 model_grants_active_idx 在 tenant/catalog/scope/subject 上冲突（${row.tenant_id}/${row.model_catalog_id}）`
       });
     } else {
       grantKeys.set(key, row.id);
@@ -693,7 +693,7 @@ function uniqueKeyHits(
         code: 'unique_key',
         table: 'grants',
         ids: [selectedId, id].sort(),
-        note: `target extra ${id} occupies model_grants_active_idx for ${mapped.tenant_id}/${mapped.model_catalog_id}`
+        note: `目标额外行 ${id} 占用了 model_grants_active_idx（${mapped.tenant_id}/${mapped.model_catalog_id}）`
       });
     }
   }
@@ -727,7 +727,7 @@ export function assertTargetAcceptsPlan(plan: LegacyImportPlan, inventory: Targe
   if (inspection.conflicts.length > 0) {
     throw new LegacyImportError(
       'conflict',
-      `target changed after plan review; apply refuses overwrite of ${inspection.conflicts.join(', ')}`
+      `计划审核后目标已变化；apply 拒绝覆盖 ${inspection.conflicts.join(', ')}`
     );
   }
   const unique = uniqueKeyHits(plan.selected, inventory);
@@ -878,7 +878,7 @@ function danglingRules(
         code: 'dangling_fk',
         table: 'models',
         ids: [model.id],
-        note: `models.provider_id=${model.provider_id} is not a live source provider`
+        note: `models.provider_id=${model.provider_id} 不是存活的源提供方`
       });
     } else if (parent.tenant_id !== model.tenant_id) {
       dangling.push({
@@ -896,14 +896,14 @@ function danglingRules(
         code: 'dangling_fk',
         table: 'routes',
         ids: [route.id],
-        note: `model_routes.model_catalog_id=${route.model_catalog_id} is not a live source model`
+        note: `model_routes.model_catalog_id=${route.model_catalog_id} 不是存活的源模型`
       });
     } else if (model.tenant_id !== route.tenant_id) {
       dangling.push({
         code: 'dangling_fk',
         table: 'routes',
         ids: [route.id],
-        note: `model_routes.model_catalog_id=${route.model_catalog_id} exists but tenant_id ${route.tenant_id} does not match model tenant ${model.tenant_id}`
+        note: `model_routes.model_catalog_id=${route.model_catalog_id} 存在，但 tenant_id ${route.tenant_id} 与模型租户 ${model.tenant_id} 不一致`
       });
     }
     const provider = providersById.get(route.provider_id);
@@ -912,14 +912,14 @@ function danglingRules(
         code: 'dangling_fk',
         table: 'routes',
         ids: [route.id],
-        note: `model_routes.provider_id=${route.provider_id} is not a live source provider`
+        note: `model_routes.provider_id=${route.provider_id} 不是存活的源提供方`
       });
     } else if (provider.tenant_id !== route.tenant_id) {
       dangling.push({
         code: 'dangling_fk',
         table: 'routes',
         ids: [route.id],
-        note: `model_routes.provider_id=${route.provider_id} exists but tenant_id ${route.tenant_id} does not match provider tenant ${provider.tenant_id}`
+        note: `model_routes.provider_id=${route.provider_id} 存在，但 tenant_id ${route.tenant_id} 与提供方租户 ${provider.tenant_id} 不一致`
       });
     }
   }
@@ -930,14 +930,14 @@ function danglingRules(
         code: 'dangling_fk',
         table: 'grants',
         ids: [grant.id],
-        note: `model_grants.model_catalog_id=${grant.model_catalog_id} is not a live source model`
+        note: `model_grants.model_catalog_id=${grant.model_catalog_id} 不是存活的源模型`
       });
     } else if (model.tenant_id !== grant.tenant_id) {
       dangling.push({
         code: 'dangling_fk',
         table: 'grants',
         ids: [grant.id],
-        note: `model_grants.model_catalog_id=${grant.model_catalog_id} exists but tenant_id ${grant.tenant_id} does not match model tenant ${model.tenant_id}`
+        note: `model_grants.model_catalog_id=${grant.model_catalog_id} 存在，但 tenant_id ${grant.tenant_id} 与模型租户 ${model.tenant_id} 不一致`
       });
     }
   }
@@ -976,7 +976,7 @@ export function buildLegacyImportPlan(
       code: 'skip_source_soft_deleted',
       table: 'providers',
       ids: deletedIds.providers,
-      note: 'Source providers with deleted=true are not copied; they remain in the snapshot digest.'
+      note: 'deleted=true 的源提供方不会被复制，但仍保留在快照摘要中。'
     });
   }
   if (deletedIds.models.length) {
@@ -984,7 +984,7 @@ export function buildLegacyImportPlan(
       code: 'skip_source_soft_deleted',
       table: 'models',
       ids: deletedIds.models,
-      note: 'Source models with deleted=true are not copied; they remain in the snapshot digest.'
+      note: 'deleted=true 的源模型不会被复制，但仍保留在快照摘要中。'
     });
   }
 
@@ -999,7 +999,7 @@ export function buildLegacyImportPlan(
         code: 'target_extra',
         table,
         ids,
-        note: 'Target rows not present in the selected source snapshot are left in place and are not a full 1:1 reconcile.'
+        note: '选定源快照中不存在的目标行会保留原样，这不是完整的 1:1 对账。'
       });
     }
   };
@@ -1040,7 +1040,7 @@ export function buildLegacyImportPlan(
       code: 'unmapped_source_field',
       table: field.startsWith('model_routes') ? 'routes' : 'models',
       ids: [],
-      note: `${field} exists on the final legacy table and is not stored on the KeeCo catalog row.`
+      note: `${field} 存在于最终旧表上，但不会存储在 KeeCo 目录行中。`
     });
   }
 

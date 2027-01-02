@@ -33,8 +33,7 @@ function installationRefused(code: string, message: string) {
     code,
     message,
     retriable: false,
-    guidance:
-      'Report the reason to the user and stop this installation attempt. Do not retry, call other tools, change the source or create a substitute skill.'
+    guidance: '向用户报告原因并停止本次安装尝试。不要重试、调用其他工具、更改来源或创建替代技能。'
   };
 }
 
@@ -212,7 +211,7 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
               )
                 return installationRefused(
                   'hub_invalid_request',
-                  'Specify a public source URL or a Skill Hub asset and version.'
+                  '请指定公开来源 URL，或 Skill Hub 资产及版本。'
                 );
               let previews;
               try {
@@ -244,7 +243,7 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
                   preview.record.findings.find((f) => f.severity === 'blocking');
                 return installationRefused(
                   reason?.code ?? 'hub_import_failed',
-                  reason?.message ?? 'No installable skills were found.'
+                  reason?.message ?? '未找到可安装的技能。'
                 );
               }
               const path = `/session/${encodeURIComponent(sessionId)}`;
@@ -264,7 +263,7 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
                 findings: preview.record.findings,
                 reviewUrl: `${path}?${query}`,
                 guidance:
-                  'Show the review link. The human can confirm installation and select the exact skill for the next turn in this session. Do not invoke HTTP or other tools to bypass this approval.'
+                  '向用户展示审核链接。由人工确认安装，并为本次会话的下一轮选择确切的技能。不要调用 HTTP 或其他工具绕过此审批。'
               };
             }
           }

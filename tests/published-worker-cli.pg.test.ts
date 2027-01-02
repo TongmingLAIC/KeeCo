@@ -248,8 +248,7 @@ it.skipIf(!existsSync(configPath))(
     try {
       await waitFor(
         () =>
-          exited ||
-          output.includes(`published Worker ready (publication=${profile.publicationId})`),
+          exited || output.includes(`已发布 Worker 就绪（publication=${profile.publicationId}）`),
         60_000
       );
       if (exited) throw new Error(`Published CLI Worker exited before readiness: ${output}`);

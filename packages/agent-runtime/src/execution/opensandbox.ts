@@ -136,7 +136,7 @@ export class OpenSandboxExecutionTarget implements ExecutionTarget {
   /** Real create/execute/policy/readiness check, not a configuration boolean. */
   async initialize(): Promise<void> {
     const sandbox = await this.createSandbox('startup');
-    this.options.onEvent?.('sandbox.verified', 'OpenSandbox environment verification passed');
+    this.options.onEvent?.('sandbox.verified', 'OpenSandbox 环境校验通过');
     await this.destroy(sandbox);
     this.ready = true;
     this.timer = setInterval(() => void this.sweep(), 5_000);
@@ -172,7 +172,7 @@ export class OpenSandboxExecutionTarget implements ExecutionTarget {
         AbortSignal.timeout(15_000)
       );
       if (exitCode !== 0) throw new Error('sandbox_setup_failed');
-      this.options.onEvent?.('sandbox.workspace_ready', 'OpenSandbox workspace initialized');
+      this.options.onEvent?.('sandbox.workspace_ready', 'OpenSandbox 工作区已初始化');
       return sandbox;
     } catch (error) {
       await this.destroy(sandbox);

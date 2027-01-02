@@ -52,9 +52,9 @@ function wsUrlOf(apiOrigin: string): string {
 
 function printUsage(): void {
   console.log(
-    'interaction-node pair --code ABCD [--config file]   consume a pairing code into the credential file\n' +
-      'interaction-node serve [--config file]             run the node process (journal + driver + broker + WS link)\n' +
-      'interaction-node status [--config file]            print the paired credential claims (never the secret)'
+    'interaction-node pair --code ABCD [--config file]   用配对码换取凭据文件\n' +
+      'interaction-node serve [--config file]             运行节点进程（日志 + 驱动 + broker + WS 链接）\n' +
+      'interaction-node status [--config file]            打印配对凭据声明（绝不打印密钥）'
   );
 }
 
@@ -146,7 +146,7 @@ async function serveCommand(config: AppConfig): Promise<void> {
   if (!integration) throw Error('browser_provider_unavailable');
   if (!claims.kinds.includes('browser'))
     throw new Error(
-      `Credential scope (kinds ${claims.kinds.join('/')}) cannot be served by this node (browser/${integration.providerId}); re-pair with the right scope`
+      `凭据范围（kinds ${claims.kinds.join('/')}）无法由本节点（browser/${integration.providerId}）提供；请使用正确范围重新配对`
     );
 
   const journal = new FileNodeJournal(nodeConfig.journalFile);
@@ -204,7 +204,7 @@ async function serveCommand(config: AppConfig): Promise<void> {
     const outcome = await broker.putCapabilities({ providers: [report] });
     if (outcome.status !== 'ok')
       console.error(
-        `capabilities push failed: ${outcome.status === 'miss' ? 'miss (broker route absent?)' : outcome.detail}`
+        `能力推送失败：${outcome.status === 'miss' ? '未命中（broker 路由缺席？）' : outcome.detail}`
       );
   };
 
@@ -236,9 +236,9 @@ async function serveCommand(config: AppConfig): Promise<void> {
         process.exitCode = 1;
         break;
       }
-      console.error(`node link connect failed (${refusal.kind}); retrying in ${backoffMs}ms`);
+      console.error(`节点链接连接失败（${refusal.kind}）；将在 ${backoffMs}ms 后重试`);
     } else {
-      console.error(`node link connected (${claims.nodeId})`);
+      console.error(`节点链接已连接（${claims.nodeId}）`);
       backoffMs = nodeConfig.reconnectInitialMs;
       await pushCapabilities();
       const pushTimer =

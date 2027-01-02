@@ -18,7 +18,7 @@ export async function usersCommand(
         `${user.id}  ${user.email}  ${user.displayName}  ${user.status}  roles=${user.roles.join(',')}`
       );
     }
-    if (users.length === 0) console.log('(no users)');
+    if (users.length === 0) console.log('（无用户）');
     return;
   }
   if (action === 'create') {
@@ -42,7 +42,7 @@ export async function usersCommand(
       password,
       ...(roles && roles.length > 0 ? { roles } : {})
     });
-    console.log(`created ${user.id} (${user.email})`);
+    console.log(`已创建 ${user.id}（${user.email}）`);
     return;
   }
   if (action === 'reset-password') {
@@ -54,10 +54,10 @@ export async function usersCommand(
       );
     }
     const password = flags.get('password') ?? (await promptPassword());
-    if (!flags.has('password') && (await promptPassword('Confirm password: ')) !== password)
+    if (!flags.has('password') && (await promptPassword('确认密码：')) !== password)
       throw new Error('密码不一致；未做任何更改。');
     const result = await accounts.resetPasswordByOperator(email, password);
-    console.log(`password reset for ${email} (${result.accountId}); all sessions revoked`);
+    console.log(`已重置 ${email}（${result.accountId}）的密码；所有会话已撤销`);
     return;
   }
   throw new Error(
@@ -79,7 +79,7 @@ function parseFlags(args: string[]): Map<string, string> {
 }
 
 /** Read a password without echoing it to the terminal. */
-function promptPassword(prompt = 'Password: '): Promise<string> {
+function promptPassword(prompt = '密码：'): Promise<string> {
   if (!process.stdin.isTTY) return Promise.reject(new Error('请打开交互终端以输入密码。'));
   return new Promise((resolve, reject) => {
     const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });

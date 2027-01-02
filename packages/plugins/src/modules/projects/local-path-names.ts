@@ -63,6 +63,6 @@ export async function searchLocalPathNames(
   return {
     matches,
     partial,
-    scope: 'visible names under the desktop user home, excluding private and system locations'
+    scope: '桌面用户主目录下的可见名称，不含私有与系统位置'
   };
 }

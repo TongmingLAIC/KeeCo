@@ -48,7 +48,7 @@ export function executeAnalysisPlan(plan: AnalysisPlan, sources: Map<string, Rep
     const table = tables.get(id);
     if (!table)
       return fail(
-        `unknown_table:${id}${sources.get(id)?.kind === 'document' ? ': documents use findings, not table steps or outputs; for a document-only answer use steps=[] and outputs=[]' : ''}`
+        `unknown_table:${id}${sources.get(id)?.kind === 'document' ? ': 文档应使用 findings，而非表步骤或表输出；仅针对文档回答时请使用 steps=[] 和 outputs=[]' : ''}`
       );
     if (sources.has(id)) used.add(id);
     return table;
@@ -392,7 +392,7 @@ export async function analyzeData(
           const row = r.rows[c.recordIndex];
           if (r.kind === 'document' || !row || c.quote !== JSON.stringify(row))
             return fail(
-              `unverified_row_quote:${c.source}:recordIndex=${c.recordIndex}; recordIndex is zero-based and must identify an existing table/graph row. Copy that row's rowCitations quote when provided, otherwise JSON-serialize the catalog preview row without changing keys, order or values. Do not use CSV text as a JSON row quote. Output rows already receive source evidence; omit unnecessary row findings.`
+              `unverified_row_quote:${c.source}:recordIndex=${c.recordIndex}; recordIndex 从 0 开始，必须指向存在的表/图行。若提供该行的 rowCitations 引文请原样复制，否则请对目录预览行做 JSON 序列化，不得改变键、顺序或值。不要用 CSV 文本作为 JSON 行引文。输出行已自带来源证据，可省略不必要的行发现。`
             );
           if (r.graphEvidence) return fail('derived_graph_requires_original_quote');
           return addEvidence(
@@ -404,7 +404,7 @@ export async function analyzeData(
         const match = locateQuote(r.text, c.quote);
         if (!match)
           return fail(
-            `unverified_quote:${c.source}:${JSON.stringify(c.quote.slice(0, 180))}; copy a shorter contiguous source quote without paraphrasing`
+            `unverified_quote:${c.source}:${JSON.stringify(c.quote.slice(0, 180))}; 请复制更短的连续原文引文，不要改写`
           );
         return addEvidence(c.source, match.quote, `text:${match.offset}`);
       };

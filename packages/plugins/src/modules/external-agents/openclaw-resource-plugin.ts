@@ -37,7 +37,7 @@ export default {
     }
     api.on('before_tool_call', (event) => {
       if (!['keeco_read_file', 'keeco_write_file'].includes(event.toolName))
-        return { block: true, blockReason: 'This KeeCo task may only use its authorized workspace tools.' };
+        return { block: true, blockReason: '此 KeeCo 任务只能使用其已授权的工作区工具。' };
     }, { priority: 10000 });
     api.on('agent_end', async (event, context) => {
       // Only bounded lifecycle metadata; never messages, credentials or raw errors.

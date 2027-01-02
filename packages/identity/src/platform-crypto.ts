@@ -66,7 +66,7 @@ export function requireDefaultIdentityCrypto(): IdentityCryptoPort {
   if (!defaultIdentityCrypto) {
     throw new IdentityCryptoError(
       'identity_crypto_missing',
-      'No identity crypto capability available: pass one via store options or register it with setDefaultIdentityCrypto first (the Node barrel does this automatically)'
+      '没有可用的身份加密能力：请通过存储选项传入，或先调用 setDefaultIdentityCrypto 注册（Node 入口会自动完成）'
     );
   }
   return defaultIdentityCrypto;

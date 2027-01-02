@@ -78,7 +78,7 @@ export function secretsCryptoConformanceChecks(): SecretsCryptoConformanceCheck[
         expectEqual(crypto.randomBytes(0).length, 0, 'length 0');
         const a = toHex(crypto.randomBytes(32));
         const b = toHex(crypto.randomBytes(32));
-        if (a === b) fail('two 32-byte draws collided — not a secure RNG');
+        if (a === b) fail('两次 32 字节抽取碰撞——不是安全随机源');
       }
     }
   ];
@@ -115,7 +115,7 @@ export function secretsCryptoConformanceChecks(): SecretsCryptoConformanceCheck[
           } catch {
             threw = true;
           }
-          if (!threw) fail(`base64Decode(${JSON.stringify(text)}) did not throw`);
+          if (!threw) fail(`base64Decode(${JSON.stringify(text)}) 未抛出异常`);
         };
         rejects('A'); // length % 4
         rejects('AB!#'); // invalid character
@@ -147,11 +147,11 @@ export function secretsCryptoConformanceChecks(): SecretsCryptoConformanceCheck[
         const aad = crypto.utf8Encode('row-locator');
         const sealed = crypto.aes256GcmSeal(key, nonce, plaintext, aad);
         const opened = crypto.aes256GcmOpen(key, nonce, sealed.ciphertext, sealed.tag, aad);
-        if (opened === null) fail('open returned null for a sealed pair with matching AAD');
+        if (opened === null) fail('带匹配 AAD 的密封对 open 返回 null');
         expectEqual(crypto.utf8Decode(opened), crypto.utf8Decode(plaintext), 'aad round-trip');
         const bare = crypto.aes256GcmSeal(key, nonce, plaintext);
         const bareOpened = crypto.aes256GcmOpen(key, nonce, bare.ciphertext, bare.tag);
-        if (bareOpened === null) fail('open returned null for a sealed pair without AAD');
+        if (bareOpened === null) fail('不带 AAD 的密封对 open 返回 null');
         expectEqual(crypto.utf8Decode(bareOpened), crypto.utf8Decode(plaintext), 'bare round-trip');
       }
     },
@@ -167,12 +167,12 @@ export function secretsCryptoConformanceChecks(): SecretsCryptoConformanceCheck[
         const tamperedTag = new Uint8Array(sealed.tag);
         tamperedTag[0] = tamperedTag[0]! ^ 1;
         if (crypto.aes256GcmOpen(key, nonce, sealed.ciphertext, tamperedTag, aad) !== null) {
-          fail('tampered tag authenticated');
+          fail('篡改的 tag 通过了认证');
         }
         const tamperedCt = new Uint8Array(sealed.ciphertext);
         tamperedCt[0] = tamperedCt[0]! ^ 1;
         if (crypto.aes256GcmOpen(key, nonce, tamperedCt, sealed.tag, aad) !== null) {
-          fail('tampered ciphertext authenticated');
+          fail('篡改的密文通过了认证');
         }
         if (
           crypto.aes256GcmOpen(
@@ -183,7 +183,7 @@ export function secretsCryptoConformanceChecks(): SecretsCryptoConformanceCheck[
             aad
           ) !== null
         ) {
-          fail('wrong key authenticated');
+          fail('错误密钥通过了认证');
         }
         if (
           crypto.aes256GcmOpen(
@@ -194,10 +194,10 @@ export function secretsCryptoConformanceChecks(): SecretsCryptoConformanceCheck[
             crypto.utf8Encode('other')
           ) !== null
         ) {
-          fail('wrong AAD authenticated');
+          fail('错误 AAD 通过了认证');
         }
         if (crypto.aes256GcmOpen(key, nonce, sealed.ciphertext, sealed.tag) !== null) {
-          fail('missing AAD authenticated');
+          fail('缺少 AAD 却通过了认证');
         }
       }
     },
@@ -210,7 +210,7 @@ export function secretsCryptoConformanceChecks(): SecretsCryptoConformanceCheck[
         const first = crypto.aes256GcmSeal(key, crypto.randomBytes(12), plaintext);
         const second = crypto.aes256GcmSeal(key, crypto.randomBytes(12), plaintext);
         if (toHex(first.ciphertext) === toHex(second.ciphertext)) {
-          fail('two nonces produced identical ciphertext');
+          fail('两个 nonce 产生了相同密文');
         }
       }
     }

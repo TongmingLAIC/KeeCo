@@ -886,7 +886,7 @@ function startNode() {
   pipeTo(child, nodeLog);
   child.stderr?.on('data', (chunk) => {
     for (const line of chunk.toString('utf8').split('\n'))
-      if (line.includes('node link connected')) connectCount += 1;
+      if (line.includes('节点链接已连接')) connectCount += 1;
   });
   nodeChild = child;
   return child;
@@ -1083,7 +1083,7 @@ try {
   await awaitConnectAfter(0, 30000);
   await sleep(2000); // caps push follows the connect line; failures would log here
   expect(
-    !nodeLog.some((line) => line.includes('capabilities push failed')),
+    !nodeLog.some((line) => line.includes('能力推送失败')),
     'node capabilities push failed: ' + tailOf(nodeLog).join(' | ')
   );
 
@@ -1273,7 +1273,7 @@ try {
       await awaitConnectAfter(reconnectBaseline, 60000);
       await sleep(2500);
       expect(
-        !nodeLog.some((line) => line.includes('capabilities push failed')),
+        !nodeLog.some((line) => line.includes('能力推送失败')),
         'caps push failed after CP restart: ' + tailOf(nodeLog).join(' | ')
       );
       const requestsBeforeC = modelRequests;
