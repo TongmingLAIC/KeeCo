@@ -14,6 +14,8 @@ import {
   type StreamChunk,
   type ToolSchema
 } from '@keeco/harness/runtime/types';
+import { historyToolSchemaDigest } from '@keeco/agent-protocol';
+import { anthropicTools } from '../packages/model-adapters/src/providers/transcript.js';
 import { anthropicInput } from '../packages/model-adapters/src/providers/request-input.js';
 import {
   encodeEntries,
@@ -31,6 +33,35 @@ const schema = (name: string, deferLoading?: true): ToolSchema => ({
   parameters: { type: 'object', properties: { path: { type: 'string' } } },
   ...(deferLoading ? { deferLoading } : {})
 });
+it('keeps history readback pins intact when Messages omits the default schema dialect', () => {
+  const original = {
+    ...schema('session.evidence.read'),
+    parameters: {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: { id: { type: 'string', pattern: '^abc' } },
+      required: ['id'],
+      additionalProperties: false
+    }
+  };
+  const wire = wireTools([original]);
+  const expected = historyToolSchemaDigest(original.parameters);
+  expect(anthropicTools(wire.offered)[0]?.input_schema).toEqual({
+    type: 'object',
+    properties: original.parameters.properties,
+    required: ['id'],
+    additionalProperties: false
+  });
+  expect(historyToolSchemaDigest(wire.offered[0]!.inputSchema!)).toBe(expected);
+  const other = {
+    ...original,
+    parameters: { ...original.parameters, $schema: 'http://json-schema.org/draft-07/schema#' }
+  };
+  expect(anthropicTools(wireTools([other]).offered)[0]?.input_schema).toEqual(other.parameters);
+  const call = { name: 'session.evidence.read', arguments: '{"id":"abc"}' };
+  expect(wire.decode(wire.encode(call))).toEqual(call);
+});
+
 const tools = [
   schema('tools.load'),
   schema('skill.search'),
@@ -243,7 +274,7 @@ it('marks the repeated beginning where a provider caches only on request', () =>
   const result = (id: string) => ({ role: 'tool' as const, toolCallId: id, content: id });
   const request = {
     instructions: ['rules'],
-    tools: [],
+    tools: [{ id: 'read' }, { id: 'write' }],
     transcript: [
       { role: 'user' as const, content: 'task' },
       call('1'),
@@ -257,6 +288,20 @@ it('marks the repeated beginning where a provider caches only on request', () =>
   const marked = (value: unknown) => JSON.stringify(value).includes('cache_control');
   const body = anthropicInput(request, 'model');
   expect(marked(body['system'])).toBe(true);
+  expect((body['tools'] as unknown[]).map(marked)).toEqual([false, true]);
+  expect(marked(request.tools)).toBe(false);
+  const resumed = anthropicInput({ ...request, stableEntries: 0 }, 'model');
+  expect(resumed['tools']).toEqual(body['tools']);
+  expect(marked(resumed['messages'])).toBe(false);
+  expect(resumed['system']).toEqual(body['system']);
+  const first = anthropicInput({ ...request, stableEntries: 1 }, 'model');
+  const content = (wire: Record<string, unknown>) =>
+    (wire['messages'] as { content: unknown }[])[0]!.content;
+  expect(content(first)).toMatchObject([
+    { type: 'text', text: 'task', cache_control: { type: 'ephemeral' } }
+  ]);
+  expect(content(body)).toEqual([{ type: 'text', text: 'task' }]);
+  expect(content(resumed)).toEqual(content(body));
   expect((body['messages'] as unknown[]).map(marked)).toEqual([
     false,
     false,
