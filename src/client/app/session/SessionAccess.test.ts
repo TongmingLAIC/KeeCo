@@ -441,6 +441,7 @@ it('limits remote actions to the live selected session and preserves independent
     needsResync: false
   };
   expect(liveRemoteActions(target, snapshot)).toEqual(['read', 'approval.respond']);
+  expect(liveRemoteActions(target, { ...snapshot, error: '设备会话读取失败' })).toEqual([]);
   for (const connection of ['connecting', 'reconnecting', 'offline', 'revoked'] as const)
     expect(liveRemoteActions(target, { ...snapshot, connection })).toEqual([]);
   expect(liveRemoteActions(target, { ...snapshot, needsResync: true })).toEqual([]);

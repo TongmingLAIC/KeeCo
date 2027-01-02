@@ -186,6 +186,7 @@ export { getSurface, actOnSurface } from '../genui/api';
 // ---- SSE --------------------------------------------------------------------------
 
 export interface SessionStreamHandlers {
+  onOpen?: () => void;
   onEnvelope: (envelope: SessionStreamEnvelope) => void;
   onOpeningCursor?: (cursor: string) => void;
   onServerError?: (code: string) => void;
@@ -809,28 +810,44 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     const abort = () => connection.abort();
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) connection.abort();
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const touch = () => {
       clearTimeout(timer);
       // The server emits a heartbeat every 15 seconds, even without new messages.
-      timer = setTimeout(() => connection.abort(), 45_000);
+      timer = setTimeout(() => {
+        if (connection.signal.aborted) return;
+        handlers.onServerError?.('STREAM_IDLE_TIMEOUT');
+        connection.abort();
+      }, 45_000);
     };
-    touch();
     try {
       await readSessionEventStream(
         sessionId,
         cursor,
         {
           ...handlers,
+          onOpen: () => {
+            touch();
+            handlers.onOpen?.();
+          },
           onEnvelope: (envelope) => {
             touch();
             handlers.onEnvelope(envelope);
+          },
+          onServerError: (code) => {
+            if (connection.signal.aborted) return;
+            handlers.onServerError?.(code);
+            if (code === 'STREAM_INVALID_FRAME') connection.abort();
           }
         },
         connection.signal
       );
+    } catch (error) {
+      if (!signal.aborted && error instanceof DOMException && error.name === 'TimeoutError')
+        handlers.onServerError?.('STREAM_OPEN_TIMEOUT');
+      throw error;
     } finally {
-      clearTimeout(timer!);
+      clearTimeout(timer);
       signal.removeEventListener('abort', abort);
       connection.abort();
     }
@@ -842,43 +859,50 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     handlers: SessionStreamHandlers,
     signal: AbortSignal
   ): Promise<void> {
-    const response = await apiResponse(`${BASE}/sessions/${encodeURIComponent(sessionId)}/events`, {
-      method: 'GET',
-      // Without a cursor the item snapshot (read after subscribing) covers the
-      // history; the stream only needs facts from now on.
-      query: { stream: '1', ...(cursor ? { cursor } : { from: 'head' }) },
-      signal
+    // Keep the original signal attached to the response body after the opening deadline.
+    const { response, failureCode } = await withRequestDeadline(signal, 45_000, async () => {
+      const response = await apiResponse(
+        `${BASE}/sessions/${encodeURIComponent(sessionId)}/events`,
+        {
+          method: 'GET',
+          query: { stream: '1', ...(cursor ? { cursor } : { from: 'head' }) },
+          signal
+        }
+      );
+      // Only an explicit missing-session verdict is terminal. Bound the error body
+      // by the opening deadline too, in case the connection stalls after headers.
+      if (response.status !== 404 || signal.aborted) return { response };
+      const failureCode = await response
+        .json()
+        .then((body: unknown) => (body as { error?: { code?: string } } | null)?.error?.code)
+        .catch(() => undefined);
+      return { response, failureCode };
     });
-    if (!response.ok || !response.body) {
+    if (signal.aborted) return;
+    const contentType = response.headers?.get('content-type');
+    if (
+      !response.ok ||
+      !response.body ||
+      (contentType && !/^text\/event-stream(?:;|$)/i.test(contentType))
+    ) {
       if (response.status === 401 || response.status === 403) {
         handlers.onServerError?.('SESSION_REVOKED');
         return;
       }
-      // A TYPED session_not_found verdict (missing/tombstoned at the authority —
-      // the domain's own 404) stops the reader through its existing code path.
-      // Only a 404 whose BODY carries the typed code qualifies: an arbitrary 404
-      // or transport failure stays STREAM_UNAVAILABLE so the reconnect loop keeps
-      // retrying recoverable outages instead of mistaking them for revocation —
-      // and the body is parsed on that branch alone, so a contradictory code in
-      // some other status (a 503 error page naming the code) can never turn a
-      // transport outage into a terminal missing-session verdict.
-      if (response.status === 404) {
-        const failureCode = await response
-          .clone()
-          .json()
-          .then((body: unknown) => (body as { error?: { code?: string } } | null)?.error?.code)
-          .catch(() => undefined);
-        if (failureCode === 'session_not_found') {
-          handlers.onServerError?.('session_not_found');
-          return;
-        }
+      if (failureCode === 'session_not_found') {
+        handlers.onServerError?.('session_not_found');
+        return;
       }
       handlers.onServerError?.('STREAM_UNAVAILABLE');
       return;
     }
+    handlers.onOpen?.();
     const openingCursor = !cursor && response.headers?.get('x-keeco-session-cursor');
     if (openingCursor && !signal.aborted) handlers.onOpeningCursor?.(openingCursor);
     const reader = response.body.getReader();
+    // A native reader or a suspended WebView may not observe fetch cancellation.
+    const cancel = () => void reader.cancel().catch(() => undefined);
+    signal.addEventListener('abort', cancel, { once: true });
     const decoder = new TextDecoder();
     let previews: SessionStreamEnvelope[] = [];
     const flush = () => {
@@ -890,6 +914,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
       }
     };
     const feed = sessionSseParser((data) => {
+      if (signal.aborted) return;
       try {
         const envelope = JSON.parse(data) as SessionStreamEnvelope;
         if (envelope.kind === 'preview') {
@@ -917,6 +942,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
       if (signal.aborted) return;
       handlers.onServerError?.('STREAM_DISCONNECTED');
     } finally {
+      signal.removeEventListener('abort', cancel);
       flush();
       await reader.cancel().catch(() => undefined);
       reader.releaseLock();
