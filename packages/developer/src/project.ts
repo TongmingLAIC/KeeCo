@@ -368,14 +368,21 @@ export function compileProject(
       const description = String(skill.metadata['description']);
       skills.push({ name: skill.name, description, path });
       for (const link of new TextDecoder().decode(written.get(path)).matchAll(/\]\(([^)\s#]+)/g)) {
-        const target = posix.join(posix.dirname(path), decodeURIComponent(link[1]!));
-        if (/^[a-z][\w+.-]*:/i.test(link[1]!) || link[1]!.startsWith('/') || written.has(target))
-          continue;
+        const raw = link[1]!;
+        if (/^[a-z][\w+.-]*:/i.test(raw) || raw.startsWith('/')) continue;
+        let decoded = raw;
+        try {
+          decoded = decodeURIComponent(raw);
+        } catch {
+          // Fall back to the raw relative path so unescaped `%` characters do not fail skill compilation.
+        }
+        const target = posix.join(posix.dirname(path), decoded);
+        if (written.has(target)) continue;
         problems.push({
           severity: 'warning',
           code: 'skill_link_missing',
-          subject: link[1]!,
-          message: `技能引用的文件不存在：${link[1]!}`,
+          subject: raw,
+          message: `技能引用的文件不存在：${raw}`,
           path
         });
       }

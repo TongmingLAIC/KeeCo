@@ -93,6 +93,33 @@ describe('a project folder', () => {
     expect(problems).toMatchObject([{ severity: 'warning', code: 'skill_link_missing' }]);
   });
 
+  it('does not fail skill compilation on markdown links containing unescaped percent signs', () => {
+    const { project, problems } = compileProject(
+      files({
+        'keeco.yaml': 'kind: Plugin\nmetadata: { name: promo-helper }\n',
+        'skills/promo/SKILL.md':
+          '---\nname: promo\ndescription: 促销指南\n---\n' +
+          '参考[活动页](https://example.com/?discount=50%)、' +
+          '[绝对路径](/docs/100%_guide.md)、' +
+          '[编码路径](examples/my%20guide.md)与' +
+          '[缺失清单](examples/100%_missing.md)。',
+        'skills/promo/examples/my guide.md': '# Guide\n'
+      })
+    );
+    expect(project).not.toBeNull();
+    expect(project!.skills).toEqual([
+      { name: 'promo', description: '促销指南', path: 'skills/promo/SKILL.md' }
+    ]);
+    expect(problems).toMatchObject([
+      {
+        severity: 'warning',
+        code: 'skill_link_missing',
+        subject: 'examples/100%_missing.md',
+        path: 'skills/promo/SKILL.md'
+      }
+    ]);
+  });
+
   it.each([
     [
       'a type that does not exist',
