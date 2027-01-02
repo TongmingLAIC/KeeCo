@@ -1111,22 +1111,33 @@ export class AcpAgentConnection {
   private async handleSessionClose(params: CloseSessionRequest): Promise<CloseSessionResponse> {
     this.requireInitialized();
     const principal = this.requirePrincipal();
-    const live = this.liveSessions.get(params.sessionId);
-    if (!live) throw RequestError.resourceNotFound(`a:${params.sessionId}`);
-    const session = await this.deps.protocolStore.getSession(live.sessionKey);
-    if (!session) throw RequestError.resourceNotFound(`a:${params.sessionId}`);
+    let session: AcpSessionRecord;
+    try {
+      session = await this.requireOwnedSession(params.sessionId);
+    } catch (error) {
+      this.liveSessions.delete(params.sessionId);
+      throw error;
+    }
     await this.requireAuthorized(principal, {
       kind: 'session-close',
       sessionKey: session.sessionKey
     });
-    // Spec: close behaves like session/cancel for ongoing work first — a
-    // REAL run cancel, never a silent drop.
-    await this.cancelActiveTurn(session);
-    await this.deps.protocolStore.closeSession({
+    // Atomically close under THIS connection's ownership before cancelling
+    // ongoing work so a stale or concurrently-displaced connection can never
+    // cancel the new owner's active run or close their session.
+    const closed = await this.deps.protocolStore.closeSession({
       sessionKey: session.sessionKey,
       scope: this.scopeOf(principal),
+      connectionId: this.record.connectionId,
       now: this.now()
     });
+    if (closed.outcome !== 'closed') {
+      this.liveSessions.delete(params.sessionId);
+      throw RequestError.resourceNotFound(`a:${params.sessionId}`);
+    }
+    // Spec: close behaves like session/cancel for ongoing work — a
+    // REAL run cancel, never a silent drop.
+    await this.cancelActiveTurn(session);
     this.liveSessions.delete(params.sessionId);
     return {};
   }

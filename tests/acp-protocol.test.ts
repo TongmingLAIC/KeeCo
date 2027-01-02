@@ -49,6 +49,8 @@ const CWD = '/tmp/keeco-acp-test';
 interface Policy {
   /** Deny rules: `"<op-kind>"`; default allow. Mutable by tests (revocation). */
   denied?: string[];
+  /** Optional async hook run during authorize() to coordinate concurrency tests. */
+  onAuthorize?: (operation: { kind: string }) => Promise<void> | void;
 }
 
 /** Deterministic test model capturing the FULL transcript each model call sees. */
@@ -130,6 +132,7 @@ function makeAuthorization(policy: Policy): AcpAuthorizationPort {
       return null;
     },
     async authorize(_principal, operation) {
+      await policy.onAuthorize?.(operation);
       if ((policy.denied ?? []).includes(operation.kind)) {
         return { allowed: false, code: 'policy-denied', message: `denied ${operation.kind}` };
       }
@@ -646,6 +649,141 @@ describe('ACP agent role over SDK loopback (P25c item 2)', () => {
     expect(resumed).toEqual({});
     await new Promise((resolve) => setTimeout(resolve, 80));
     expect(second.updates.length).toBe(updatesBeforeResume);
+  });
+
+  it('rejects session/close from a stale connection after another connection adopts the session', async () => {
+    let modelEntered!: () => void;
+    const modelStarted = new Promise<void>((resolve) => {
+      modelEntered = resolve;
+    });
+    let releaseModel!: () => void;
+    const modelGate = new Promise<void>((resolve) => {
+      releaseModel = resolve;
+    });
+    const gatedModel: ModelClient = {
+      id: 'gated-adoption-close-model',
+      async generate() {
+        modelEntered();
+        await modelGate;
+        return { content: 'adopted-owner-reply', toolCalls: [] };
+      }
+    };
+    const harness = makeHarness({ model: gatedModel });
+    closers.push(() => harness.role.close());
+
+    const first = await openLoopback(harness, 'alice');
+    await first.initialize();
+    const { sessionId } = (await newSession(first)) as { sessionId: string };
+
+    const second = await openLoopback(harness, 'alice');
+    await second.initialize();
+    await second.clientConn.agent.request(methods.agent.session.resume, {
+      sessionId,
+      cwd: CWD
+    });
+
+    // Start an in-flight turn on the new owning connection.
+    const livePrompt = prompt(second, sessionId, 'keep-running');
+    await modelStarted;
+    try {
+      // Stale first connection must NOT be able to close the adopted session or cancel its run.
+      const staleClose = await rpcError(
+        first.clientConn.agent.request(methods.agent.session.close, { sessionId })
+      );
+      expect(staleClose.code).toBe(-32002);
+
+      const storedAfterStaleClose = await harness.protocolStore.getSession(`a:${sessionId}`);
+      expect(storedAfterStaleClose?.state).toBe('active');
+    } finally {
+      releaseModel();
+    }
+    const outcome = (await livePrompt) as { stopReason: string };
+    expect(outcome.stopReason).toBe('end_turn');
+
+    // Current owner can still close the session cleanly.
+    const ownerClose = await second.clientConn.agent.request(methods.agent.session.close, {
+      sessionId
+    });
+    expect(ownerClose).toEqual({});
+    const storedAfterOwnerClose = await harness.protocolStore.getSession(`a:${sessionId}`);
+    expect(storedAfterOwnerClose?.state).toBe('closed');
+  });
+
+  it('rejects session/close when another connection adopts the session during authorization', async () => {
+    let closeAuthEntered!: () => void;
+    const closeAuthStarted = new Promise<void>((resolve) => {
+      closeAuthEntered = resolve;
+    });
+    let releaseCloseAuth!: () => void;
+    const closeAuthGate = new Promise<void>((resolve) => {
+      releaseCloseAuth = resolve;
+    });
+    let modelEntered!: () => void;
+    const modelStarted = new Promise<void>((resolve) => {
+      modelEntered = resolve;
+    });
+    let releaseModel!: () => void;
+    const modelGate = new Promise<void>((resolve) => {
+      releaseModel = resolve;
+    });
+    const gatedModel: ModelClient = {
+      id: 'gated-race-close-model',
+      async generate() {
+        modelEntered();
+        await modelGate;
+        return { content: 'raced-owner-reply', toolCalls: [] };
+      }
+    };
+    const harness = makeHarness({
+      model: gatedModel,
+      policy: {
+        async onAuthorize(operation) {
+          if (operation.kind === 'session-close') {
+            closeAuthEntered();
+            await closeAuthGate;
+          }
+        }
+      }
+    });
+    closers.push(() => harness.role.close());
+
+    const first = await openLoopback(harness, 'alice');
+    await first.initialize();
+    const { sessionId } = (await newSession(first)) as { sessionId: string };
+
+    const second = await openLoopback(harness, 'alice');
+    await second.initialize();
+
+    // First starts session/close and pauses inside authorize().
+    const racingClose = first.clientConn.agent.request(methods.agent.session.close, { sessionId });
+    await closeAuthStarted;
+
+    let livePrompt: Promise<unknown>;
+    try {
+      // While first's authorize() is in flight, second adopts the session and starts a live turn.
+      await second.clientConn.agent.request(methods.agent.session.resume, {
+        sessionId,
+        cwd: CWD
+      });
+      livePrompt = prompt(second, sessionId, 'do-not-cancel-me');
+      await modelStarted;
+    } finally {
+      releaseCloseAuth();
+    }
+
+    try {
+      // Now let first's authorize() resolve: atomic store close must reject with resourceNotFound
+      // without closing second's session or cancelling second's active run.
+      const closeErr = await rpcError(racingClose);
+      expect(closeErr.code).toBe(-32002);
+
+      const stored = await harness.protocolStore.getSession(`a:${sessionId}`);
+      expect(stored?.state).toBe('active');
+    } finally {
+      releaseModel();
+    }
+    const outcome = (await livePrompt) as { stopReason: string };
+    expect(outcome.stopReason).toBe('end_turn');
   });
 
   it('carries prior turns as run-history references: roles, tool calls and results survive verbatim', async () => {

@@ -354,28 +354,33 @@ export class SqlAcpProtocolStore implements AcpProtocolStore {
   async closeSession(input: {
     sessionKey: string;
     scope: AcpScope;
+    connectionId?: string;
     now: Date;
-  }): Promise<{ outcome: 'closed' | 'missing' | 'scope-mismatch' }> {
+  }): Promise<{ outcome: 'closed' | 'missing' | 'scope-mismatch' | 'not-owner' }> {
     const now = input.now.toISOString();
+    const connectionId = input.connectionId ?? null;
     const result = await this.engine.query(
       `UPDATE acp_sessions SET state = 'closed', closed_at = ?, updated_at = ?
        WHERE session_key = ? AND state = 'active'
-         AND tenant_id = ? AND workspace_id = ? AND owner_subject_kind = ? AND owner_subject_id = ?`,
-      [now, now, input.sessionKey, ...scopeParams(input.scope)]
+         AND tenant_id = ? AND workspace_id = ? AND owner_subject_kind = ? AND owner_subject_id = ?
+         AND (CAST(? AS TEXT) IS NULL OR connection_id = ?)`,
+      [now, now, input.sessionKey, ...scopeParams(input.scope), connectionId, connectionId]
     );
     if (result.changes > 0) return { outcome: 'closed' };
-    const probe = await this.disambiguateSession(input.sessionKey, input.scope);
+    const probe = await this.disambiguateSession(input.sessionKey, input.scope, input.connectionId);
     if (probe === 'closed') return { outcome: 'closed' };
+    if (probe === 'not-owner') return { outcome: 'not-owner' };
     if (probe === 'missing') return { outcome: 'missing' };
     return { outcome: 'scope-mismatch' };
   }
 
   private async disambiguateSession(
     sessionKey: string,
-    scope: AcpScope
-  ): Promise<'missing' | 'scope-mismatch' | 'closed' | 'open'> {
+    scope: AcpScope,
+    connectionId?: string
+  ): Promise<'missing' | 'scope-mismatch' | 'not-owner' | 'closed' | 'open'> {
     const rows = await this.rows(
-      `SELECT state, tenant_id, workspace_id, owner_subject_kind, owner_subject_id
+      `SELECT state, connection_id, tenant_id, workspace_id, owner_subject_kind, owner_subject_id
        FROM acp_sessions WHERE session_key = ?`,
       [sessionKey]
     );
@@ -388,6 +393,8 @@ export class SqlAcpProtocolStore implements AcpProtocolStore {
       stored.ownerSubjectKind === scope.ownerSubjectKind &&
       stored.ownerSubjectId === scope.ownerSubjectId;
     if (!sameScope) return 'scope-mismatch';
+    if (connectionId !== undefined && text(row['connection_id']) !== connectionId)
+      return 'not-owner';
     return text(row['state']) === 'closed' ? 'closed' : 'open';
   }
 
