@@ -185,8 +185,11 @@ export async function loadOfficeRenderPreview(
     : view;
 }
 
-export async function listOfficeProposals(documentId: string): Promise<OfficeProposalSummary[]> {
-  const view = await invokeOffice('listproposals', { documentId });
+export async function listOfficeProposals(
+  documentId: string,
+  signal?: AbortSignal
+): Promise<OfficeProposalSummary[]> {
+  const view = await invokeOffice('listproposals', { documentId }, undefined, signal);
   const proposals = (view as unknown as { proposals?: OfficeProposalSummary[] }).proposals;
   return Array.isArray(proposals)
     ? proposals.map((proposal) => {
