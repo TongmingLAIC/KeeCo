@@ -34,6 +34,28 @@ vi.mock('node:http', () => ({
   }
 }));
 
+it('stops a pending backend launch without spawning a child after shutdown', async () => {
+  const previous = fixture.child;
+  const supervisor = new BackendSupervisor({
+    nodeBinary: 'fixture',
+    entry: '',
+    args: [],
+    cwd: '',
+    env: {},
+    port: 43210,
+    logFile: '',
+    startupTimeoutMs: 5000,
+    drainTimeoutMs: 5000,
+    maxRestarts: 0
+  });
+  const start = supervisor.start();
+  const closing = supervisor.drain();
+  expect(supervisor.drain()).toBe(closing);
+  await expect(start).rejects.toThrow('backend_exited');
+  expect((await closing).clean).toBe(true);
+  expect(fixture.child).toBe(previous);
+});
+
 it('wakes the health probe once on local-ready, requires HTTP confirmation and keeps the fallback', async () => {
   vi.useFakeTimers();
   const supervisor = new BackendSupervisor({

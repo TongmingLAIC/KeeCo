@@ -70,6 +70,8 @@ export class BackendSupervisor {
   private audioEnabled = false;
   private audioGeneration = 0;
   private exitPromise: Promise<BackendExitReport> | null = null;
+  private draining: Promise<BackendExitReport> | null = null;
+  private launching: Promise<void> | null = null;
   private logStream: RotatingLog | null = null;
   private logClosed: Promise<void> = Promise.resolve();
   private restartTimer: NodeJS.Timeout | null = null;
@@ -135,24 +137,39 @@ export class BackendSupervisor {
 
   /** Spawns the backend and resolves once `/health/ready` answers ready. */
   async start(): Promise<void> {
-    if (this.desiredRunning) throw new Error('backend_already_started');
+    if (this.desiredRunning || this.draining || this.child)
+      throw new Error('backend_already_started');
     this.desiredRunning = true;
     this.lastError = null;
-    await this.launch('starting');
+    this.launching = this.launch('starting');
+    await this.launching;
     await this.waitUntilReady(this.options.startupTimeoutMs);
   }
 
   /** Bounded shutdown: parent IPC disconnect on Windows, SIGTERM elsewhere. */
-  async drain(): Promise<BackendExitReport> {
+  drain(): Promise<BackendExitReport> {
+    return (this.draining ??= this.stop().finally(() => {
+      this.draining = null;
+    }));
+  }
+
+  private async stop(): Promise<BackendExitReport> {
     this.desiredRunning = false;
     this.clearRestart();
     this.clearStability();
     const child = this.child;
     if (child === null || this.exitPromise === null) {
+      // A launch may still be acquiring the log, before spawn publishes a child.
+      const launched = this.launching
+        ? await within(
+            this.launching.catch(() => undefined),
+            KILL_GRACE_MS
+          )
+        : undefined;
       this.finishLog();
-      await within(this.logClosed, KILL_GRACE_MS);
+      const closed = await within(this.logClosed, KILL_GRACE_MS);
       this.setPhase('stopped');
-      return { clean: true, code: null, signal: null };
+      return { clean: launched !== null && closed !== null, code: null, signal: null };
     }
     this.setPhase('stopping');
     const exitPromise = this.exitPromise;
@@ -191,18 +208,24 @@ export class BackendSupervisor {
   }
 
   private async launch(phase: BackendPhase): Promise<void> {
+    const epoch = ++this.launchEpoch.value;
     this.startupProgress = null;
     this.setPhase(phase);
     this.origin = `http://127.0.0.1:${this.options.port}`;
     await this.logClosed;
+    if (!this.desiredRunning || epoch !== this.launchEpoch.value) throw new Error('backend_exited');
     const logStream = await RotatingLog.open(this.options.logFile);
     logStream.on('error', () => {
       this.options.log?.('backend_log_write_failed');
       this.child?.stdout?.resume();
       this.child?.stderr?.resume();
     });
+    if (!this.desiredRunning || epoch !== this.launchEpoch.value) {
+      logStream.end();
+      await finished(logStream).catch(() => undefined);
+      throw new Error('backend_exited');
+    }
     this.logStream = logStream;
-    const epoch = ++this.launchEpoch.value;
 
     const child = spawn(this.options.nodeBinary, [this.options.entry, ...this.options.args], {
       cwd: this.options.cwd,
@@ -341,9 +364,12 @@ export class BackendSupervisor {
     this.restartTimer = setTimeout(() => {
       this.restartTimer = null;
       if (!this.desiredRunning) return;
-      void this.launch('restarting')
+      this.launching = this.launch('restarting');
+      const epoch = this.launchEpoch.value;
+      void this.launching
         .then(() => this.waitUntilReady(this.options.startupTimeoutMs))
         .catch(() => {
+          if (!this.desiredRunning || epoch !== this.launchEpoch.value) return;
           this.options.log?.(
             'backend_restart_failed',
             report.code === null ? 'no_exit_code' : String(report.code)
