@@ -17,8 +17,8 @@ class CompileTrusted {
             js.setEvaluationTimeoutMillis(30_000);
             var script = Files.readString(source);
             var bytes = js.compile(script, "keeco/trusted-identity.js", false);
-            if (bytes.length == 0 || bytes.length > 48 * 1024 * 1024)
-                throw new IllegalStateException("Unexpected trusted bytecode size");
+            if (bytes.length == 0 || bytes.length > Integer.parseInt(args[3]))
+                throw new IllegalStateException("Unexpected trusted bytecode size: " + bytes.length);
             Files.createDirectories(output.getParent());
             try (var stream = new DataOutputStream(Files.newOutputStream(output))) {
                 stream.writeUTF("keeco-apk-qbc-1");
