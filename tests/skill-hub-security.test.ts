@@ -1,11 +1,15 @@
+import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import {
   DefaultHubRedirectGuard,
+  HUB_COMMUNITY_MAX_ENTRIES,
   SkillHubClient,
   hubArchiveDigest,
+  inspectHubPackage,
   sanitizeHubUrl,
   type HubFilesystemView
 } from '@keeco/skills';
+import { crc32 } from '@keeco/zip';
 
 const source = { key: 'community', origin: 'https://hub.example' };
 const credentials = {
@@ -120,5 +124,140 @@ describe('Skill Hub download trust boundaries', () => {
       expect(String(error)).not.toContain('signed-secret');
       expect((error as Error).cause).toBeUndefined();
     }
+  });
+});
+
+const TEXT_ENCODER = new TextEncoder();
+
+function buildDeflateArchive(entries: Record<string, Uint8Array>): Uint8Array {
+  const locals: Uint8Array[] = [];
+  const centrals: Uint8Array[] = [];
+  let offset = 0;
+  for (const [name, raw] of Object.entries(entries)) {
+    const nameBytes = TEXT_ENCODER.encode(name);
+    const checksum = crc32(raw);
+    const deflated = new Uint8Array(deflateRawSync(raw));
+    const local = new Uint8Array(30 + nameBytes.length + deflated.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, 8, true);
+    lv.setUint32(14, checksum, true);
+    lv.setUint32(18, deflated.length, true);
+    lv.setUint32(22, raw.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(deflated, 30 + nameBytes.length);
+    locals.push(local);
+
+    const central = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 8, true);
+    cv.setUint32(16, checksum, true);
+    cv.setUint32(20, deflated.length, true);
+    cv.setUint32(24, raw.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, offset, true);
+    central.set(nameBytes, 46);
+    centrals.push(central);
+    offset += local.length;
+  }
+  const centralSize = centrals.reduce((sum, part) => sum + part.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, centrals.length, true);
+  ev.setUint16(10, centrals.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  const out = new Uint8Array(offset + centralSize + eocd.length);
+  let pos = 0;
+  for (const part of [...locals, ...centrals, eocd]) {
+    out.set(part, pos);
+    pos += part.length;
+  }
+  return out;
+}
+
+function makeSemiCompressibleBytes(totalBytes: number, randomPrefixBytes: number): Uint8Array {
+  const buf = new Uint8Array(totalBytes);
+  let state = 0x12345678;
+  for (let i = 0; i < randomPrefixBytes; i += 1) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    buf[i] = state & 0xff;
+  }
+  return buf;
+}
+
+const SAMPLE_SKILL_MD = TEXT_ENCODER.encode(
+  '---\nname: sample-skill\ndescription: A valid sample skill.\n---\n\n# Sample\n'
+);
+
+function filesystemView(entryPath: string): HubFilesystemView {
+  return {
+    sourceKey: 'community',
+    remoteAssetId: '0195f1e0-0000-7000-8000-000000000001',
+    version: '1.0.0',
+    entryPath,
+    files: [],
+    download: { kind: 'archive', url: 'https://hub.example/pkg.zip', digest: null, bytes: null },
+    fetchedAt: '2026-01-01T00:00:00.000Z',
+    stale: false
+  };
+}
+
+describe('Skill Hub package inspection bounds and entry path boundaries', () => {
+  it('short-circuits before decompressing entries when community file or package size caps are exceeded', () => {
+    const tenMiB = makeSemiCompressibleBytes(10 * 1024 * 1024, 350 * 1024);
+    const archive = buildDeflateArchive({
+      'pkg/SKILL.md': SAMPLE_SKILL_MD,
+      'pkg/references/a.txt': tenMiB,
+      'pkg/references/b.txt': tenMiB
+    });
+    const result = inspectHubPackage(archive, filesystemView('pkg'));
+    expect(result.installable).toBe(false);
+    expect(result.entryPath).toBe('pkg/SKILL.md');
+    expect(result.findings.some((finding) => finding.code === 'file_too_large')).toBe(true);
+    expect(result.findings.some((finding) => finding.code === 'package_too_large')).toBe(true);
+    expect(result.files).toHaveLength(0);
+    expect(result.entry.bytes.length).toBe(0);
+  });
+
+  it('short-circuits before decompressing entries when community entry count cap is exceeded', () => {
+    const entries: Record<string, Uint8Array> = { 'pkg/SKILL.md': SAMPLE_SKILL_MD };
+    const tiny = TEXT_ENCODER.encode('x');
+    for (let i = 0; i < HUB_COMMUNITY_MAX_ENTRIES; i += 1) {
+      entries[`pkg/references/f-${i}.txt`] = tiny;
+    }
+    const archive = buildDeflateArchive(entries);
+    const result = inspectHubPackage(archive, filesystemView('pkg'));
+    expect(result.installable).toBe(false);
+    expect(result.findings.some((finding) => finding.code === 'too_many_entries')).toBe(true);
+    expect(result.files).toHaveLength(0);
+    expect(result.entry.bytes.length).toBe(0);
+  });
+
+  it('refuses non-segment SKILL.md suffixes that would spoof the entry and include sibling directories', () => {
+    const spoofedArchive = buildDeflateArchive({
+      'pkg/NOTSKILL.md': SAMPLE_SKILL_MD,
+      'pkg/NOTscripts/payload.sh': TEXT_ENCODER.encode('#!/bin/sh\necho spoofed\n')
+    });
+    expect(() => inspectHubPackage(spoofedArchive, filesystemView('pkg/NOTSKILL.md'))).toThrowError(
+      /SKILL\.md/
+    );
+
+    const rootSpoofedArchive = buildDeflateArchive({
+      'NOTSKILL.md': SAMPLE_SKILL_MD
+    });
+    expect(() => inspectHubPackage(rootSpoofedArchive, filesystemView('NOTSKILL.md'))).toThrowError(
+      /SKILL\.md/
+    );
   });
 });

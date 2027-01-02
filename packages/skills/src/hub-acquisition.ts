@@ -456,7 +456,7 @@ export class SkillHubAcquisitionService {
           message: '该技能尚未完整声明平台兼容性。',
           severity: 'warning'
         });
-      entryHead = decodeHead(inspection.entry.bytes);
+      entryHead = inspection.entry.bytes.length ? decodeHead(inspection.entry.bytes) : null;
     } catch (error) {
       if (!(error instanceof SkillHubError)) throw error;
       failure = { code: error.code, message: error.message };
@@ -966,7 +966,7 @@ function resolveEntryFilePath(entries: readonly { name: string }[], declared: st
   const candidates = [normalized, `${normalized}/${SKILL_ENTRY_PATH}`];
   const resolved = candidates.find(
     (candidate) =>
-      candidate.endsWith(SKILL_ENTRY_PATH) &&
+      (candidate === SKILL_ENTRY_PATH || candidate.endsWith(`/${SKILL_ENTRY_PATH}`)) &&
       entries.some((entry) => entry.name === candidate && !entry.name.endsWith('/'))
   );
   if (!resolved)
@@ -1042,6 +1042,23 @@ export function inspectHubPackage(
   // P1-02: the declared entry may be the community directory form; resolve
   // it to the real archive file before anything else keys off the path.
   const entryPath = resolveEntryFilePath(parsed.entries, filesystem.entryPath);
+  if (findings.some((finding) => finding.severity === 'blocking')) {
+    const emptyBytes = new Uint8Array();
+    return {
+      files: [],
+      entry: {
+        path: SKILL_ENTRY_PATH,
+        kind: 'instruction',
+        mediaType: 'text/markdown',
+        bytes: emptyBytes,
+        digest: hubArchiveDigest(emptyBytes)
+      },
+      entryPath,
+      findings,
+      installable: false,
+      inspectionVersion: HUB_INSPECTION_VERSION
+    };
+  }
   const prefix = entryPath.slice(0, entryPath.length - SKILL_ENTRY_PATH.length);
 
   const files: HubPackageFile[] = [];
