@@ -25,17 +25,12 @@ import type {
   WriteTextFileRequest,
   WriteTextFileResponse
 } from '@agentclientprotocol/sdk';
-import type {
-  TerminalHandle,
-  WorkspaceAccess,
-  WorkspaceFileService,
-  WorkspaceGrant,
-  WorkspaceTerminalService
-} from '@keeco/agent-runtime';
+import type { TerminalHandle, WorkspaceGrant } from '@keeco/agent-runtime';
 import {
+  WorkspaceAccess,
   WorkspaceAccessError,
-  workspaceFilesFromGrant,
-  workspaceTerminalsFromGrant
+  WorkspaceFileService,
+  WorkspaceTerminalService
 } from '@keeco/agent-runtime';
 import type { AcpAuthorizationPort, AcpTransportPrincipal } from './authz.js';
 import type { AcpPeerIsolationSpec } from './host.js';
@@ -481,6 +476,16 @@ export class AcpClientConnection {
       readonly terminalIds: Map<string, TerminalHandle>;
     }
   >();
+  /** Single-flight in-progress workspace grant lookups keyed by turnId. */
+  private readonly workspaceGrantsInFlight = new Map<
+    string,
+    Promise<{
+      readonly access: WorkspaceAccess;
+      readonly files: WorkspaceFileService;
+      readonly terminals: WorkspaceTerminalService;
+      readonly terminalIds: Map<string, TerminalHandle>;
+    }>
+  >();
   private readonly closeSignal = new AbortController();
   private sdk: ClientConnection | null = null;
   private markedClosed = false;
@@ -663,40 +668,68 @@ export class AcpClientConnection {
         `未知会话 ${JSON.stringify(sessionId)}`
       );
     const turnId = session.activeTurnId;
-    if (turnId === null)
+    if (this.markedClosed || turnId === null)
       throw new RequestError(ACP_ERROR.FORBIDDEN, '此会话没有进行中的回合；工作区能力按回合授予', {
         reason: 'no-active-turn'
       });
-    let bundle = this.workspaceTurns.get(turnId);
-    if (!bundle) {
-      const grant = await provider.grant({
-        peerId: this.peer.peerId,
-        connectionId: this.record.connectionId,
-        sessionId,
-        turnId,
-        cwd: session.cwd
-      });
-      if (!grant)
-        throw new RequestError(ACP_ERROR.FORBIDDEN, '此回合的工作区授权被拒绝', {
-          reason: 'workspace-grant-denied'
+    const existing = this.workspaceTurns.get(turnId);
+    if (existing) return { turnId, bundle: existing };
+
+    let pending = this.workspaceGrantsInFlight.get(turnId);
+    if (!pending) {
+      pending = (async () => {
+        const grant = await provider.grant({
+          peerId: this.peer.peerId,
+          connectionId: this.record.connectionId,
+          sessionId,
+          turnId,
+          cwd: session.cwd
         });
-      const built = workspaceFilesFromGrant(grant);
-      const terminals = workspaceTerminalsFromGrant(grant, {
-        allowedEnvKeys: [...(this.deps.config.workspaceEnvKeys ?? [])]
+        if (this.markedClosed || session.activeTurnId !== turnId) {
+          throw new RequestError(
+            ACP_ERROR.FORBIDDEN,
+            '此会话没有进行中的回合；工作区能力按回合授予',
+            { reason: 'no-active-turn' }
+          );
+        }
+        if (!grant)
+          throw new RequestError(ACP_ERROR.FORBIDDEN, '此回合的工作区授权被拒绝', {
+            reason: 'workspace-grant-denied'
+          });
+        // One shared WorkspaceAccess governs both files and terminals so
+        // turn revocation atomically revokes every workspace capability.
+        const access = new WorkspaceAccess(grant);
+        const files = new WorkspaceFileService(access);
+        const terminals = new WorkspaceTerminalService(access, {
+          allowedEnvKeys: [...(this.deps.config.workspaceEnvKeys ?? [])]
+        });
+        const bundle = {
+          access,
+          files,
+          terminals,
+          terminalIds: new Map<string, TerminalHandle>()
+        };
+        this.workspaceTurns.set(turnId, bundle);
+        this.deps.observe?.observe({
+          kind: 'workspace-grant',
+          connectionId: this.record.connectionId,
+          sessionId,
+          turnId,
+          allow: [...grant.allow]
+        });
+        return bundle;
+      })().finally(() => {
+        if (this.workspaceGrantsInFlight.get(turnId) === pending) {
+          this.workspaceGrantsInFlight.delete(turnId);
+        }
       });
-      bundle = {
-        access: built.access,
-        files: built.files,
-        terminals: terminals.terminals,
-        terminalIds: new Map()
-      };
-      this.workspaceTurns.set(turnId, bundle);
-      this.deps.observe?.observe({
-        kind: 'workspace-grant',
-        connectionId: this.record.connectionId,
-        sessionId,
-        turnId,
-        allow: [...grant.allow]
+      this.workspaceGrantsInFlight.set(turnId, pending);
+    }
+
+    const bundle = await pending;
+    if (this.markedClosed || session.activeTurnId !== turnId || bundle.access.isRevoked) {
+      throw new RequestError(ACP_ERROR.FORBIDDEN, '此会话没有进行中的回合；工作区能力按回合授予', {
+        reason: 'no-active-turn'
       });
     }
     return { turnId, bundle };
@@ -763,9 +796,18 @@ export class AcpClientConnection {
         ...(params.cwd !== undefined && params.cwd !== null ? { cwd: params.cwd } : {}),
         ...(Object.keys(env).length > 0 ? { env } : {})
       });
+      if (bundle.access.isRevoked || this.markedClosed) {
+        await bundle.terminals.release(handle).catch(() => undefined);
+        throw new RequestError(
+          ACP_ERROR.FORBIDDEN,
+          '此会话没有进行中的回合；工作区能力按回合授予',
+          { reason: 'no-active-turn' }
+        );
+      }
       bundle.terminalIds.set(handle.id, handle);
       return { terminalId: handle.id };
     } catch (error) {
+      if (error instanceof RequestError) throw error;
       throw this.workspaceError(error);
     }
   }
@@ -839,7 +881,7 @@ export class AcpClientConnection {
    * read/write/output/wait/create on the turn is zero-effect (denied by the
    * revoked WorkspaceAccess even before the bundle is gone).
    */
-  private revokeWorkspaceTurn(turnId: string, reason: string): void {
+  private async revokeWorkspaceTurn(turnId: string, reason: string): Promise<void> {
     const bundle = this.workspaceTurns.get(turnId);
     if (!bundle) return;
     bundle.access.revoke();
@@ -850,10 +892,14 @@ export class AcpClientConnection {
       turnId,
       reason
     });
+    await bundle.terminals.releaseAll().catch(() => undefined);
+    bundle.terminalIds.clear();
   }
 
-  private revokeAllWorkspaceTurns(reason: string): void {
-    for (const turnId of [...this.workspaceTurns.keys()]) this.revokeWorkspaceTurn(turnId, reason);
+  private async revokeAllWorkspaceTurns(reason: string): Promise<void> {
+    await Promise.all(
+      [...this.workspaceTurns.keys()].map((turnId) => this.revokeWorkspaceTurn(turnId, reason))
+    );
   }
 
   // ---- sessions + turns -----------------------------------------------------
@@ -1257,7 +1303,7 @@ export class AcpClientConnection {
       session.activeTurnId = null;
       // Allow-once ends with the turn: the workspace grant is revoked NOW,
       // before the caller sees the settled result.
-      this.revokeWorkspaceTurn(turn.turnId, 'turn-settled');
+      await this.revokeWorkspaceTurn(turn.turnId, 'turn-settled');
       return { stopReason, outputText };
     } catch (error) {
       clearTimeout(timer);
@@ -1270,6 +1316,7 @@ export class AcpClientConnection {
         // honestly unknown and the process tree comes down.
         const settledNow = await this.deps.protocolStore.getTurn(turn.turnId);
         if (settledNow && isTerminalTurnState(settledNow.state)) {
+          await this.revokeWorkspaceTurn(turn.turnId, 'turn-ended');
           return {
             stopReason: settledNow.stopReason ?? 'refusal',
             outputText: settledNow.outputText ?? ''
@@ -1283,7 +1330,7 @@ export class AcpClientConnection {
         await this.markTurnUnknown(turn, await this.lossClass(), errorText(error));
       }
       // The turn is over either way — its workspace grant goes with it.
-      this.revokeWorkspaceTurn(turn.turnId, 'turn-ended');
+      await this.revokeWorkspaceTurn(turn.turnId, 'turn-ended');
       throw error;
     }
   }
@@ -1508,7 +1555,7 @@ export class AcpClientConnection {
         await this.markTurnUnknown(turn, lossClass, `传输丢失：${reason}`);
       session.activeTurnId = null;
     }
-    this.revokeAllWorkspaceTurns('transport-lost');
+    await this.revokeAllWorkspaceTurns('transport-lost');
     for (const session of this.sessions.values()) session.queue.fail(new Error(reason));
     await this.markClosed(reason);
   }
@@ -1536,7 +1583,7 @@ export class AcpClientConnection {
     this.closingPromise = (async () => {
       this.closeSignal.abort(new Error(`已关闭：${reason}`));
       this.endQueues();
-      this.revokeAllWorkspaceTurns('connection-closed');
+      await this.revokeAllWorkspaceTurns('connection-closed');
       try {
         this.sdk?.close();
       } catch {
