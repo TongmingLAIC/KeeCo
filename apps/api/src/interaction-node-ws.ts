@@ -96,6 +96,11 @@ export function registerInteractionNodeRoute(
         : {}),
       ...(options.onReceipt !== undefined ? { onReceipt: options.onReceipt } : {})
     });
+    const detachAndUnregister = (): void => {
+      const nodeId = session.nodeClaims()?.nodeId;
+      session.detach();
+      if (nodeId !== null && nodeId !== undefined) registry.unregister(nodeId, session);
+    };
     session.attach({
       send: (message) => {
         if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
@@ -116,22 +121,25 @@ export function registerInteractionNodeRoute(
         parsed = data.toString('utf8');
       }
       // The session closes the socket itself on protocol violations; after
-      // each message the registry picks up a verified hello (idempotent).
+      // each message the registry picks up a verified hello (idempotent),
+      // only while the session is still live on an open socket.
       void session
         .handle(parsed)
-        .catch(() => socket.terminate())
         .then(() => {
+          if (session.state() !== 'ready' || socket.readyState !== socket.OPEN) return;
           const claims = session.nodeClaims();
           if (claims !== null) registry.register(claims.nodeId, session);
+        })
+        .catch(() => {
+          detachAndUnregister();
+          socket.terminate();
         });
     });
     socket.on('close', () => {
-      const nodeId = session.nodeClaims()?.nodeId;
-      session.detach();
-      if (nodeId !== null && nodeId !== undefined) registry.unregister(nodeId, session);
+      detachAndUnregister();
     });
     socket.on('error', () => {
-      session.detach();
+      detachAndUnregister();
       socket.terminate();
     });
   });
