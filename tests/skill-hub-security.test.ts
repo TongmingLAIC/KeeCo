@@ -261,3 +261,108 @@ describe('Skill Hub package inspection bounds and entry path boundaries', () => 
     );
   });
 });
+
+describe('Skill Hub HTTP status classification and redirect handling', () => {
+  it.each([
+    [401, 'hub_unauthorized'],
+    [403, 'hub_forbidden'],
+    [404, 'hub_version_not_found'],
+    [413, 'hub_package_too_large'],
+    [429, 'hub_rate_limited']
+  ] as const)(
+    'classifies packageArchive HTTP %i responses as %s and cancels the unread body',
+    async (status, expectedCode) => {
+      let bodyCanceled = false;
+      const client = new SkillHubClient({
+        sources: [source],
+        credentials,
+        resolveHost: async () => [publicAddress],
+        fetch: async () =>
+          new Response(
+            new ReadableStream({
+              cancel() {
+                bodyCanceled = true;
+              }
+            }),
+            { status }
+          )
+      });
+      await expect(client.packageArchive(source.key, 'asset', '1.0.0')).rejects.toMatchObject({
+        code: expectedCode,
+        status
+      });
+      expect(bodyCanceled).toBe(true);
+    }
+  );
+
+  it('maps malformed redirect Location headers to hub_protocol_error in packageArchive', async () => {
+    let bodyCanceled = false;
+    const client = new SkillHubClient({
+      sources: [source],
+      credentials,
+      resolveHost: async () => [publicAddress],
+      fetch: async () =>
+        new Response(
+          new ReadableStream({
+            cancel() {
+              bodyCanceled = true;
+            }
+          }),
+          { status: 302, headers: { location: 'http://[invalid' } }
+        )
+    });
+    await expect(client.packageArchive(source.key, 'asset', '1.0.0')).rejects.toMatchObject({
+      code: 'hub_protocol_error'
+    });
+    expect(bodyCanceled).toBe(true);
+  });
+
+  it('resolves relative redirect hops against the current URL in requestJson and preserves stale fallback on malformed Location', async () => {
+    const requestedUrls: string[] = [];
+    let detailCalls = 0;
+    const client = new SkillHubClient({
+      sources: [source],
+      credentials,
+      resolveHost: async () => [publicAddress],
+      limits: { readRetries: 0 },
+      fetch: async (url) => {
+        requestedUrls.push(url);
+        if (url === 'https://hub.example/api/capabilities/detail?id=rel') {
+          return new Response(null, { status: 302, headers: { location: 'resolved-detail' } });
+        }
+        if (url === 'https://hub.example/api/capabilities/resolved-detail') {
+          return new Response(JSON.stringify({ code: '0000', bo: { name: 'Resolved Skill' } }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          });
+        }
+        if (url === 'https://hub.example/api/capabilities/detail?id=bad-loc') {
+          detailCalls += 1;
+          if (detailCalls === 1) {
+            return new Response(JSON.stringify({ code: '0000', bo: { name: 'Cached Skill' } }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' }
+            });
+          }
+          return new Response(null, { status: 302, headers: { location: 'http://[invalid' } });
+        }
+        return new Response(null, { status: 404 });
+      }
+    });
+
+    const redirected = await client.detail(source.key, 'rel');
+    expect(redirected.name).toBe('Resolved Skill');
+    expect(requestedUrls).toEqual([
+      'https://hub.example/api/capabilities/detail?id=rel',
+      'https://hub.example/api/capabilities/resolved-detail'
+    ]);
+
+    const fresh = await client.detail(source.key, 'bad-loc');
+    expect(fresh.name).toBe('Cached Skill');
+    expect(fresh.stale).toBe(false);
+
+    const stale = await client.detail(source.key, 'bad-loc');
+    expect(stale.name).toBe('Cached Skill');
+    expect(stale.stale).toBe(true);
+  });
+});

@@ -727,28 +727,17 @@ export class SkillHubClient {
   ): Promise<HubPackageDownload> {
     const source = this.source(sourceKey);
     const url = `/api/skills/package?id=${encodeURIComponent(remoteAssetId)}&version=${encodeURIComponent(version)}`;
-    let response: Response;
-    try {
-      response = await this.fetchOnce(source, 'GET', url, { download: true });
-    } catch (cause) {
-      if (cause instanceof SkillHubError && cause.code === 'hub_not_found')
-        throw new SkillHubError(
-          'hub_version_not_found',
-          `技能 ${remoteAssetId} 的版本 ${version} 不可用。`,
-          { status: 404 }
-        );
-      throw cause;
-    }
+    let current = await this.fetchOnce(source, 'GET', url, { download: true });
     let hops = 0;
-    let current = response;
     let finalUrl = new URL(url, source.origin).toString();
     while (current.status >= 300 && current.status < 400) {
       const location = current.headers.get('location');
+      await this.discardBody(current);
       if (!location) throw new SkillHubError('hub_protocol_error', '跳转响应缺少 Location 头。');
       hops += 1;
       if (hops > HUB_MAX_REDIRECTS)
         throw new SkillHubError('hub_redirect_refused', '技能包跳转次数过多。');
-      const target = new URL(location, finalUrl);
+      const target = this.resolveRedirectTarget(location, finalUrl);
       if (!(this.redirectGuard instanceof DefaultHubRedirectGuard))
         await this.redirectGuard.assertAllowedHop(target, hops);
       // Cross-origin hops never receive the source API key.
@@ -766,8 +755,30 @@ export class SkillHubClient {
       );
       finalUrl = target.toString();
     }
-    if (!current.ok)
+    if (!current.ok) {
+      await this.discardBody(current);
+      if (current.status === 401)
+        throw new SkillHubError('hub_unauthorized', '技能社区拒绝了已配置的 API 密钥。', {
+          status: 401
+        });
+      if (current.status === 403)
+        throw new SkillHubError('hub_forbidden', '技能社区拒绝了此请求。', { status: 403 });
+      if (current.status === 404)
+        throw new SkillHubError(
+          'hub_version_not_found',
+          `技能 ${remoteAssetId} 的版本 ${version} 不可用。`,
+          { status: 404 }
+        );
+      if (current.status === 413)
+        throw new SkillHubError('hub_package_too_large', '技能社区拒绝了请求大小。', {
+          status: 413
+        });
+      if (current.status === 429)
+        throw new SkillHubError('hub_rate_limited', '技能社区限制了请求频率。', {
+          status: 429
+        });
       throw this.httpError(current.status, `技能包下载失败（HTTP ${current.status}）。`);
+    }
     const bytes = await this.readBody(
       current,
       this.limits.maxPackageBytes,
@@ -908,14 +919,16 @@ export class SkillHubClient {
         let response = await this.fetchOnce(source, method, path, { body });
         // Follow same-origin redirects for read endpoints only, bounded.
         let hops = 0;
+        let currentUrl = new URL(path, source.origin).toString();
         while (response.status >= 300 && response.status < 400) {
           const location = response.headers.get('location');
+          await this.discardBody(response);
           if (!location)
             throw new SkillHubError('hub_protocol_error', '跳转响应缺少 Location 头。');
           hops += 1;
           if (hops > HUB_MAX_REDIRECTS)
             throw new SkillHubError('hub_redirect_refused', '跳转次数过多。');
-          const target = new URL(location, source.origin);
+          const target = this.resolveRedirectTarget(location, currentUrl);
           if (target.origin !== new URL(source.origin).origin)
             throw new SkillHubError('hub_redirect_refused', '读取端点不允许跨源跳转。');
           response = await this.rawFetch(
@@ -928,31 +941,36 @@ export class SkillHubClient {
             },
             source
           );
+          currentUrl = target.toString();
         }
-        if (response.status === 401)
-          throw new SkillHubError('hub_unauthorized', '技能社区拒绝了已配置的 API 密钥。', {
-            status: 401
-          });
-        if (response.status === 403)
-          throw new SkillHubError('hub_forbidden', '技能社区拒绝了此请求。', { status: 403 });
-        if (response.status === 404)
-          throw new SkillHubError('hub_not_found', '技能社区未找到该资源。', { status: 404 });
-        if (response.status === 413)
-          throw new SkillHubError('hub_payload_too_large', '技能社区拒绝了请求大小。', {
-            status: 413
-          });
-        if (response.status === 429)
-          throw new SkillHubError('hub_rate_limited', '技能社区限制了请求频率。', {
-            status: 429
-          });
-        if (!response.ok)
+        if (!response.ok) {
+          await this.discardBody(response);
+          if (response.status === 401)
+            throw new SkillHubError('hub_unauthorized', '技能社区拒绝了已配置的 API 密钥。', {
+              status: 401
+            });
+          if (response.status === 403)
+            throw new SkillHubError('hub_forbidden', '技能社区拒绝了此请求。', { status: 403 });
+          if (response.status === 404)
+            throw new SkillHubError('hub_not_found', '技能社区未找到该资源。', { status: 404 });
+          if (response.status === 413)
+            throw new SkillHubError('hub_payload_too_large', '技能社区拒绝了请求大小。', {
+              status: 413
+            });
+          if (response.status === 429)
+            throw new SkillHubError('hub_rate_limited', '技能社区限制了请求频率。', {
+              status: 429
+            });
           throw this.httpError(response.status, `技能社区请求失败（HTTP ${response.status}）。`);
+        }
         const contentType = response.headers.get('content-type') ?? '';
-        if (!contentType.includes('json'))
+        if (!contentType.includes('json')) {
+          await this.discardBody(response);
           throw new SkillHubError(
             'hub_protocol_error',
             `技能社区返回了非 JSON 的 content-type：${contentType}。`
           );
+        }
         const text = new TextDecoder().decode(
           await this.readBody(response, this.limits.jsonMaxBytes, 'hub_payload_too_large')
         );
@@ -1013,6 +1031,18 @@ export class SkillHubClient {
 
   private httpError(status: number, message: string): SkillHubError {
     return new SkillHubError('hub_http_error', message, { status });
+  }
+
+  private resolveRedirectTarget(location: string, base: string): URL {
+    try {
+      return new URL(location, base);
+    } catch {
+      throw new SkillHubError('hub_protocol_error', '跳转目标 URL 无效。');
+    }
+  }
+
+  private async discardBody(response: Response): Promise<void> {
+    await response.body?.cancel().catch(() => undefined);
   }
 
   private async readBody(
