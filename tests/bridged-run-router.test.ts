@@ -500,7 +500,7 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
   it('routes a missing run row as unrouted with an honest note — no verdict over nothing', async () => {
     const { router, routes } = makeRouter();
     await expect(router.route('run_ghost')).resolves.toBe('unrouted');
-    expect(routes[0]?.note).toContain('missing');
+    expect(routes[0]?.note).toContain('路由时缺少运行记录');
   });
 
   // ---- settlement callback over the REAL ledger verdicts ----
