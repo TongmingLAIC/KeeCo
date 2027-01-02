@@ -978,4 +978,74 @@ describe('ACP restart recovery (P25c items 3-4)', () => {
       expect(settled.record?.selectedOptionId).toBeNull();
     });
   });
+
+  it('closeSession enforces optional connectionId ownership in both SqlAcpProtocolStore and InMemoryAcpProtocolStore', async () => {
+    const check = async (store: AcpProtocolStore) => {
+      const t0 = new Date('2026-01-01T00:00:00.000Z');
+      const t1 = new Date('2026-01-01T00:01:00.000Z');
+      const t2 = new Date('2026-01-01T00:02:00.000Z');
+      const connA = await store.openConnection({
+        role: 'agent',
+        scope: SCOPE,
+        peerId: null,
+        transport: 'stdio:loopback',
+        now: t0
+      });
+      const connB = await store.openConnection({
+        role: 'agent',
+        scope: SCOPE,
+        peerId: null,
+        transport: 'stdio:loopback',
+        now: t0
+      });
+      const sessionKey = 'a:s-close-owner';
+      await store.createSession({
+        sessionKey,
+        role: 'agent',
+        sessionId: 's-close-owner',
+        peerId: null,
+        scope: SCOPE,
+        connectionId: connA.connectionId,
+        cwd: CWD,
+        additionalDirectories: [],
+        mcpServerNames: [],
+        now: t0
+      });
+      await store.adoptSession({
+        sessionKey,
+        scope: SCOPE,
+        connectionId: connB.connectionId,
+        additionalDirectories: [],
+        now: t1
+      });
+      const stale = await store.closeSession({
+        sessionKey,
+        scope: SCOPE,
+        connectionId: connA.connectionId,
+        now: t2
+      });
+      expect(stale).toEqual({ outcome: 'not-owner' });
+      expect((await store.getSession(sessionKey))?.state).toBe('active');
+
+      const owned = await store.closeSession({
+        sessionKey,
+        scope: SCOPE,
+        connectionId: connB.connectionId,
+        now: t2
+      });
+      expect(owned).toEqual({ outcome: 'closed' });
+      expect((await store.getSession(sessionKey))?.state).toBe('closed');
+
+      const staleAfterClose = await store.closeSession({
+        sessionKey,
+        scope: SCOPE,
+        connectionId: connA.connectionId,
+        now: t2
+      });
+      expect(staleAfterClose).toEqual({ outcome: 'not-owner' });
+    };
+
+    await check(new InMemoryAcpProtocolStore());
+    await withSqlAcpStore(check);
+  });
 });

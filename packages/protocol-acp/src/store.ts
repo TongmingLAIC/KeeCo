@@ -97,8 +97,9 @@ export interface AcpProtocolStore {
   closeSession(input: {
     sessionKey: string;
     scope: AcpScope;
+    connectionId?: string;
     now: Date;
-  }): Promise<{ outcome: 'closed' | 'missing' | 'scope-mismatch' }>;
+  }): Promise<{ outcome: 'closed' | 'missing' | 'scope-mismatch' | 'not-owner' }>;
 
   // ---- turns ----
   /**
@@ -402,12 +403,15 @@ export class InMemoryAcpProtocolStore implements AcpProtocolStore {
   async closeSession(input: {
     sessionKey: string;
     scope: AcpScope;
+    connectionId?: string;
     now: Date;
-  }): Promise<{ outcome: 'closed' | 'missing' | 'scope-mismatch' }> {
+  }): Promise<{ outcome: 'closed' | 'missing' | 'scope-mismatch' | 'not-owner' }> {
     return this.transaction(() => {
       const existing = this.sessions.get(input.sessionKey);
       if (!existing) return { outcome: 'missing' as const };
       if (!sameScope(existing.scope, input.scope)) return { outcome: 'scope-mismatch' as const };
+      if (input.connectionId !== undefined && existing.connectionId !== input.connectionId)
+        return { outcome: 'not-owner' as const };
       const updated: AcpSessionRecord = {
         ...existing,
         state: 'closed',
