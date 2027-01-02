@@ -337,11 +337,19 @@ export function openAiTools(tools: ModelToolSpec[]): unknown[] {
   }));
 }
 
-export function anthropicTools(tools: ModelToolSpec[]): unknown[] {
+// History readback pins the complete input schema until provider serialization.
+function messagesToolInput({ inputSchema }: ModelToolSpec) {
+  if (!inputSchema) return { type: 'object', properties: {} };
+  if (inputSchema['$schema'] !== 'https://json-schema.org/draft/2020-12/schema') return inputSchema;
+  const { $schema: _dialect, ...shape } = inputSchema;
+  return shape;
+}
+
+export function anthropicTools(tools: ModelToolSpec[]) {
   return tools.map((tool) => ({
     name: tool.id,
     ...(tool.description ? { description: tool.description } : {}),
-    input_schema: tool.inputSchema ?? { type: 'object', properties: {} }
+    input_schema: messagesToolInput(tool)
   }));
 }
 
