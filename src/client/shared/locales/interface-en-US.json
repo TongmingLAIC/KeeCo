@@ -3125,6 +3125,7 @@
   "{{provider}} 认证配置已保存": "{{provider}} authentication settings saved",
   "{{title}}功能说明": "{{title}} features",
   "{{title}}预览": "{{title}} preview",
+  "{{v0}}\n{{v1}}\n点击取消选择": "{{v0}}\n{{v1}}\nClick to deselect",
   "{{v0}} MCP 协议版本": "{{v0}} MCP protocol version",
   "{{v0}} {{v1}}": "{{v0}} {{v1}}",
   "{{v0}} {{v1}} {{v2}} {{v3}} 执行机制 模式": "{{v0}} {{v1}} {{v2}} {{v3}} execution mode",
