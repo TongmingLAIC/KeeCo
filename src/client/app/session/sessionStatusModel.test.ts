@@ -98,6 +98,10 @@ describe('planStatus', () => {
       ]),
       process: { status: 'running' }
     } as SessionItemView;
+    expect(planStatus([unfinished, settled('a')], 'a')).toMatchObject({
+      live: false,
+      state: 'incomplete'
+    });
     expect(planStatus([unfinished, settled('a')])).toMatchObject({
       state: 'incomplete',
       live: false
@@ -121,6 +125,12 @@ describe('planStatus', () => {
       ],
       { text: '整理目录并提交' }
     );
+    expect(planStatus([finished], 'a')).toMatchObject({
+      state: 'completed',
+      live: true,
+      done: 2,
+      total: 2
+    });
     expect(planStatus([finished, settled('a')])).toMatchObject({
       state: 'completed',
       done: 2,
