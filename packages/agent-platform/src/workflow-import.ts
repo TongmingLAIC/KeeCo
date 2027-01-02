@@ -102,19 +102,30 @@ function sensitiveValueIsMaterial(key: string, value: unknown): boolean {
   return value !== null && value !== undefined;
 }
 
-function containsSensitiveJSONValue(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(containsSensitiveJSONValue);
-  if (value !== null && typeof value === 'object') {
-    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      if (sensitiveSourceKey(key)) {
-        if (sensitiveValueIsMaterial(key, child)) return true;
-        continue;
+function containsSensitiveJSONValue(root: unknown): boolean {
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const value = stack.pop();
+    if (Array.isArray(value)) {
+      for (let i = value.length - 1; i >= 0; i -= 1) {
+        stack.push(value[i]);
       }
-      if (containsSensitiveJSONValue(child)) return true;
+      continue;
     }
-    return false;
+    if (value !== null && typeof value === 'object') {
+      for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+        if (sensitiveSourceKey(key)) {
+          if (sensitiveValueIsMaterial(key, child)) return true;
+          continue;
+        }
+        stack.push(child);
+      }
+      continue;
+    }
+    if (typeof value === 'string' && containsSensitiveAssignment(value)) {
+      return true;
+    }
   }
-  if (typeof value === 'string') return containsSensitiveAssignment(value);
   return false;
 }
 
@@ -146,11 +157,13 @@ function containsSensitiveAssignment(body: string): boolean {
 }
 
 export function containsSensitiveMaterial(text: string): boolean {
+  let parsed: unknown;
   try {
-    return containsSensitiveJSONValue(JSON.parse(text));
+    parsed = JSON.parse(text);
   } catch {
     return containsSensitiveAssignment(text);
   }
+  return containsSensitiveJSONValue(parsed);
 }
 
 // ---------------------------------------------------------------------------
