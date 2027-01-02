@@ -168,7 +168,7 @@ it.each(['missing', 'version', 'throws', 'schema'] as const)(
       const assembly = await scope.systemPrompt.assemble({});
       const context = JSON.stringify(assembly);
       expect(context).toContain('connector.calendar.broken');
-      expect(context).toContain('unavailable');
+      expect(context).toContain('可选工具不可用');
       expect(context).not.toContain('private-provider-error');
       expect(binding).toEqual(before);
       expect(invoked).not.toHaveBeenCalled();

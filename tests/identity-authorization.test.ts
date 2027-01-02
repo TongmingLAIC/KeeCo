@@ -74,6 +74,26 @@ async function makeStack(depsOver: Partial<IdentityAuthorizationDeps> = {}): Pro
 
 const tenantScope = (tenantId = TENANT): AuthorizationScope => ({ kind: 'tenant', tenantId });
 
+/** Holds the next authorize() judgment inside the permission read it awaits, so a
+ *  lifecycle check observes an admitted call that cannot converge until released. */
+function holdNextJudgment(stack: Stack) {
+  const original = stack.directory.effectivePermissions.bind(stack.directory);
+  let release!: () => void;
+  let enter!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const entered = new Promise<void>((resolve) => {
+    enter = resolve;
+  });
+  stack.directory.effectivePermissions = async (tenantId, userId, tx) => {
+    enter();
+    await gate;
+    return original(tenantId, userId, tx);
+  };
+  return { entered, release };
+}
+
 describe('use-only operation ceiling', () => {
   it('still accepts an explicit session resource grant for an active scoped subject', async () => {
     const stack = await makeStack({
@@ -408,22 +428,14 @@ describe('close/drain lifecycle', () => {
   it('drain() waits for admitted calls and resolves after they converge', async () => {
     const stack = await makeStack();
     await stack.seedUser('member', ['member']);
-    const original = stack.directory.effectiveAccess.bind(stack.directory);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    stack.directory.effectiveAccess = async (tenantId, userId) => {
-      await gate;
-      return original(tenantId, userId);
-    };
+    const held = holdNextJudgment(stack);
     const inFlight = stack.service.authorize({
       subjectId: 'member',
       scope: tenantScope(),
       permission: 'usage.view_self'
     });
     const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
-    await tick();
+    await held.entered;
     stack.service.close();
     const draining = stack.service.drain();
     let settled = false;
@@ -433,7 +445,7 @@ describe('close/drain lifecycle', () => {
     for (let turn = 0; turn < 5; turn += 1) await tick();
     // Disposal cannot finish while the admitted judgment is in flight.
     expect(settled).toBe(false);
-    release();
+    held.release();
     await draining;
     await expect(inFlight).resolves.toEqual({ allowed: true, reason: 'allow' });
   });
@@ -490,15 +502,7 @@ describe('official Cordis plugin', () => {
   it('dispose waits for in-flight judgments before settling', async () => {
     const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
-    const original = stack.directory.effectiveAccess.bind(stack.directory);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    stack.directory.effectiveAccess = async (tenantId, userId) => {
-      await gate;
-      return original(tenantId, userId);
-    };
+    const held = holdNextJudgment(stack);
     const ctx = new Context();
     const fiber = ctx.plugin(
       createIdentityAuthorizationPlugin({
@@ -517,7 +521,7 @@ describe('official Cordis plugin', () => {
       permission: 'workspace.access'
     });
     const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
-    await tick();
+    await held.entered;
     const disposing = fiber.dispose();
     for (let turn = 0; turn < 20 && !service.closed; turn += 1) await tick();
     expect(service.closed).toBe(true);
@@ -532,7 +536,7 @@ describe('official Cordis plugin', () => {
     );
     for (let turn = 0; turn < 5; turn += 1) await tick();
     expect(settled).toBe(false);
-    release();
+    held.release();
     await disposing;
     await expect(inFlight).resolves.toEqual({ allowed: true, reason: 'allow' });
   });

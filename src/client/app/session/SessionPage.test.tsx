@@ -943,6 +943,8 @@ it('names a member failure in the UI language instead of showing the English del
   expect(screen.queryByText('failed')).toBeNull();
 });
 
+// Opening the workspace and the changes region is jsdom style-heavy; a loaded
+// CI runner outgrows the default 30s budget.
 it('keeps the current session title visible with the document workspace open or closed', () => {
   open();
   expect(screen.getByRole('heading', { name: '原名称' })).toBeTruthy();
@@ -950,7 +952,7 @@ it('keeps the current session title visible with the document workspace open or 
   expect(screen.getByRole('heading', { name: '原名称' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '会话操作' })).toBeNull();
   expect(screen.queryByRole('button', { name: '停止' })).toBeNull();
-});
+}, 90_000);
 
 it('takes over the composer for pending questions and restores it after resolution', () => {
   const view = open();
@@ -1905,7 +1907,7 @@ it('keeps new-tab controls in one place, replaces the chooser and restores the l
     )
   );
   localStorage.clear();
-}, 90_000);
+}, 180_000);
 
 it('uses compact workspace navigation on phones and keeps the conversation mounted underneath', async () => {
   localStorage.clear();

@@ -80,7 +80,7 @@ describe('xlsx data validation list source', () => {
         engine.apply(document, [
           { type: 'setDataValidation', sheetId, range: 'B2:B5', kind: 'listSource', source }
         ] as never)
-      ).toThrow(/Spreadsheet range is invalid/);
+      ).toThrow('工作表的区域无效。');
     }
   });
 

@@ -175,7 +175,7 @@ describe('Word paper size through the real docx engine', () => {
           }
         }
       ])
-    ).toThrow(/too little content area/);
+    ).toThrow('Word 页边距留下的内容区域过小。');
   });
 
   it('accepts boundary points and rejects ambiguous, incomplete or out-of-range dimensions', () => {
@@ -208,8 +208,6 @@ describe('Word paper size through the real docx engine', () => {
       { widthPt: 841.9, heightPt: Number.POSITIVE_INFINITY },
       { widthPt: 841.9, heightPt: 2000 }
     ])
-      expect(() => apply([{ type: 'setPageLayout', pageLayout }])).toThrow(
-        /page layout values are invalid/
-      );
+      expect(() => apply([{ type: 'setPageLayout', pageLayout }])).toThrow('Word 页面布局值无效。');
   });
 });

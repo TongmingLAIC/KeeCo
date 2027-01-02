@@ -265,7 +265,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
             status: 'failed',
             failure: {
               code: 'model_unavailable',
-              message: 'model provider finished without an answer or tool call'
+              message: '模型提供方未返回回复或工具调用'
             }
           }
         ]);
