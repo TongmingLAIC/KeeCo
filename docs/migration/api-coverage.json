@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2027-01-01T15:35:35.536Z",
+  "updatedAt": "2027-01-02T04:37:41.982Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -82,7 +82,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:565",
+        "locator": "apps/api/src/auth.ts:563",
         "route": "POST /api/center/v1/auth/change-password"
       },
       "evidence": [
@@ -853,7 +853,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:538",
+        "locator": "apps/api/src/auth.ts:536",
         "route": "GET /api/center/v1/me"
       },
       "evidence": [
@@ -9555,7 +9555,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:540",
+        "locator": "apps/api/src/auth.ts:538",
         "route": "GET /api/self/v1/profile"
       },
       "evidence": [
@@ -20441,7 +20441,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 907,
+          "line": 912,
           "group": "computerUseApi",
           "anchor": "/api/v1/interactions/computer-use/enabled"
         }
@@ -20476,7 +20476,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 912,
+          "line": 917,
           "group": "computerUseApi",
           "anchor": "/api/v1/interactions/computer-use/status"
         }
@@ -20550,7 +20550,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 933,
+          "line": 938,
           "group": "enterpriseAttachApi",
           "anchor": "/api/v1/interactions/enterprise-attach-endpoints"
         }
@@ -20589,7 +20589,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 937,
+          "line": 942,
           "group": "enterpriseAttachApi",
           "anchor": "/api/v1/interactions/enterprise-attach-endpoints"
         }
@@ -20628,7 +20628,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 942,
+          "line": 947,
           "group": "enterpriseAttachApi",
           "anchor": "/api/v1/interactions/enterprise-attach-endpoints/"
         }
@@ -20675,7 +20675,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 970,
+          "line": 975,
           "group": "enterpriseDevicesApi",
           "anchor": "/api/v1/interactions/enterprise-devices"
         }
@@ -20718,7 +20718,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 974,
+          "line": 979,
           "group": "enterpriseDevicesApi",
           "anchor": "/api/v1/interactions/enterprise-devices"
         }
@@ -20761,7 +20761,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 979,
+          "line": 984,
           "group": "enterpriseDevicesApi",
           "anchor": "/api/v1/interactions/enterprise-devices/"
         }
@@ -20808,7 +20808,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 1003,
+          "line": 1008,
           "group": "nodePairingApi",
           "anchor": "/api/v1/interactions/node-pairings"
         }
@@ -20847,7 +20847,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 1004,
+          "line": 1009,
           "group": "nodePairingApi",
           "anchor": "/api/v1/interactions/nodes"
         }
@@ -20886,7 +20886,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 1006,
+          "line": 1011,
           "group": "nodePairingApi",
           "anchor": "/api/v1/interactions/nodes/"
         }
@@ -20921,7 +20921,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 862,
+          "line": 867,
           "group": "interactionOpsApi",
           "anchor": "/api/v1/interactions/ops/status"
         }
@@ -21046,7 +21046,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/interactions.ts",
-          "line": 807,
+          "line": 812,
           "group": "literal:other"
         }
       ],
@@ -22586,7 +22586,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:193",
+        "locator": "apps/api/src/mcp-admin.ts:190",
         "route": "GET /api/v1/mcp/approvals"
       },
       "evidence": [
@@ -22641,7 +22641,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:265",
+        "locator": "apps/api/src/mcp-admin.ts:262",
         "route": "POST /api/v1/mcp/approvals"
       },
       "evidence": [
@@ -22696,7 +22696,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:292",
+        "locator": "apps/api/src/mcp-admin.ts:289",
         "route": "POST /api/v1/mcp/approvals/revoke"
       },
       "evidence": [
@@ -22751,7 +22751,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:238",
+        "locator": "apps/api/src/mcp-admin.ts:235",
         "route": "POST /api/v1/mcp/endpoint-addresses"
       },
       "evidence": [
@@ -22794,7 +22794,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:319",
+        "locator": "apps/api/src/mcp-admin.ts:316",
         "route": "GET /api/v1/mcp/input-requests"
       },
       "evidence": [
@@ -22837,7 +22837,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:326",
+        "locator": "apps/api/src/mcp-admin.ts:323",
         "route": "POST /api/v1/mcp/input-requests/decide"
       },
       "evidence": [
@@ -22884,7 +22884,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:539",
+        "locator": "apps/api/src/auth.ts:537",
         "route": "GET /api/v1/me"
       },
       "evidence": [
@@ -49879,43 +49879,43 @@
       "method": "POST",
       "path": "/api/v1/auth/change-password",
       "matchPath": "/api/v1/auth/change-password",
-      "locator": "apps/api/src/auth.ts:564"
+      "locator": "apps/api/src/auth.ts:562"
     },
     {
       "method": "GET",
       "path": "/api/v1/account/deletion-status",
       "matchPath": "/api/v1/account/deletion-status",
-      "locator": "apps/api/src/auth.ts:577"
+      "locator": "apps/api/src/auth.ts:575"
     },
     {
       "method": "GET",
       "path": "/api/v1/account/closure-status",
       "matchPath": "/api/v1/account/closure-status",
-      "locator": "apps/api/src/auth.ts:586"
+      "locator": "apps/api/src/auth.ts:584"
     },
     {
       "method": "GET",
       "path": "/api/v1/account/closure-preview",
       "matchPath": "/api/v1/account/closure-preview",
-      "locator": "apps/api/src/auth.ts:594"
+      "locator": "apps/api/src/auth.ts:592"
     },
     {
       "method": "POST",
       "path": "/api/v1/account/close",
       "matchPath": "/api/v1/account/close",
-      "locator": "apps/api/src/auth.ts:637"
+      "locator": "apps/api/src/auth.ts:635"
     },
     {
       "method": "POST",
       "path": "/api/v1/account/purge",
       "matchPath": "/api/v1/account/purge",
-      "locator": "apps/api/src/auth.ts:684"
+      "locator": "apps/api/src/auth.ts:682"
     },
     {
       "method": "POST",
       "path": "/api/v1/account/personal-space/delete",
       "matchPath": "/api/v1/account/personal-space/delete",
-      "locator": "apps/api/src/auth.ts:689"
+      "locator": "apps/api/src/auth.ts:687"
     },
     {
       "method": "POST",
@@ -50683,7 +50683,7 @@
       "method": "GET",
       "path": "/api/v1/mcp/capabilities",
       "matchPath": "/api/v1/mcp/capabilities",
-      "locator": "apps/api/src/mcp-admin.ts:310"
+      "locator": "apps/api/src/mcp-admin.ts:307"
     },
     {
       "method": "POST",
@@ -51926,7 +51926,7 @@
       },
       {
         "file": "src/client/shared/api/interactions.ts",
-        "line": 602,
+        "line": 607,
         "group": "module",
         "kind": "WebSocket"
       },

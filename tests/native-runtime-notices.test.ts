@@ -207,7 +207,7 @@ describe('native runtime reminders', () => {
       runtimeReminders(input(calls), history([]))
         .map((r) => r.text)
         .join('\n');
-    expect(reminders()).toContain('1/2. Unconfirmed paths (data): ["b.ts"]');
+    expect(reminders()).toContain('1/2. 未确认路径（数据）：["b.ts"]');
     const revised = { steps: [{ ...plan.steps[0], editPaths: ['a.ts', 'c.ts'] }] };
     calls.push(
       model('revised', 'agent.plan', 4, revised),
@@ -215,7 +215,7 @@ describe('native runtime reminders', () => {
       model('c', 'workspace.files.edit', 6),
       saved('c', 'c.ts')
     );
-    expect(reminders()).toContain('2/2. Check affected callers');
+    expect(reminders()).toContain('2/2. 在完成计划前，检查受影响的调用方');
     expect(reminders()).not.toContain('b.ts');
   });
 
@@ -318,8 +318,8 @@ describe('native runtime reminders', () => {
       ] as SessionEvent[];
       return runtimeReminders({ ...input(calls), lookupEvents }, history([]))[0]?.text;
     };
-    expect(reminder('a')).toContain('same content');
-    expect(reminder('b')).not.toContain('same content');
+    expect(reminder('a')).toContain('相同的内容');
+    expect(reminder('b')).not.toContain('相同的内容');
     const failure = receipt('a', 403);
     expect(initialRunResultView('web.fetch', '0', failure, JSON.stringify(failure))).toBeNull();
   });
@@ -355,7 +355,7 @@ describe('native runtime reminders', () => {
     ] as SessionEvent[];
     const options = { ...input(calls), lookupEvents };
     const first = runtimeReminders(options, history([]))[0]!;
-    expect(first.text).toContain('Check source');
+    expect(first.text).toContain('核对来源');
     const snapshot = (text: string) =>
       createUserMessage({
         source: { kind: 'runtime-context' },

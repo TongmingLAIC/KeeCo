@@ -102,7 +102,7 @@ class DashScopeClient implements AsrStreamClient {
   ) {
     socket.on('message', (raw: Buffer, isBinary: boolean) => {
       if (raw.byteLength > MAX_MESSAGE_BYTES) {
-        socket.close(1009, 'message too big');
+        socket.close(1009, '消息过大');
         return;
       }
       if (isBinary) return; // Duplex results are text frames; ignore binaries.

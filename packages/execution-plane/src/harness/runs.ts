@@ -473,16 +473,16 @@ export class QueuedRunClaimError extends Error {
   constructor(readonly detail: QueuedRunClaimErrorDetail) {
     super(
       detail.reason === 'writer-conflict'
-        ? `session ${detail.runtimeSessionId} is held by live fence ${detail.currentFence ?? '(unknown)'}`
+        ? `会话 ${detail.runtimeSessionId} 由活跃 fence ${detail.currentFence ?? '（未知）'} 持有`
         : detail.reason === 'wrong-publication'
-          ? `run ${detail.runId} is sealed to publication ${detail.sealedPublicationId ?? '(unknown)'}; this bridge serves ${detail.publicationId}`
+          ? `运行 ${detail.runId} 已封存到发布 ${detail.sealedPublicationId ?? '（未知）'}；此桥接服务 ${detail.publicationId}`
           : detail.reason === 'terminal'
-            ? `queued run ${detail.runId} is already terminal — no loop may advance it`
+            ? `排队运行 ${detail.runId} 已处于终态——任何循环都不得推进它`
             : detail.reason === 'already-advancing'
-              ? `run ${detail.runId} is advancing without a session mapping; the legacy loop owns it`
+              ? `运行 ${detail.runId} 在无会话映射的情况下推进；由旧循环负责`
               : detail.reason === 'binding-changed'
-                ? `run ${detail.runId} changed generation or binding before writer admission`
-                : `queued run ${detail.runId} does not exist`
+                ? `运行 ${detail.runId} 在写入者准入前改变了代次或绑定`
+                : `排队运行 ${detail.runId} 不存在`
     );
     this.name = 'QueuedRunClaimError';
   }
@@ -2473,7 +2473,7 @@ export class AgentRunBridge {
       throw new MissingSessionPersistenceError(
         this.generation.id,
         this.generation.publicationId,
-        'the input handoff requires acceptRunInput against a durable session log'
+        '输入交接需要针对持久会话日志的 acceptRunInput'
       );
     const sessionId = SessionId(hold.ownership.runtimeSessionId);
     // Close the write-behind gap first: the CAS below must land on a stored
@@ -3671,11 +3671,11 @@ function attachDurableDispatch(
       }
       if (begin.state === 'in-flight')
         throw new LlmDispatchBlockedError(
-          `dispatch ${callId} is in-flight under fence ${begin.holderFence}; refusing duplicate dispatch`
+          `派发 ${callId} 在 fence ${begin.holderFence} 下正在进行；拒绝重复派发`
         );
       if (begin.state === 'external-unknown')
         throw new LlmDispatchBlockedError(
-          `dispatch ${callId} crashed unsettled at ${begin.intentRecordedAt}; external effect unknown — retry blocked until reconciled`
+          `派发 ${callId} 在 ${begin.intentRecordedAt} 未结算即崩溃；外部效果未知——对账前阻止重试`
         );
       if (begin.state === 'refused')
         throw new LlmDispatchBlockedError(`派发 ${callId} 被拒绝：${begin.reason}`);
@@ -3875,7 +3875,7 @@ function attachDurableDispatch(
               const reason =
                 chunk.reason.failure.message !== ''
                   ? chunk.reason.failure.message
-                  : `dispatch ${callId} failed (${chunk.reason.kind})`;
+                  : `派发 ${callId} 失败（${chunk.reason.kind}）`;
               const cause = adapterFailureCause(chunk);
               const provider = isProviderHttpError(cause) ? cause : undefined;
               // Exhausted repeats wrap the provider error whose spend is still owed.

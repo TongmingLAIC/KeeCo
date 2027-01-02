@@ -93,7 +93,7 @@ export function registerAdminAuditRoutes(
           source: 'identity-authorization'
         };
       } catch (error) {
-        request.log.error({ err: error }, 'identity audit query failed');
+        request.log.error({ err: error }, '身份审计查询失败');
         return reply
           .code(503)
           .send({ error: { code: 'audit_unavailable', message: '审计记录暂不可用' } });

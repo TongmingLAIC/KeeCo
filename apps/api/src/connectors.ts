@@ -115,7 +115,7 @@ export function registerConnectorRoutes(
     code: string,
     message: string
   ) => {
-    request.log.warn({ code }, 'connector route refused');
+    request.log.warn({ code }, '连接器路由被拒绝');
     reply.code(status).send({ error: { code, message } });
   };
 

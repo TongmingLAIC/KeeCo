@@ -32,7 +32,7 @@ import { isExpiredTimestamp } from './trust-clock.js';
  */
 export class InvalidRolesError extends Error {
   constructor(readonly unknownRoles: readonly string[]) {
-    super(`Unknown role codes: ${unknownRoles.join(', ')}`);
+    super(`未知角色代码：${unknownRoles.join(', ')}`);
     this.name = 'InvalidRolesError';
   }
 }

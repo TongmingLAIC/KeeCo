@@ -182,7 +182,7 @@ export function registerDocumentCollaborationRoutes(
                   error.statusCode === 403
                 ? 403
                 : 503;
-      if (status === 503) request.log.error({ err: error }, 'document collaboration unavailable');
+      if (status === 503) request.log.error({ err: error }, '文档协作不可用');
       return reply.code(status).send({
         error: {
           code: 'document_collaboration_failed',

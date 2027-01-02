@@ -363,7 +363,7 @@ export async function composeRuntime(d: BootScope) {
           : error instanceof Error
             ? error.message
             : String(error);
-      console.warn(`[personal-local] backup sweep failed: ${code}`);
+      console.warn(`[personal-local] 备份扫描失败：${code}`);
     }
   });
   await maintenance.start();
@@ -457,7 +457,7 @@ export async function composeRuntime(d: BootScope) {
       (report) => {
         if (report.promoted || report.failed)
           console.warn(
-            `[personal-local] artifact recovery at boot: promoted=${report.promoted} retired=${report.failed}`
+            `[personal-local] 启动时产物恢复：promoted=${report.promoted} retired=${report.failed}`
           );
       },
       () => undefined

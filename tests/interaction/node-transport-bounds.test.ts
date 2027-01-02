@@ -136,7 +136,7 @@ describe('NodeBrokerClient transport hardening', () => {
     });
     expect(putOutcome.status).toBe('refused');
     if (putOutcome.status === 'refused') {
-      expect(putOutcome.detail).toContain('redirect');
+      expect(putOutcome.detail).toContain('重定向');
     }
 
     const argsOutcome = await client.getArgs({

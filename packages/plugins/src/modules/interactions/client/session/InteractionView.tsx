@@ -543,17 +543,19 @@ export function InteractionView({
           liveFrame.current = null;
           loadingMotionFrame.current = null;
           setFrameFresh(false);
-          if (/revoked|forbidden|unauthorized/i.test(reason)) {
+          if (/revoked|forbidden|unauthorized|撤销|禁止|未授权/i.test(reason)) {
             forgetPage();
           }
           if (layout === 'workspace') {
             if (
               !stopRequested.current &&
-              !/revoked|forbidden|unauthorized/i.test(reason) &&
+              !/revoked|forbidden|unauthorized|撤销|禁止|未授权/i.test(reason) &&
               reconnectAttempts.current < 5
             ) {
               const attempt = reconnectAttempts.current++;
-              const delay = /fence moved/i.test(reason) ? 0 : Math.min(1000 * 2 ** attempt, 16000);
+              const delay = /fence moved|控制权已改变/i.test(reason)
+                ? 0
+                : Math.min(1000 * 2 ** attempt, 16000);
               retryTimer = setTimeout(() => {
                 if (!cancelled) setReconnectTick((tick) => tick + 1);
               }, delay);
@@ -769,7 +771,8 @@ export function InteractionView({
         const accessLost =
           (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) ||
           interactionLaneAccessLost(cause) ||
-          (cause instanceof Error && /revoked|forbidden|unauthorized/i.test(cause.message));
+          (cause instanceof Error &&
+            /revoked|forbidden|unauthorized|撤销|禁止|未授权/i.test(cause.message));
         if (accessLost) forgetPage();
         const retryable =
           !(cause instanceof ApiError) ||

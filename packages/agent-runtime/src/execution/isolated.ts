@@ -270,7 +270,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
         // untrusted code simply does not run without real OS isolation.
         this.onEvent(
           'sandbox.rejected',
-          `untrusted capability ${command.capabilityId} refused (isolation: ${this.isolation})`
+          `不受信任的能力 ${command.capabilityId} 被拒绝（隔离：${this.isolation}）`
         );
         return baseReceipt(command, 'failed', {
           error: {
@@ -431,7 +431,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       const cleanup = await this.killTree(session.child, 'shutdown');
       if (!cleanup.released) {
         throw new Error(
-          `隔离宿主关闭时未能确认隔离（${cleanup.reason ?? 'unknown'}），剩余进程=${cleanup.remainingPids.join(',')}`
+          `隔离宿主关闭时未能确认隔离（${cleanup.reason ?? '未知'}），剩余进程=${cleanup.remainingPids.join(',')}`
         );
       }
     }
@@ -494,7 +494,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
     child.stdin?.on('error', () => undefined);
     const channel = child.stdio[3] as Readable | null;
     if (!channel) {
-      this.onChildDead(session, 'spawn_failed', 'fd 3 was not piped to the isolated host');
+      this.onChildDead(session, 'spawn_failed', '文件描述符 3 未管道到隔离宿主');
       void this.killTree(child, 'spawn_failed');
       throw new Error('文件描述符 3 未管道到隔离宿主。');
     }
@@ -582,7 +582,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       denyRead: this.denyParameters(),
       readRoots: this.isolationReadRoots(tools, scratchDir)
     });
-    this.onEvent('sandbox.isolation', 'os isolation profile applied (seatbelt)');
+    this.onEvent('sandbox.isolation', '已应用 OS 隔离配置（seatbelt）');
     return launch.profilePath;
   }
 
@@ -592,10 +592,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
     if (session.tearingDown) return;
     session.buffer += chunk;
     if (Buffer.byteLength(session.buffer) > this.maxMessageBytes) {
-      this.protocolViolation(
-        session,
-        `channel exceeded ${this.maxMessageBytes} bytes without a line break`
-      );
+      this.protocolViolation(session, `通道超过 ${this.maxMessageBytes} 字节仍无换行`);
       return;
     }
     let newline = session.buffer.indexOf('\n');
@@ -608,11 +605,11 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       try {
         rawMessage = JSON.parse(line);
       } catch {
-        this.protocolViolation(session, `unparseable protocol line: ${clip(line, 80)}`);
+        this.protocolViolation(session, `无法解析的协议行：${clip(line, 80)}`);
         return;
       }
       if (rawMessage === null || typeof rawMessage !== 'object' || Array.isArray(rawMessage)) {
-        this.protocolViolation(session, `protocol line must be a JSON object: ${clip(line, 80)}`);
+        this.protocolViolation(session, `协议行必须是 JSON 对象：${clip(line, 80)}`);
         return;
       }
       const message = rawMessage as HostResponse;
@@ -624,7 +621,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
           typeof ready.tools !== 'number' ||
           Object.keys(ready).length !== 2
         ) {
-          this.protocolViolation(session, 'malformed or duplicate ready handshake');
+          this.protocolViolation(session, '就绪握手格式错误或重复');
           return;
         }
         session.readySeen = true;
@@ -632,7 +629,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
           clearTimeout(session.readyTimer);
           session.readyTimer = null;
         }
-        this.onEvent('sandbox.ready', `isolated host ready with ${ready.tools} tools`);
+        this.onEvent('sandbox.ready', `隔离宿主已就绪，共 ${ready.tools} 个工具`);
         session.resolveReady?.();
         session.resolveReady = null;
         session.rejectReady = null;
@@ -640,14 +637,14 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       }
       const parsed = this.parseCallResponse(message);
       if (!parsed) {
-        this.protocolViolation(session, 'response violates the call schema');
+        this.protocolViolation(session, '响应不符合调用 schema');
         return;
       }
       const pending = session.pending.get(parsed.id);
       if (!pending) {
         // With one call in flight per fresh host this can only be a forged
         // receipt; on the persistent host it is still a protocol break.
-        this.protocolViolation(session, `unexpected response id ${parsed.id}`);
+        this.protocolViolation(session, `意外的响应 id ${parsed.id}`);
         return;
       }
       clearTimeout(pending.timer);
@@ -756,7 +753,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
    *  lines, oversized frames, schema breaks, forged receipt ids, a missing or
    *  late ready handshake — kills the host and fails pending calls. */
   private protocolViolation(session: HostSession, detail: string): void {
-    this.onSessionFailure(session, 'sandbox_protocol', `protocol violation: ${detail}`);
+    this.onSessionFailure(session, 'sandbox_protocol', `协议违规：${detail}`);
   }
 
   private onSessionFailure(session: HostSession, code: string, detail: string): void {

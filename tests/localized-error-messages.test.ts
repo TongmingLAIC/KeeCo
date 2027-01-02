@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
@@ -10,6 +10,7 @@ import { stringify } from 'yaml';
 import {
   AccountClosureError,
   IdentityAuthorizationService,
+  InvalidRolesError,
   PersonalSpaceBusyError,
   ServiceAccountService
 } from '@keeco/identity';
@@ -31,6 +32,8 @@ import { QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
 import {
   assertExecutableGraphPlan,
   compileSealedPlan,
+  QueuedRunClaimError,
+  UnsupportedContentError,
   WorkflowAgentPinAuthority,
   WorkflowRuntime
 } from '@keeco/execution-plane';
@@ -39,7 +42,11 @@ import { localModelStoreAuthority } from '../apps/api/src/model-store-authority.
 import { Context } from '@keeco/cordis';
 import { MonitorService } from '@keeco/monitor';
 import { ChannelError, ChannelRateLimitError, ChannelRegistry } from '@keeco/channels';
-import { McpBoundaryError, McpInputDecisionMailbox } from '@keeco/protocol-mcp';
+import {
+  McpBoundaryError,
+  McpInputDecisionMailbox,
+  mcpRuntimeCapabilityStatement
+} from '@keeco/protocol-mcp';
 import { DocumentError } from '@keeco/document';
 import {
   SqlCompositionPublicationStore,
@@ -292,7 +299,11 @@ import {
   createSessionAttachmentReader
 } from '../packages/execution-plane/src/portable.js';
 import { rethrowNativeToolError } from '../packages/execution-plane/src/harness/tools.js';
-import { ToolCallId, createUserMessage } from '@keeco/harness/runtime/types';
+import {
+  ToolCallId,
+  createToolResultMessage,
+  createUserMessage
+} from '@keeco/harness/runtime/types';
 import type {
   StreamChunk,
   GenerateOptions,
@@ -387,6 +398,8 @@ import {
   modelSemanticDigest,
   principalOfAcpHostGrant,
   principalOfMachineCredential,
+  IsolatedProcessTarget,
+  probePlatformIsolation,
   referenceOfRun,
   type BoundGraph,
   type BoundModel,
@@ -397,8 +410,20 @@ import {
   type ExecutionPublicationStore,
   type RunRecord
 } from '@keeco/agent-runtime';
-import { graphNodeRequestKey, graphSequenceCallKey } from '@keeco/agent-runtime/graph';
-import { AcceptRunInputRefusalError, LateWriteError, RunInputConflictError } from '@keeco/harness';
+import {
+  compileGraphPlan,
+  compileGraphSource,
+  graphNodeRequestKey,
+  graphSequenceCallKey,
+  graphStructureDiagnostics,
+  verifyGraphPlan
+} from '@keeco/agent-runtime/graph';
+import {
+  AcceptRunInputRefusalError,
+  LateWriteError,
+  RunInputConflictError,
+  type CallCorrelationRecord
+} from '@keeco/harness';
 import { assertNever } from '../packages/harness/src/runtime/values.js';
 import {
   ConnectorToolTarget,
@@ -427,6 +452,7 @@ import {
   AgentPlatformError,
   decodeCandidateConfigurationSnapshot,
   decodeValidationEvidenceSnapshot,
+  normalizeInstallationConfiguration,
   releaseDigest
 } from '@keeco/agent-platform';
 import {
@@ -495,6 +521,7 @@ import { JsonDomainError, jsonDomainDeepEqual } from '@keeco/contracts/json-doma
 import { validateDelegationResult } from '@keeco/session';
 import {
   createMobileDrafts,
+  createMobilePrivateFileStore,
   createMobileReadSurface,
   resolveMobileEntry,
   resolveMobileTier
@@ -598,7 +625,23 @@ import { GraphWaitInteractions } from '@keeco/execution-plane';
 import { create as createTar } from 'tar';
 import { mkdir, symlink } from 'node:fs/promises';
 import { preparedGeneration, stubResolver } from './fixtures/dsh-run-path/helpers.js';
-import { baseNode } from './helpers/graph-driver-fixtures.js';
+import { baseNode, definition, edge, end, start } from './helpers/graph-driver-fixtures.js';
+import { verifyDriverInstallation } from '../packages/plugins/src/modules/computer/cua/src/verify.js';
+import { desktopProtocol } from '../packages/plugins/src/modules/external-agents/desktop-protocols.js';
+import { nativeFinalizationRefusal } from '../packages/execution-plane/src/harness/plan-progress.js';
+import { runtimeReminders } from '../packages/execution-plane/src/harness/runtime-notices.js';
+import { lookupReminder } from '../packages/execution-plane/src/harness/lookup.js';
+import { agentMessageOfRun } from '../packages/protocol-a2a/src/mapping.js';
+import { WebSearchError } from '@keeco/websearch';
+import {
+  A2AOutboundClosedError,
+  A2AOutboundConflictError,
+  A2AOutboundNotOwnedError,
+  A2APeerCredentialConflictError,
+  A2AUnknownPeerError
+} from '@keeco/protocol-a2a';
+import { NodeBrokerClient, NodeCapabilitiesCache } from '@keeco/interaction-node';
+import { modelRouteParameterProfilesSchema } from '@keeco/contracts/omniroute/model-parameters';
 
 const apps: FastifyInstance[] = [];
 const closers: Array<() => Promise<unknown>> = [];
@@ -17499,5 +17542,572 @@ describe('localized round6 package, mobile and client messages', () => {
         quarantine: null
       })
     ).rejects.toThrow('目标路由不是绝对 URL');
+  });
+});
+
+describe('localized round7 package, runtime and client messages', () => {
+  it('localizes websearch, identity, installation configuration and model parameter messages', () => {
+    expect(new WebSearchError('policy_denied', 'ssrf_blocked').message).toBe(
+      'policy_denied: ssrf_blocked. 目标解析到受限地址；重试前请检查执行宿主的 DNS/网络配置。'
+    );
+    expect(new WebSearchError('upstream_error', 'tls_failed').message).toContain(
+      '目标未通过 TLS 校验'
+    );
+    expect(new InvalidRolesError(['nope']).message).toBe('未知角色代码：nope');
+    const schema = [
+      {
+        name: 'x',
+        type: 'number',
+        required: true,
+        default: '',
+        sensitive: false,
+        changeImpact: 'restart'
+      }
+    ];
+    expect(() =>
+      normalizeInstallationConfiguration(
+        [{ name: 'x', value: 'abc', secretRef: '' }],
+        schema as never
+      )
+    ).toThrow('配置 "x" 必须是数字。');
+    expect(() =>
+      normalizeInstallationConfiguration(
+        [{ name: 'y', value: '1', secretRef: '' }],
+        schema as never
+      )
+    ).toThrow('配置 "y" 未由已安装的包声明。');
+    expect(() =>
+      normalizeInstallationConfiguration(
+        [
+          { name: 'x', value: '1', secretRef: '' },
+          { name: 'x', value: '2', secretRef: '' }
+        ],
+        schema as never
+      )
+    ).toThrow('配置 "x" 重复。');
+    expect(() =>
+      normalizeInstallationConfiguration([{ name: 'x', value: '', secretRef: '' }], schema as never)
+    ).toThrow('配置 "x" 必须包含 value 或 secretRef 之一。');
+    const sensitive = [
+      {
+        name: 's',
+        type: 'string',
+        required: true,
+        default: '',
+        sensitive: true,
+        changeImpact: 'restart'
+      }
+    ];
+    expect(() =>
+      normalizeInstallationConfiguration(
+        [{ name: 's', value: 'plain', secretRef: '' }],
+        sensitive as never
+      )
+    ).toThrow('敏感配置 "s" 必须使用受治理的 secretRef。');
+    expect(() =>
+      modelRouteParameterProfilesSchema.parse([
+        { models: ['m'], profile: { revision: 'r1', controls: [] } }
+      ])
+    ).toThrow('需要 controls 以及仅 body 的绑定与兼容动作');
+    expect(() =>
+      modelRouteParameterProfilesSchema.parse([
+        {
+          models: ['m'],
+          profile: {
+            revision: 'r1',
+            controls: [
+              {
+                id: 'reasoning.effort',
+                label: 'Reasoning',
+                widget: 'select',
+                options: [
+                  { value: 'low', label: 'low' },
+                  { value: 'high', label: 'high' }
+                ],
+                bindings: [{ target: 'body', path: 'reasoning_effort', values: { low: 'a' } }]
+              }
+            ]
+          }
+        }
+      ])
+    ).toThrow('每个可选项都需要一个线上值');
+    const validProfile = {
+      revision: 'r1',
+      controls: [
+        {
+          id: 'reasoning.effort',
+          label: 'Reasoning',
+          widget: 'select',
+          options: [{ value: 'low', label: 'low' }],
+          bindings: [{ target: 'body', path: 'reasoning_effort' }]
+        }
+      ]
+    };
+    expect(() =>
+      modelRouteParameterProfilesSchema.parse([
+        { models: ['m'], profile: validProfile },
+        { models: ['m'], profile: validProfile }
+      ])
+    ).toThrow('每个模型只能有一个参数配置');
+  });
+
+  it('localizes queued run claim, unsupported content and embedding content messages', () => {
+    expect(
+      new QueuedRunClaimError({
+        runId: 'r1',
+        runtimeSessionId: 's1',
+        reason: 'writer-conflict',
+        publicationId: 'p1',
+        currentFence: 'f1'
+      }).message
+    ).toBe('会话 s1 由活跃 fence f1 持有');
+    expect(
+      new QueuedRunClaimError({
+        runId: 'r1',
+        runtimeSessionId: 's1',
+        reason: 'wrong-publication',
+        publicationId: 'p1',
+        sealedPublicationId: 'p2'
+      }).message
+    ).toContain('已封存到发布 p2；此桥接服务 p1');
+    expect(
+      new QueuedRunClaimError({
+        runId: 'r1',
+        runtimeSessionId: 's1',
+        reason: 'terminal',
+        publicationId: 'p1'
+      }).message
+    ).toBe('排队运行 r1 已处于终态——任何循环都不得推进它');
+    expect(
+      new QueuedRunClaimError({
+        runId: 'r1',
+        runtimeSessionId: 's1',
+        reason: 'already-advancing',
+        publicationId: 'p1'
+      }).message
+    ).toContain('在无会话映射的情况下推进；由旧循环负责');
+    expect(
+      new QueuedRunClaimError({
+        runId: 'r1',
+        runtimeSessionId: 's1',
+        reason: 'binding-changed',
+        publicationId: 'p1'
+      }).message
+    ).toContain('在写入者准入前改变了代次或绑定');
+    expect(
+      new QueuedRunClaimError({
+        runId: 'r1',
+        runtimeSessionId: 's1',
+        reason: 'not-found',
+        publicationId: 'p1'
+      }).message
+    ).toBe('排队运行 r1 不存在');
+    expect(new UnsupportedContentError('image', 'user').message).toBe(
+      "受治理模型管线无法在 user 消息中携带 'image' 块；拒绝派发而不是丢弃内容"
+    );
+    expect(() =>
+      prepareMultimodalEmbeddingRequest(
+        {
+          protocol: 'multimodal.embeddings',
+          body: {
+            model: 'm',
+            input: [
+              { type: 'audio', source: { type: 'base64', media_type: 'audio/ogg', data: 'YWJj' } }
+            ]
+          }
+        } as never,
+        'llamacpp.embeddings',
+        'm'
+      )
+    ).toThrow('该嵌入提供方不支持此内容类型');
+  });
+
+  it('localizes graph compile, topology, plan and snapshot diagnostics', () => {
+    const spec = definition([start(), end()], [edge('start', 'end')]);
+    expect(graphStructureDiagnostics(spec)).toEqual([]);
+    expect(compileGraphSource(spec)).toMatchObject({ ok: true });
+    const duplicate = definition([start(), end()], [edge('start', 'end')]);
+    duplicate.graph.schemas.push(duplicate.graph.schemas[0]!);
+    expect(graphStructureDiagnostics(duplicate).map((d) => d.message)).toContain('schema 重复');
+    const compiled = compileGraphSource(duplicate);
+    expect(compiled.ok).toBe(false);
+    if (!compiled.ok) expect(compiled.diagnostics.map((d) => d.message)).toContain('schema 重复');
+    const badEntry = definition([start(), end()], [edge('start', 'end')]);
+    badEntry.graph.entryNodeId = 'missing';
+    expect(graphStructureDiagnostics(badEntry).map((d) => d.message)).toContain(
+      "入口节点 'missing' 未声明"
+    );
+    const ghost = definition([start(), end()], [edge('start', 'end'), edge('end', 'ghost')]);
+    expect(graphStructureDiagnostics(ghost).map((d) => d.message)).toContain(
+      "边引用了未声明的节点 'ghost'"
+    );
+    const duplicateNode = definition([start(), start(), end()], [edge('start', 'end')]);
+    expect(graphStructureDiagnostics(duplicateNode).map((d) => d.message)).toContain(
+      '节点 id 重复'
+    );
+    expect(() => compileGraphPlan(definition([start()], []))).toThrow('缺少 End 节点');
+    const wrongEntry = definition([start(), end()], [edge('start', 'end')]);
+    wrongEntry.graph.entryNodeId = 'end';
+    expect(() => compileGraphPlan(wrongEntry)).toThrow('入口必须是唯一的 Start 节点');
+    const plan = compileGraphPlan(definition([start(), end()], [edge('start', 'end')]));
+    const corrupt = JSON.parse(JSON.stringify(plan));
+    corrupt.version = 'keeco-graph-plan/v999';
+    expect(() => verifyGraphPlan(corrupt)).toThrow('不支持的计划版本');
+    const accessor = definition([start(), end()], [edge('start', 'end')]);
+    Object.defineProperty(accessor, 'metadata', {
+      enumerable: true,
+      get() {
+        throw new Error('getter');
+      }
+    });
+    expect(() => compileGraphPlan(accessor)).toThrow('定义包含访问器/隐藏字段');
+  });
+
+  it('localizes isolation notes and untrusted sandbox refusals', async () => {
+    const probe = probePlatformIsolation();
+    expect(probe.notes.length).toBeGreaterThan(0);
+    expect(probe.notes.every((note) => CHINESE.test(note))).toBe(true);
+    if (probe.osIsolation)
+      expect(probe.notes.join('\n')).toContain('macOS Seatbelt 是本切片唯一已验证的 OS 适配器。');
+    else {
+      expect(probe.notes).toContain('此平台没有已验证的 OS 隔离适配器。');
+      expect(probe.notes).toContain('不受信任的执行被拒绝；同用户进程不是沙箱。');
+    }
+    const events: string[] = [];
+    const target = new IsolatedProcessTarget({
+      tools: [{ id: 'sbx.echo', entry: '/nonexistent/echo.mjs' }],
+      isolation: 'process',
+      onEvent: (name, message) => events.push(`${name}:${message}`)
+    });
+    const receipt = await target.execute({
+      callId: 'call_sbx_echo_0000',
+      attemptId: 'att_sbx_echo_0000',
+      leaseGeneration: 1,
+      capabilityId: 'sbx.echo',
+      capabilityVersion: '1.0.0',
+      input: {},
+      idempotencyKey: 'idem-sbx-echo',
+      deadlineMs: Date.now() + 60_000,
+      authorization: { tenantId: 'tenant-a', workspaceId: 'ws-1', subject: 'test', grants: [] },
+      target: { id: 'isolated-process', kind: 'sandbox' as const }
+    });
+    expect(receipt.outcome).toBe('failed');
+    expect(receipt.error?.code).toBe('isolation_unavailable');
+    expect(receipt.error?.message).toContain('不受信任的能力 sbx.echo 未执行');
+    expect(events).toEqual(['sandbox.rejected:不受信任的能力 sbx.echo 被拒绝（隔离：process）']);
+    await target.close();
+  });
+
+  it('localizes MCP capability statements and A2A errors', () => {
+    const statement = mcpRuntimeCapabilityStatement();
+    const reasonOf = (features: typeof statement.features, feature: string) =>
+      features.find((item) => item.feature === feature)?.reason;
+    expect(reasonOf(statement.features, 'tools')).toBe(
+      '此运行时在已批准的传输上实现了 tools/list 与 tools/call'
+    );
+    expect(reasonOf(statement.features, 'resources')).toContain('resource.list');
+    expect(reasonOf(statement.features, 'prompts')).toContain('prompts/list');
+    const empty = mcpRuntimeCapabilityStatement({});
+    expect(reasonOf(empty.features, 'tools')).toBe('此运行时表面未实现 tools 操作族');
+    expect(reasonOf(empty.features, 'resources')).toBe(
+      '此运行时表面未实现 resources 操作族（list、templates、read）'
+    );
+    expect(new A2AUnknownPeerError('peer-1').message).toBe('对端 peer-1 不是已批准的 A2A 对端');
+    expect(new A2AOutboundConflictError('peer-1', 'msg-1').message).toBe(
+      '发往对端 peer-1 的外发消息 msg-1 已以不同摘要记录'
+    );
+    expect(new A2AOutboundClosedError().message).toBe('A2A 外发服务已关闭');
+    expect(new A2AOutboundNotOwnedError('detail-1').message).toBe(
+      '此主体名下没有匹配的外发意图：detail-1'
+    );
+    expect(new A2APeerCredentialConflictError('peer-1', 3).message).toBe(
+      '对端 peer-1 凭据被并发修改（写入者观察到修订 3）'
+    );
+    const message = agentMessageOfRun(
+      { status: 'failed', failure: { code: 'boom', message: 'bad' }, output: null } as never,
+      { messageId: 'm1', taskId: 't1', contextId: 'c1' }
+    );
+    expect(message.parts[0]?.content).toEqual({ $case: 'text', value: '运行失败（boom）：bad' });
+  });
+
+  it('localizes interaction node broker and capability scope messages', async () => {
+    const cache = new NodeCapabilitiesCache();
+    expect(
+      cache.publish(
+        'node-1',
+        { providers: [{ providerId: 'p', providerVersion: '1', available: true }] },
+        { kinds: [], providers: [] }
+      )
+    ).toEqual({ status: 'out_of_scope', detail: '提供方 p 不在配对范围内' });
+    const redirect = new NodeBrokerClient({
+      baseUrl: 'https://broker.test/api/v1/interactions/node-broker',
+      nodeId: 'node-1',
+      secret: 'secret',
+      fetchImpl: (async () => new Response(null, { status: 307 })) as unknown as typeof fetch
+    });
+    expect(await redirect.putResult({ invocationId: 'inv-1', result: { ok: true } })).toEqual({
+      status: 'refused',
+      detail: 'broker 重定向被拒绝（307）'
+    });
+    const unauthorized = new NodeBrokerClient({
+      baseUrl: 'https://broker.test/api/v1/interactions/node-broker',
+      nodeId: 'node-1',
+      secret: 'secret',
+      fetchImpl: (async () => new Response(null, { status: 401 })) as unknown as typeof fetch
+    });
+    expect(await unauthorized.putResult({ invocationId: 'inv-2', result: { ok: true } })).toEqual({
+      status: 'refused',
+      detail: 'broker 鉴权被拒绝（401）'
+    });
+  });
+
+  it('localizes mobile private files, computer-use verification and desktop permission denials', async () => {
+    expect(() =>
+      createMobilePrivateFileStore({
+        write: async () => {},
+        remove: async () => {},
+        list: async () => []
+      } as never)
+    ).toThrow('私有文件绑定缺少 read()');
+    const store = createMobilePrivateFileStore({
+      read: async () => null,
+      write: async () => {},
+      remove: async () => {},
+      list: async () => []
+    });
+    await expect(store.write('bad name', 'x')).rejects.toThrow(
+      '私有文件名必须为单层名称，以字母或数字开头，且不超过 128 个字符：bad name'
+    );
+    const dir = await mkdtemp(join(tmpdir(), 'keeco-cua-verify-'));
+    try {
+      const file = join(dir, 'driver');
+      await writeFile(file, 'x');
+      await chmod(file, 0o755);
+      const missing = await verifyDriverInstallation({
+        binaryPath: join(dir, 'missing'),
+        expectedSha256: 'a'.repeat(64)
+      });
+      expect(missing.ok).toBe(false);
+      expect(missing.detail).toContain('驱动二进制不可用（');
+      const directory = await verifyDriverInstallation({
+        binaryPath: dir,
+        expectedSha256: 'a'.repeat(64)
+      });
+      expect(directory.detail).toContain('驱动二进制路径不是常规文件：');
+      const mismatch = await verifyDriverInstallation({
+        binaryPath: file,
+        expectedSha256: 'a'.repeat(64)
+      });
+      expect(mismatch.ok).toBe(false);
+      expect(mismatch.detail).toContain('驱动二进制摘要不匹配（');
+      expect(mismatch.detail).toContain('拒绝组装 computer-use');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    const rpc = {
+      request: vi.fn(async (method: string) =>
+        method === 'session/create'
+          ? {
+              protocol: { name: 'ZCode Protocol', version: 1 },
+              session: { sessionId: 'owned' },
+              settings: { permission: { mode: 'build' } }
+            }
+          : {}
+      ),
+      notifications: new Set<(method: string, params: Record<string, unknown>) => void>()
+    };
+    const protocol = desktopProtocol('zcode', rpc as never, {
+      cwd: '/tmp',
+      model: 'm',
+      signal: new AbortController().signal,
+      timeoutMs: 1000,
+      writable: true
+    });
+    expect(await protocol.prepare()).toBe('owned');
+    const request = {
+      sessionId: 'owned',
+      requestId: 'req',
+      toolCallId: 'call',
+      toolName: 'Write',
+      input: {},
+      options: [{ response: { decision: 'allow' } }]
+    };
+    expect(await protocol.requestPermission!({ ...request, sessionId: 'other' })).toEqual({
+      decision: 'deny',
+      reason: '需要 KeeCo 文件权限'
+    });
+    expect(
+      await protocol.requestPermission!({
+        ...request,
+        options: [{ response: { decision: 'allow', permissionUpdates: [] } }]
+      })
+    ).toEqual({ decision: 'deny', reason: '一次性权限不可用' });
+  });
+
+  it('localizes plan progress and lookup reminders', () => {
+    const modelCall = (
+      id: string,
+      name: string,
+      seconds: number,
+      args: Record<string, unknown> = {}
+    ) =>
+      ({
+        runId: 'run',
+        callId: `m:${id}`,
+        kind: 'model',
+        dispatchState: 'completed',
+        intentRecordedAt: new Date(seconds * 1000).toISOString(),
+        receiptRecordedAt: new Date((seconds + 1) * 1000).toISOString(),
+        receipt: {
+          outcome: 'succeeded',
+          result: { text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }
+        }
+      }) as CallCorrelationRecord;
+    const toolCall = (id: string, value: unknown) =>
+      ({
+        runId: 'run',
+        callId: `tool:${id}`,
+        kind: 'tool',
+        dispatchState: 'completed',
+        receipt: { outcome: 'succeeded', result: { value } }
+      }) as CallCorrelationRecord;
+    const finalizeCalls = [
+      {
+        runId: 'run',
+        callId: 'm:final',
+        kind: 'model',
+        dispatchState: 'completed',
+        receipt: {
+          outcome: 'succeeded',
+          result: {
+            text: '',
+            toolCalls: [
+              { id: 'finish', name: 'agent.finish', arguments: '{}' },
+              {
+                id: 'plan',
+                name: 'agent.plan',
+                arguments: JSON.stringify({ steps: [{ text: 'Done', status: 'completed' }] })
+              }
+            ]
+          }
+        }
+      } as CallCorrelationRecord
+    ];
+    expect(nativeFinalizationRefusal('run', finalizeCalls, 'finish')).toBe(
+      '在 agent.finish 之前成功记录最终的 agent.plan 更新；待定或失败的计划不能结束任务。'
+    );
+    const plan = {
+      steps: [{ text: 'Connect the caller', status: 'in_progress', editPaths: ['a.ts', 'b.ts'] }]
+    };
+    const saved = (id: string, path: string) =>
+      ({
+        ...toolCall(id, { file: { path, version: 2 }, replacements: 1 }),
+        providerOrTool: 'workspace.files.edit',
+        intent: { arguments: { path }, schemaDigest: 'test', sideEffect: 'external-unknown' }
+      }) as CallCorrelationRecord;
+    const calls = [
+      modelCall('plan', 'agent.plan', 0, plan),
+      toolCall('plan', plan),
+      modelCall('a', 'workspace.files.edit', 2),
+      saved('a', 'a.ts'),
+      saved('a2', 'a.ts'),
+      { ...saved('b', 'b.ts'), runId: 'another' },
+      { ...saved('bad', 'b.ts'), receipt: { outcome: 'failed' as const } },
+      { ...saved('wrong', 'b.ts'), intent: saved('a', 'a.ts').intent! }
+    ];
+    const reminders = () =>
+      runtimeReminders(
+        {
+          runId: 'run',
+          calls,
+          humanInputTools: new Set<string>(),
+          reportProgress: false,
+          lookupEvents: undefined,
+          sessionEvents: []
+        },
+        { messages: [], events: [] }
+      )
+        .map((section) => section.text)
+        .join('\n');
+    expect(reminders()).toContain('本次运行中有回执的计划保存：1/2. 未确认路径（数据）：["b.ts"]');
+    const revised = { steps: [{ ...plan.steps[0], editPaths: ['a.ts', 'c.ts'] }] };
+    calls.push(
+      modelCall('revised', 'agent.plan', 4, revised),
+      toolCall('revised', revised),
+      modelCall('c', 'workspace.files.edit', 6),
+      saved('c', 'c.ts')
+    );
+    expect(reminders()).toContain(
+      '本次运行中有回执的计划保存：2/2. 在完成计划前，检查受影响的调用方并在当前源码上验证每项要求的行为。'
+    );
+    const userEvent = {
+      type: 'user/message',
+      data: createUserMessage({
+        source: { kind: 'user' },
+        content: [{ type: 'text', text: 'Find sources.' }]
+      })
+    };
+    const toolResultEvent = (id: string, step: number, body: string) => ({
+      type: 'tool/result',
+      surfaceOp: 'append',
+      data: {
+        turn: 1,
+        step,
+        message: createToolResultMessage({
+          callId: ToolCallId(id),
+          isError: false,
+          content: [{ type: 'text', text: JSON.stringify({ result: { statusCode: 200, body } }) }]
+        })
+      }
+    });
+    const lookupCall = (id: string, body: string, statusCode = 200) =>
+      ({
+        runId: 'run',
+        callId: `tool:${id}`,
+        kind: 'tool',
+        dispatchState: 'completed',
+        intent: {
+          executionPin: { capability: 'web.fetch' },
+          sideEffect: 'none',
+          activity: 'webRead',
+          arguments: { url: 'https://example.test/page' }
+        },
+        receipt: { outcome: 'succeeded', result: { value: { result: { statusCode, body } } } }
+      }) as CallCorrelationRecord;
+    expect(
+      lookupReminder(
+        'run',
+        [userEvent, toolResultEvent('a', 1, 'same'), toolResultEvent('b', 2, 'same')] as never,
+        [lookupCall('a', 'same'), lookupCall('b', 'same')]
+      )
+    ).toBe(
+      '一次读取返回了与之前步骤相同的内容。如果仍然适用，请复用匹配的结果；缺少信息时请更换来源或范围。继续必要的监控、验证和未完成的工作。'
+    );
+    expect(
+      lookupReminder('run', [userEvent, toolResultEvent('a', 1, 'fresh')] as never, [
+        lookupCall('a', 'fresh')
+      ])
+    ).toBe(
+      '现在核对来源、日期和相关性。如果已核实的事实足以回答请求，请在本轮给出带来源的回答；页面不完整、存在冲突或用户要求研究时，请继续补查具体缺失的证据。'
+    );
+    const failedMessage = createToolResultMessage({
+      callId: ToolCallId('f'),
+      isError: false,
+      content: [{ type: 'text', text: JSON.stringify({ result: { statusCode: 403 } }) }]
+    });
+    expect(
+      lookupReminder(
+        'run',
+        [
+          userEvent,
+          {
+            type: 'tool/result',
+            surfaceOp: 'append',
+            data: { turn: 1, step: 1, message: failedMessage }
+          }
+        ] as never,
+        [lookupCall('f', '', 403)]
+      )
+    ).toBe('页面未成功加载。请检查失败原因和可用证据，遵守访问限制，不要重复未变化的失败请求。');
   });
 });

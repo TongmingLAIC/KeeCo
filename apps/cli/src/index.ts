@@ -42,7 +42,7 @@ async function main() {
   const config = await loadConfig(configPath(args));
   if (args[0] === 'users') {
     if (!config.database) throw new Error('请先在 YAML 中配置数据库再管理用户。');
-    const pool = createPool(config.database, () => console.error('Database connection lost'));
+    const pool = createPool(config.database, () => console.error('数据库连接丢失'));
     try {
       const identity = new IdentityService({
         store: new SqlIdentityStore(postgresEngine(pool, { detached: true })),
@@ -66,7 +66,7 @@ async function main() {
   }
   if (args[0] === 'runs') {
     if (!config.database) throw new Error('请先在 YAML 中配置数据库再检查运行。');
-    const pool = createPool(config.database, () => console.error('Database connection lost'));
+    const pool = createPool(config.database, () => console.error('数据库连接丢失'));
     try {
       await runsCommand(args.slice(1), new PgRunStore(pool), {
         tenantId: config.runtime.tenantId,
@@ -93,7 +93,7 @@ async function main() {
     if (renameIndex >= 0 && throughVersion)
       throw new Error('--allow-runtime-identity-rename 只作用于完整头部，不能用于前缀。');
     const admission = await acquireRuntimeAdmission(config.database, true, () => process.exit(1));
-    const pool = createPool(config.database, () => console.error('Database connection lost'));
+    const pool = createPool(config.database, () => console.error('数据库连接丢失'));
     try {
       console.log(
         JSON.stringify(
@@ -115,7 +115,7 @@ async function main() {
   }
   if (args[0] === 'db' && args[1] === 'migrate-identity') {
     if (!config.database) throw new Error('请先在 YAML 中配置数据库再迁移身份数据。');
-    const pool = createPool(config.database, () => console.error('Database connection lost'));
+    const pool = createPool(config.database, () => console.error('数据库连接丢失'));
     try {
       await migrateIdentityCommand(args.slice(2), pool, config.runtime.tenantId);
     } finally {
@@ -125,7 +125,7 @@ async function main() {
   }
   if (args[0] === 'db' && args[1] === 'restore-legacy-passwords') {
     if (!config.database) throw new Error('请先在 YAML 中配置数据库再恢复密码。');
-    const pool = createPool(config.database, () => console.error('Database connection lost'));
+    const pool = createPool(config.database, () => console.error('数据库连接丢失'));
     try {
       await restoreLegacyPasswordsCommand(args.slice(2), pool);
     } finally {
@@ -191,8 +191,6 @@ async function main() {
 
 main().catch((error: unknown) => {
   if (error instanceof RuntimeAdmissionError) console.error(error.code);
-  console.error(
-    'Command failed. Check command, YAML configuration and service availability. No credential values are logged.'
-  );
+  console.error('命令执行失败。请检查命令、YAML 配置与服务可用性。不会记录任何凭据值。');
   process.exitCode = 1;
 });

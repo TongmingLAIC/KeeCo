@@ -1099,7 +1099,10 @@ try {
       gateCloseReason = closed.reason;
       expect(closed.code === 1008, 'lane closed with wrong code: ' + JSON.stringify(closed));
       expect(
-        closed.reason.includes('authorization revoked') || closed.reason.includes('fence'),
+        closed.reason.includes('authorization revoked') ||
+          closed.reason.includes('fence') ||
+          closed.reason.includes('授权已撤销') ||
+          closed.reason.includes('控制权已改变'),
         'lane close reason is not an invalidation contract: ' + closed.reason
       );
       // Bounded staleness: at most ONE more frame may ride after the exit.

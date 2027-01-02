@@ -219,7 +219,7 @@ export async function composeBoot(d: Entry) {
   const capacity = await preflightPersonalDisk(layout.root, config.personal?.diskPolicy);
   if (capacity.tier === 'warn') {
     console.warn(
-      `[personal-local] disk headroom below project requirement at ${layout.root}: ` +
+      `[personal-local] 磁盘余量不足，低于项目要求，路径 ${layout.root}：` +
         `${capacity.freeBytes} bytes free, dataRoot uses ${capacity.dataDirBytes} bytes ` +
         `(scan complete: ${capacity.dataDirBytesComplete}), minimum required ${capacity.minFreeBytes} bytes`
     );
@@ -227,7 +227,7 @@ export async function composeBoot(d: Entry) {
     // Escalated log line — same channel, error level. Startup still proceeds;
     // the EC-08 write reservation below bounds further growth instead.
     console.error(
-      `[personal-local] CRITICAL disk headroom at ${layout.root}: ` +
+      `[personal-local] 磁盘余量严重不足，路径 ${layout.root}：` +
         `${capacity.freeBytes} bytes free, minimum required ${capacity.minFreeBytes} bytes ` +
         `(critical below ${capacity.criticalBelowBytes} bytes), dataRoot uses ${capacity.dataDirBytes} bytes ` +
         `(scan complete: ${capacity.dataDirBytesComplete}); EC-08 write reservation ` +

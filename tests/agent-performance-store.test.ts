@@ -667,7 +667,7 @@ it('keeps failures in telemetry isolated from valid observations and redacts unk
   point.runId = 'mutated';
   store.timing({ ...point, runId: 'run', errorCode: 'private_code' });
   await store.close();
-  expect(report).toHaveBeenCalledExactlyOnceWith('Failed to retain 2 execution timing(s)');
+  expect(report).toHaveBeenCalledExactlyOnceWith('未能保留 2 条执行耗时记录');
   expect(JSON.stringify(db.prepare('SELECT * FROM monitor_run_timings').all())).not.toContain(
     'private_code'
   );
@@ -754,7 +754,7 @@ it('drains worker timing batches before shutdown and isolates deleted runs', asy
   store.timing({ ...point, runId: 'deleted' });
   for (let i = 0; i < 65; i++) store.timing({ ...point, strategyVersion: 'native-complete-v2' });
   await store.close();
-  expect(report).toHaveBeenCalledExactlyOnceWith('Failed to retain 1 execution timing(s)');
+  expect(report).toHaveBeenCalledExactlyOnceWith('未能保留 1 条执行耗时记录');
   const steps = (await read())!.steps.filter((step) => step.phase === 'context');
   expect(steps).toHaveLength(65);
   expect(steps[64]).toMatchObject({ elapsedMs: 2, name: 'native-complete-v2' });

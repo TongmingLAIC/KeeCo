@@ -220,7 +220,7 @@ export function createNativeModelLifecycle(
       try {
         await options.traceSink?.write(record);
       } catch {
-        report('native model trace write failed');
+        report('原生模型追踪写入失败');
       }
     };
     if (!options.durable?.resuming) await trace(base);
@@ -366,29 +366,37 @@ export function createNativeModelLifecycle(
         if (reserved)
           await options.usageMeter?.reconciliation
             ?.observeResponse(event.tenantId, requestId, upstreamRequestId)
-            .catch(() => report(`native_response_identity_write_failed requestId=${requestId}`));
+            .catch(() =>
+              report(
+                `native_response_identity_write_failed requestId=${requestId}（原生响应身份写入失败）`
+              )
+            );
       },
       settle: async (receipt) => {
         await unitSettlement?.(
           receipt.dispatched === false
             ? (estimatedMeasurements?.map((value) => ({ ...value, quantity: '0' })) ?? null)
             : (receipt.measurements ?? null)
-        ).catch(() => report('native unit budget settlement unconfirmed'));
+        ).catch(() => report('原生单元预算结算未确认'));
         if (reserved && receipt.upstreamRequestId)
           await options.usageMeter?.reconciliation
             ?.observeResponse(event.tenantId, requestId, receipt.upstreamRequestId)
-            .catch(() => report(`native_response_identity_write_failed requestId=${requestId}`));
+            .catch(() =>
+              report(
+                `native_response_identity_write_failed requestId=${requestId}（原生响应身份写入失败）`
+              )
+            );
         const billableUsage =
           receipt.dispatched === false
             ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
             : (receipt.usage ?? null);
         for (const finish of inferenceSettlements) {
           await finish(billableUsage, receipt.dispatched !== false).catch((error) =>
-            report(`Inference budget settlement unconfirmed: ${String(error)}`)
+            report(`推理预算结算未确认：${String(error)}`)
           );
         }
         await settlement?.(billableUsage).catch((error) =>
-          report(`Provider budget settlement unconfirmed: ${String(error)}`)
+          report(`提供方预算结算未确认：${String(error)}`)
         );
         const usage = receipt.usage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
         const reported =
@@ -418,7 +426,11 @@ export function createNativeModelLifecycle(
           if (reserved)
             await options.usageMeter
               .saveRecoveryReceipt(recoveryReceipt)
-              .catch(() => report(`native_recovery_receipt_write_failed requestId=${requestId}`));
+              .catch(() =>
+                report(
+                  `native_recovery_receipt_write_failed requestId=${requestId}（原生恢复回执写入失败）`
+                )
+              );
           try {
             await createSpendCappedRecorder(
               options.usageMeter,
@@ -428,7 +440,7 @@ export function createNativeModelLifecycle(
               options.durable ? { pricing: binding.model.pricing } : undefined
             ).record(recoveryReceipt);
           } catch {
-            report('native model usage write failed');
+            report('原生模型用量写入失败');
           }
         }
         if (
@@ -446,7 +458,7 @@ export function createNativeModelLifecycle(
               amount: usage.totalTokens
             });
           } catch {
-            report('native model token accounting failed');
+            report('原生模型 token 记账失败');
           }
         }
         const first = options.firstDeltaAt;

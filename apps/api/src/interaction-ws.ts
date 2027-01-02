@@ -58,13 +58,13 @@ export function registerInteractionViewRoute(
       .split(',')
       .map((entry) => entry.trim());
     if (!offered.includes(INTERACTION_VIEW_PROTOCOL)) {
-      socket.close(1002, 'interaction view subprotocol required');
+      socket.close(1002, '需要 interaction 画面子协议');
       return;
     }
     let session: ViewLaneSession | null = null;
     socket.on('message', (data: Buffer) => {
       if (data.byteLength > INTERACTION_LANE_READ_LIMIT) {
-        socket.close(1009, 'message too big');
+        socket.close(1009, '消息过大');
         return;
       }
       // Undecodable JSON is the same protocol error as an undecodable

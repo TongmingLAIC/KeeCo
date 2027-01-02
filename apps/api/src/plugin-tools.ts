@@ -151,7 +151,7 @@ export function registerPluginToolRoutes(
       if (statusCode === 400 || statusCode === 413 || statusCode === 415) {
         return writePluginToolFailure(reply, 400, 'invalid_request');
       }
-      scope.log.error({ err: error }, 'plugin tool route failed');
+      scope.log.error({ err: error }, '插件工具路由失败');
       return writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
     });
 

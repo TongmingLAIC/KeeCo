@@ -113,28 +113,23 @@ const PUBLIC_REASON_MESSAGES: Readonly<Record<string, string>> = {
   deadline_exceeded:
     'deadline_exceeded: 搜索服务或目标网页未在执行时限内完成响应。请检查搜索服务配置和网络连通性；仅更换搜索词后重试通常无法解决连接问题。',
   proxy_configuration_invalid:
-    'unavailable: proxy_configuration_invalid. Configure an HTTP(S) proxy URL without a path, query or fragment, or explicitly select direct mode. Unsupported or invalid proxies never fall back to direct access.',
-  proxy_denied:
-    'upstream_error: proxy_denied. The configured proxy requires authorization. Check proxy settings before retrying.',
+    'unavailable: proxy_configuration_invalid. 请配置不带 path、query 或 fragment 的 HTTP(S) 代理 URL，或显式选择直连模式。不支持或无效的代理绝不回退到直连。',
+  proxy_denied: 'upstream_error: proxy_denied. 已配置的代理需要授权。重试前请检查代理设置。',
   proxy_connection_failed:
-    'upstream_error: proxy_connection_failed. The configured proxy could not establish the connection. Check proxy availability; repeating the same URL will not repair it.',
+    'upstream_error: proxy_connection_failed. 已配置的代理无法建立连接。请检查代理可用性；重复相同 URL 不会修复该问题。',
   response_too_large:
-    'upstream_error: response_too_large. The response exceeds the requested byte limit. Increase maxBytes or omit it; repeating the same limit will fail again.',
+    'upstream_error: response_too_large. 响应超出请求的字节上限。请增大 maxBytes 或省略该限制；重复相同上限会再次失败。',
   connection_failed:
-    'upstream_error: connection_failed. The execution host could not connect to the destination. Check network connectivity before retrying.',
+    'upstream_error: connection_failed. 执行宿主无法连接到目标。重试前请检查网络连通性。',
   tls_failed:
-    'upstream_error: tls_failed. The destination did not pass TLS validation. Use another verified source; do not disable certificate checks.',
-  invalid_encoding:
-    'upstream_error: invalid_encoding. The destination returned an unsupported or invalid content encoding.',
+    'upstream_error: tls_failed. 目标未通过 TLS 校验。请改用其他已验证的来源；不要禁用证书检查。',
+  invalid_encoding: 'upstream_error: invalid_encoding. 目标返回了不受支持或无效的内容编码。',
   ssrf_blocked:
-    'policy_denied: ssrf_blocked. The destination resolves to a restricted address; check the execution host DNS/network configuration before retrying.',
-  dns_unavailable:
-    'policy_denied: dns_unavailable. The execution host could not resolve the destination.',
-  acl_denied: 'policy_denied: acl_denied. The destination is not allowed by the network policy.',
-  redirect_blocked:
-    'policy_denied: redirect_blocked. The redirect is not allowed by the network policy.',
-  provider_disabled:
-    'upstream_error: provider_disabled. The configured search provider is disabled.'
+    'policy_denied: ssrf_blocked. 目标解析到受限地址；重试前请检查执行宿主的 DNS/网络配置。',
+  dns_unavailable: 'policy_denied: dns_unavailable. 执行宿主无法解析目标。',
+  acl_denied: 'policy_denied: acl_denied. 网络策略不允许访问该目标。',
+  redirect_blocked: 'policy_denied: redirect_blocked. 网络策略不允许该重定向。',
+  provider_disabled: 'upstream_error: provider_disabled. 已配置的搜索提供方已禁用。'
 };
 
 export class WebSearchError extends Error {

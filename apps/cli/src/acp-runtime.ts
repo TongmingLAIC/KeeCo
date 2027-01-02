@@ -292,8 +292,7 @@ export async function createAcpCliRuntime(
     );
   }
   const diagnostics = options.diagnostics ?? (() => undefined);
-  const stores =
-    options.stores ?? createAcpCliStores(config, () => diagnostics('database connection lost'));
+  const stores = options.stores ?? createAcpCliStores(config, () => diagnostics('数据库连接丢失'));
   const sandbox = config.sandbox
     ? new IsolatedProcessTarget({
         tools: config.sandbox.tools,
@@ -453,7 +452,7 @@ export async function createAcpCliRuntime(
   }
   if (catalogStore && config.models?.default)
     diagnostics(
-      'model.yaml_override_ignored: models.default is set but the database catalog is the model authority; the YAML block is ignored'
+      'model.yaml_override_ignored: 已设置 models.default，但数据库目录才是模型权威；YAML 块被忽略'
     );
   const modelClient: ModelClient = assembleModelClient(
     {
@@ -506,7 +505,7 @@ export async function createAcpCliRuntime(
         )
       );
     })().catch((error: unknown) => {
-      diagnostics(`governed LLM route registration failed: ${String(error)}`);
+      diagnostics(`受治理 LLM 路由注册失败：${String(error)}`);
     });
   }
   const runService = new AgentRunService({
@@ -602,7 +601,7 @@ export async function createAcpCliRuntime(
       }
     : null;
   void router?.adopt().catch((error: unknown) => {
-    diagnostics(`startup run adoption did not complete: ${String(error)}`);
+    diagnostics(`启动运行接管未完成：${String(error)}`);
   });
   // US11 (migration map §2, ACP half): inbound ACP editor turns project
   // into the unified Session for their conversation — pool-gated like every
@@ -661,10 +660,10 @@ export async function createAcpCliRuntime(
       try {
         const outcome = await serve.role.recover();
         diagnostics(
-          `acp recovery: resubmitted ${outcome.resubmitted}, settled ${outcome.settled}, refused ${outcome.refused}`
+          `acp 恢复：重新提交 ${outcome.resubmitted}，结算 ${outcome.settled}，拒绝 ${outcome.refused}`
         );
       } catch (error) {
-        diagnostics(`acp startup recovery did not complete: ${String(error)}`);
+        diagnostics(`acp 启动恢复未完成：${String(error)}`);
       }
     })();
   }

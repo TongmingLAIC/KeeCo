@@ -376,7 +376,7 @@ export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<
     if (indexHtml === null) {
       // Configured but empty/incomplete: refuse to guess — no static surface.
       staticRoot = null;
-      app.log.warn('staticRoot configured but index.html missing; UI not served');
+      app.log.warn('已配置 staticRoot，但缺少 index.html；不提供 UI 服务');
     }
   }
   const CONTENT_TYPES: Record<string, string> = {

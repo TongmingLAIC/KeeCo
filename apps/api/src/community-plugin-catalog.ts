@@ -32,7 +32,7 @@ export function registerCommunityPluginCatalog(app: FastifyInstance, resolve: Re
         return reply
           .code(400)
           .send({ error: { code: 'invalid_request', message: '请求字段无效。' } });
-      request.log.error({ name: cause.name }, 'Community request failed');
+      request.log.error({ name: cause.name }, '社区请求失败');
       return reply
         .code(503)
         .send({ error: { code: 'community_unavailable', message: '灵玑社区暂不可用。' } });

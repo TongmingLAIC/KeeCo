@@ -204,7 +204,7 @@ export function agentMessageOfRun(
     run.status === 'succeeded'
       ? (run.output ?? '')
       : run.failure !== null
-        ? `run failed (${run.failure.code}): ${run.failure.message}`
+        ? `运行失败（${run.failure.code}）：${run.failure.message}`
         : '';
   return {
     messageId: ids.messageId,

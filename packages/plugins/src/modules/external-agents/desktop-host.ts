@@ -262,7 +262,7 @@ export async function createDesktopAgentHost(
         return (
           protocol?.requestPermission?.(params) ?? {
             decision: 'deny',
-            reason: 'KeeCo does not grant this operation'
+            reason: 'KeeCo 未授予此操作权限'
           }
         );
       if (method === 'interaction/requestProviderRuntimeHeaders') return { headersApplied: false };

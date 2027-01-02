@@ -221,7 +221,7 @@ export function registerLinkeeBriefings(host: Host) {
         if (actor) await check(actor, undefined, true);
       })
       .catch(() => {
-        if (!stop.signal.aborted) app.log.warn('Linkee briefing delivery deferred');
+        if (!stop.signal.aborted) app.log.warn('Linkee 简报投递已推迟');
       })
       .finally(() => {
         running = undefined;

@@ -210,19 +210,16 @@ export function probePlatformIsolation(): PlatformIsolationCapabilities {
     },
     notes: os
       ? [
-          'macOS Seatbelt is the only verified OS adapter in this slice.',
-          'File content reads are allow-listed (system/runtime + approved roots); metadata may be stat-ed globally.',
-          'process-fork is denied; process-exec is only the approved launch binary.',
-          'Network is deny-all, or loopback to the host-owned egress proxy which admits only approved {host,port,protocol} targets.',
+          'macOS Seatbelt 是本切片唯一已验证的 OS 适配器。',
+          '文件内容读取按白名单放行（system/runtime + 已批准的根目录）；元数据可在全局范围 stat。',
+          'process-fork 被拒绝；process-exec 仅限已批准的启动二进制。',
+          '网络默认全部拒绝，或仅允许回环到宿主自有的出口代理，该代理只放行已批准的 {host,port,protocol} 目标。',
           cpu
-            ? 'CPU time is enforced by RLIMIT_CPU through the launcher shell (SIGXCPU); process count by deny process-fork + RLIMIT_NPROC; wall clock by a host timer with confirmed kill.'
-            : 'RLIMIT_CPU could not be applied through the launcher shell; cpuSeconds requests are refused.',
-          'Memory quotas are not enforceable via setrlimit on macOS (EINVAL) and are refused rather than faked.'
+            ? 'CPU 时间由启动器 shell 通过 RLIMIT_CPU 强制执行（SIGXCPU）；进程数通过拒绝 process-fork + RLIMIT_NPROC 限制；墙钟时间由宿主定时器在确认终止后执行。'
+            : '无法通过启动器 shell 应用 RLIMIT_CPU；cpuSeconds 请求被拒绝。',
+          '在 macOS 上无法通过 setrlimit 强制执行内存配额（EINVAL），因此直接拒绝而不是伪造。'
         ]
-      : [
-          'No verified OS isolation adapter on this platform.',
-          'Untrusted execution is refused; a same-user process is not a sandbox.'
-        ]
+      : ['此平台没有已验证的 OS 隔离适配器。', '不受信任的执行被拒绝；同用户进程不是沙箱。']
   };
 }
 

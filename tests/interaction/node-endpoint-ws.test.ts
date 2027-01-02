@@ -217,7 +217,7 @@ describe('WP10 node endpoint over real sockets', () => {
     const socket = new WebSocket(stack_.url);
     const result = await waitForClose(socket);
     expect(result.code).toBe(1002);
-    expect(result.reason).toContain('subprotocol required');
+    expect(result.reason).toContain('子协议');
   });
 
   it('a wrong credential secret is refused with the 4003 credential close', async () => {
@@ -257,7 +257,7 @@ describe('WP10 node endpoint over real sockets', () => {
     socket.send(JSON.stringify({ type: 'journal-report', settled: [], unsettled: [] }));
     const result = await waitForClose(socket);
     expect(result.code).toBe(1002);
-    expect(result.reason).toContain('hello required');
+    expect(result.reason).toContain('hello');
   });
 
   it('a full round trip: CP-minted command verifies node-side and the receipt settles CP-side', async () => {

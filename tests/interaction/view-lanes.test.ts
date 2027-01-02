@@ -320,7 +320,7 @@ describe('WP06 live lanes (§12.1)', () => {
     const { session } = await setup();
     const { session: lane, sink } = session(ACCOUNT_A);
     await lane.handleInbound({ lane: 'watch', bogus: true });
-    expect(sink.closed).toEqual({ code: 1002, reason: 'undecodable lane message' });
+    expect(sink.closed).toEqual({ code: 1002, reason: '无法识别的画面通道消息' });
   });
 
   it('proactively disconnects a live viewer when the fence moves (§13.4)', async () => {
@@ -437,7 +437,7 @@ describe('live lanes — continued-watch use re-verification', () => {
     await vi.waitFor(() =>
       expect(t.sink.closed).toEqual({
         code: 1008,
-        reason: 'authorization revoked; renegotiate the view ticket'
+        reason: '授权已撤销，请重新协商画面凭据'
       })
     );
     expect(t.lane.watching()).toEqual([]);

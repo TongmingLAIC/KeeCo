@@ -95,23 +95,21 @@ export interface A2APeerCredentialResolver {
 
 export class A2AUnknownPeerError extends Error {
   constructor(peerId: string) {
-    super(`peer ${peerId} is not an approved A2A peer`);
+    super(`对端 ${peerId} 不是已批准的 A2A 对端`);
     this.name = 'A2AUnknownPeerError';
   }
 }
 
 export class A2AOutboundConflictError extends Error {
   constructor(peerId: string, messageId: string) {
-    super(
-      `outbound message ${messageId} to peer ${peerId} was already recorded with a different digest`
-    );
+    super(`发往对端 ${peerId} 的外发消息 ${messageId} 已以不同摘要记录`);
     this.name = 'A2AOutboundConflictError';
   }
 }
 
 export class A2AOutboundClosedError extends Error {
   constructor() {
-    super('A2A outbound service is closed');
+    super('A2A 外发服务已关闭');
     this.name = 'A2AOutboundClosedError';
   }
 }
@@ -123,7 +121,7 @@ export class A2AOutboundClosedError extends Error {
  */
 export class A2AOutboundNotOwnedError extends Error {
   constructor(detail: string) {
-    super(`no outbound intent owned by this principal matches: ${detail}`);
+    super(`此主体名下没有匹配的外发意图：${detail}`);
     this.name = 'A2AOutboundNotOwnedError';
   }
 }
@@ -595,7 +593,7 @@ export class A2AOutboundService {
           await this.deps.protocolStore.updateOutboundIntent({
             intentId: intent.intentId,
             state: 'refused',
-            failureDetail: `refused (${classified.code}): ${classified.message}`,
+            failureDetail: `被拒绝（${classified.code}）：${classified.message}`,
             now: this.now()
           });
           throw new A2AOutboundRefusedError(String(classified.code), classified.message);
@@ -1133,7 +1131,7 @@ export class A2AOutboundService {
       const record = await this.deps.protocolStore.updateOutboundIntent({
         intentId: intent.intentId,
         state: 'refused',
-        failureDetail: `refused (${classified.code}): ${classified.message}`,
+        failureDetail: `被拒绝（${classified.code}）：${classified.message}`,
         now: this.now()
       });
       return {

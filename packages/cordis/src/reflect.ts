@@ -180,7 +180,7 @@ export class ReflectService {
             const impl = fiber.store?.[prop];
             if (impl) return getTraceable(ctx, impl.value);
             if (prop in fiber.inject) {
-              callerError().message = `cannot get required service "${prop}" in inactive context`;
+              callerError().message = `无法在非活跃上下文中获取必需服务 "${prop}"`;
               throw error;
             }
             if (!fiber.runtime) throw callerError();

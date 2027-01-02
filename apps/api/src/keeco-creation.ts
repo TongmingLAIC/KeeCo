@@ -289,7 +289,7 @@ export async function registerKeeCoCreationRoutes(options: {
           return reply
             .code(error instanceof CreationProblem ? error.status : 400)
             .send({ error: { code: 'creation_invalid', message: error.message } });
-        request.log.warn({ err: error }, 'KeeCo Creation request failed');
+        request.log.warn({ err: error }, 'KeeCo Creation 请求失败');
         return reply.code(409).send({
           error: {
             code: 'creation_failed',

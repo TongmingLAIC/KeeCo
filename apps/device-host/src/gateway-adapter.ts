@@ -79,11 +79,11 @@ export function attachGatewayLink(
         typeof (sent as PromiseLike<void>).then === 'function'
       ) {
         (sent as PromiseLike<void>).then(undefined, (error: unknown) =>
-          closeLink(`send failed: ${messageOf(error)}`)
+          closeLink(`发送失败：${messageOf(error)}`)
         );
       }
     } catch (error) {
-      closeLink(`send failed: ${messageOf(error)}`);
+      closeLink(`发送失败：${messageOf(error)}`);
     }
   };
 
@@ -104,7 +104,7 @@ export function attachGatewayLink(
         deliver(reply);
         if (close) closeLink('device_session_closed');
       })
-      .catch((error: unknown) => closeLink(`dispatch failed: ${messageOf(error)}`))
+      .catch((error: unknown) => closeLink(`派发失败：${messageOf(error)}`))
       .finally(() => {
         pendingFrames = Math.max(0, pendingFrames - 1);
       });

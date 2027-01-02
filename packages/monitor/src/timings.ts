@@ -46,7 +46,7 @@ export function createMonitorTimingStore(engine: StorageEngine, report: (message
       const count = dropped;
       dropped = 0;
       try {
-        report(`Failed to retain ${count} execution timing(s)`);
+        report(`未能保留 ${count} 条执行耗时记录`);
       } catch {
         // Failure reporting must not reject an unattended timer or prevent shutdown.
       }

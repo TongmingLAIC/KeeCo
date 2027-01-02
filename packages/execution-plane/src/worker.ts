@@ -676,7 +676,7 @@ export async function composeExecutionWorker(
   const ownsPool = options.pool === undefined;
   const pool =
     options.pool ??
-    createPool(config.database, () => log('Database connection lost'), config.runtime.authority);
+    createPool(config.database, () => log('数据库连接丢失'), config.runtime.authority);
   const ownedReleases: { name: string; close: () => Promise<unknown> }[] = ownsPool
     ? [{ name: 'pool', close: () => pool.end() }]
     : [];
@@ -1740,7 +1740,7 @@ async function composeExecutionWorkerWithPool(
         )
       );
     } catch (error) {
-      log(`governed LLM route registration failed: ${String(error)}`);
+      log(`受治理 LLM 路由注册失败：${String(error)}`);
     }
   }
   const taskContext = memoryQueryFor({

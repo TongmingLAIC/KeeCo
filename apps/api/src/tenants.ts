@@ -199,7 +199,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
           Boolean(await options.authorizePlatform?.(actor, 'platform.audit.view'))
         );
       } catch (error) {
-        request.log.error({ err: error }, 'Enterprise list summary unavailable');
+        request.log.error({ err: error }, '企业列表摘要不可用');
       }
     }
     return reply.send({

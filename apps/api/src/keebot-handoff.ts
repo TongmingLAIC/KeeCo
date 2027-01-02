@@ -123,7 +123,7 @@ export function registerKeeBotHandoffRoute(app: FastifyInstance, options: KeeBot
     } catch (error) {
       if (error instanceof SessionError && error.code === 'permission_denied')
         return sendError(request, reply, 403, error.code, error.message);
-      request.log.error({ err: error }, 'KeeBot handoff unavailable');
+      request.log.error({ err: error }, 'KeeBot 交接不可用');
       return sendError(request, reply, 503, 'keebot_unavailable', 'KeeBot 暂时不可用，请重试。');
     }
   });

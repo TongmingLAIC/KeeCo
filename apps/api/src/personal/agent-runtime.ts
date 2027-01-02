@@ -1910,7 +1910,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         tenantId: applicationOwner.tenantId,
         userId: applicationOwner.userId
       });
-      if (skipped) app.log.warn({ skipped }, 'Some projects retained their original file storage');
+      if (skipped) app.log.warn({ skipped }, '部分项目保留了原始文件存储');
     }
     registerApplicationSettingsRoutes(
       app,

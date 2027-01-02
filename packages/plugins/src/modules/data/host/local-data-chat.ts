@@ -1344,7 +1344,7 @@ export async function mountLocalDataChat(
   let sweeping: Promise<void> | undefined;
   const timer = setInterval(() => {
     sweeping ??= sweep()
-      .catch((error) => app.log.warn(error, 'data plugin recovery failed'))
+      .catch((error) => app.log.warn(error, '数据插件恢复失败'))
       .finally(() => {
         sweeping = undefined;
       });

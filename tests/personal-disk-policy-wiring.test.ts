@@ -30,7 +30,7 @@ function spyDiskLogs() {
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const diskLines = (spy: MockInstance) =>
-    spy.mock.calls.filter((args) => String(args[0]).includes('disk headroom'));
+    spy.mock.calls.filter((args) => String(args[0]).includes('磁盘余量'));
   return { error, warn, diskLines };
 }
 
@@ -92,7 +92,7 @@ it(
         { hostKey: fakeHostKey('disk-policy-critical') }
       );
       expect(logs.diskLines(logs.error)).toHaveLength(1);
-      expect(logs.diskLines(logs.error)[0]?.[0]).toContain('CRITICAL disk headroom');
+      expect(logs.diskLines(logs.error)[0]?.[0]).toContain('磁盘余量严重不足');
       expect(logs.diskLines(logs.warn)).toHaveLength(0);
       // Exactly one reservation at the owner assembly point, capped by the
       // EC-08 formula (≤ 256 MiB and ≤ ⌊free/4⌋ of whatever the volume had).

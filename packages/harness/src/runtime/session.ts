@@ -2567,7 +2567,7 @@ function invokeContainedSessionObservers(
   args: unknown[],
   callbacks: readonly SessionObserver[]
 ): void {
-  ctx.events.invokeSafe(callbacks, args, `session "${id}": ${name} listener failed`);
+  ctx.events.invokeSafe(callbacks, args, `会话 "${id}"：${name} 监听器执行失败`);
 }
 
 /** The store's live attachment to one Session; module-private to keep Session store-agnostic publicly. */
@@ -3597,9 +3597,7 @@ export class SessionStore extends Service {
       for (const callback of callbacks) {
         const returned = callback(...callbackArgs);
         Promise.resolve(returned).catch((error) => {
-          this.ctx.logger.warn(
-            `session "${entry.id}": session/created listener rejected: ${String(error)}`
-          );
+          this.ctx.logger.warn(`会话 "${entry.id}"：session/created 监听器拒绝：${String(error)}`);
         });
       }
     } finally {
@@ -3625,9 +3623,7 @@ export class SessionStore extends Service {
         callbacks
       );
     } catch (error) {
-      this.ctx.logger.warn(
-        `session "${entry.id}": session/disposed dispatch threw: ${String(error)}`
-      );
+      this.ctx.logger.warn(`会话 "${entry.id}"：session/disposed 派发抛出异常：${String(error)}`);
     }
   }
 

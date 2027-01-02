@@ -199,7 +199,7 @@ describe('gateway link adapter', () => {
     await waitFor(() => link.closed);
     expect(
       logs.some(
-        ([event, detail]) => event === 'device_link_closed' && /send failed/u.test(detail ?? '')
+        ([event, detail]) => event === 'device_link_closed' && /发送失败/u.test(detail ?? '')
       )
     ).toBe(true);
     expect(device.isNegotiated).toBe(false);

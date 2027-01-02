@@ -646,9 +646,9 @@ export function registerReferenceContributor(
         const reason =
           error instanceof Error && error.message
             ? error.message.slice(0, 200)
-            : 'context contributor failed';
+            : '上下文贡献者失败';
         ctx.logger.warn(
-          `context contributor ${contributor.id} (v${contributor.version}) failed; ${options.required ? 'required assembly refused' : 'reference skipped'}`
+          `上下文贡献者 ${contributor.id} (v${contributor.version}) 失败；${options.required ? '必需的装配被拒绝' : '跳过参考'}`
         );
         if (options.required)
           throw new Error(`必需的上下文贡献者 ${contributor.id} 失败。`, {

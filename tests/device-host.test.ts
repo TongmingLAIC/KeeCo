@@ -1000,7 +1000,7 @@ describe('gateway link adapter', () => {
     });
     throwing.receiveFrame(`${JSON.stringify(hello())}\n`);
     await until(() => throwing.closed, 'the throwing link to close');
-    expect(thrownLog).toEqual([['device_link_closed', 'send failed: link gone']]);
+    expect(thrownLog).toEqual([['device_link_closed', '发送失败：link gone']]);
     await expectCode(thrown.session.handle(hello()), 'device_session_revoked');
 
     const rejected = harness();

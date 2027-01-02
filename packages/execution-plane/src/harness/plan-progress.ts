@@ -43,7 +43,7 @@ export function nativeFinalizationRefusal(
     )?.receipt;
     const value = (receipt?.result as { value?: { steps?: unknown } } | undefined)?.value;
     if (receipt?.outcome !== 'succeeded' || !isDeepStrictEqual(value?.steps, plan))
-      return 'Record the final agent.plan update successfully before agent.finish; a pending or failed plan cannot finalize the task.';
+      return '在 agent.finish 之前成功记录最终的 agent.plan 更新；待定或失败的计划不能结束任务。';
   }
   return null;
 }
@@ -112,12 +112,9 @@ function saveReminder(
     )
       missing.delete(path);
   }
-  const count = `Planned saves with receipts in this run: ${paths.size - missing.size}/${paths.size}. `;
+  const count = `本次运行中有回执的计划保存：${paths.size - missing.size}/${paths.size}. `;
   if (!missing.size)
-    return (
-      count +
-      'Check affected callers and verify each requested behavior on current source before completing the plan.'
-    );
+    return count + '在完成计划前，检查受影响的调用方并在当前源码上验证每项要求的行为。';
   const next = ['in_progress', 'pending', 'completed']
     .flatMap((status) =>
       plan.filter((step) => step.status === status).flatMap((step) => step.editPaths ?? [])
@@ -125,7 +122,7 @@ function saveReminder(
     .filter((path) => missing.has(path));
   return (
     count +
-    `Unconfirmed paths (data): ${JSON.stringify([...new Set(next)].slice(0, 3))}. Inspect their current versions before editing. Preserve successful changes. Update agent.plan if the approach changes.`
+    `未确认路径（数据）：${JSON.stringify([...new Set(next)].slice(0, 3))}. 编辑前先检查其当前版本。保留成功的更改。如果方案有变，请更新 agent.plan。`
   );
 }
 

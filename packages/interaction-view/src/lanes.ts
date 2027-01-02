@@ -181,7 +181,7 @@ export class ViewLaneSession {
     if (!message) {
       // A versioned protocol: undecodable input is a protocol error, not noise
       // to ignore — the client and server disagree about the wire contract.
-      this.deps.sink.close(PROTOCOL_VIOLATION_CODE, 'undecodable lane message');
+      this.deps.sink.close(PROTOCOL_VIOLATION_CODE, '无法识别的画面通道消息');
       return;
     }
     if (message.lane === 'watch') return this.watch(message);
@@ -212,7 +212,7 @@ export class ViewLaneSession {
     this.dropWatch(resourceId);
     // Watching authority died with the fence; the client renegotiates a
     // ticket (HTTP) and may reconnect. One honest disconnect, no zombie lane.
-    this.deps.sink.close(FENCE_MOVED_CODE, 'fence moved; renegotiate the view ticket');
+    this.deps.sink.close(FENCE_MOVED_CODE, '控制权已改变，请重新协商画面凭据');
   }
 
   /** Socket closed / composition shutdown — stop holding hub interest. */
@@ -368,10 +368,7 @@ export class ViewLaneSession {
         if (allowed || this.disposed) return;
         if (this.watches.get(resourceId) !== state) return;
         this.dropWatch(resourceId);
-        this.deps.sink.close(
-          FENCE_MOVED_CODE,
-          'authorization revoked; renegotiate the view ticket'
-        );
+        this.deps.sink.close(FENCE_MOVED_CODE, '授权已撤销，请重新协商画面凭据');
       })
       .catch(() => {
         state.verifyInFlight = false;

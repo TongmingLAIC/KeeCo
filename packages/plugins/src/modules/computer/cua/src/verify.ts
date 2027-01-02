@@ -62,12 +62,12 @@ export async function verifyDriverInstallation(input: {
       return {
         ok: false,
         reason: 'not_a_regular_file',
-        detail: `driver binary path is not a regular file: ${input.binaryPath}`
+        detail: `驱动二进制路径不是常规文件：${input.binaryPath}`
       };
     }
     await accessAsync(input.binaryPath, fsConstants.X_OK);
   } catch (error) {
-    const detail = `driver binary not usable at ${input.binaryPath}: ${
+    const detail = `驱动二进制不可用（${input.binaryPath}）：${
       error instanceof Error ? error.message : String(error)
     }`;
     return {
@@ -87,7 +87,7 @@ export async function verifyDriverInstallation(input: {
     return {
       ok: false,
       reason: 'unreadable',
-      detail: `driver binary unreadable at ${input.binaryPath}: ${
+      detail: `驱动二进制不可读（${input.binaryPath}）：${
         error instanceof Error ? error.message : String(error)
       }`
     };
@@ -97,7 +97,7 @@ export async function verifyDriverInstallation(input: {
       ok: false,
       reason: 'digest_mismatch',
       actualSha256: actual,
-      detail: `driver binary digest mismatch at ${input.binaryPath}: expected ${input.expectedSha256}, got ${actual} — the installation is not the pinned one; refusing to compose computer-use`
+      detail: `驱动二进制摘要不匹配（${input.binaryPath}）：期望 ${input.expectedSha256}，实际 ${actual}——安装并非固定版本；拒绝组装 computer-use`
     };
   }
   return { ok: true };

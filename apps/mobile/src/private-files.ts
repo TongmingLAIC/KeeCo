@@ -102,7 +102,7 @@ const assertBindingShape = (binding: PrivateFilesBinding): void => {
     if (typeof (binding as unknown as Record<string, unknown>)[method] !== 'function') {
       throw new MobilePrivateFilesError(
         'mobile_private_file_binding_invalid',
-        `private files binding is missing ${method}()`
+        `私有文件绑定缺少 ${method}()`
       );
     }
   }
@@ -112,7 +112,7 @@ const assertName = (name: string): string => {
   if (typeof name !== 'string' || !NAME.test(name)) {
     throw new MobilePrivateFilesError(
       'mobile_private_file_invalid_name',
-      `private file names are flat, start alphanumeric and are at most 128 characters: ${String(name)}`
+      `私有文件名必须为单层名称，以字母或数字开头，且不超过 128 个字符：${String(name)}`
     );
   }
   return name;

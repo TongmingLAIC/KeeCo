@@ -64,7 +64,7 @@ export function createNodeProcessHost(options: NodeProcessHostOptions): NodeProc
       if (!executable || typeof executable.entry !== 'string' || !isAbsolute(executable.entry)) {
         report(
           'executable_not_approved',
-          `stdio executable ${input.connection.transport.executableId} is not in the operator-approved set; refusing to spawn anything`
+          `stdio 可执行文件 ${input.connection.transport.executableId} 不在运维批准的集合中；拒绝启动任何进程`
         );
         throw new McpBoundaryError('executable_not_approved');
       }
@@ -98,7 +98,7 @@ export function createNodeProcessHost(options: NodeProcessHostOptions): NodeProc
         };
         child.once('close', settle);
         child.once('error', (error) => {
-          report('spawn_failed', `stdio child failed: ${String(error)}`);
+          report('spawn_failed', `stdio 子进程失败：${String(error)}`);
           settle();
         });
       });

@@ -225,7 +225,7 @@ describe('P12/B04 — provider spend pre-call gate', () => {
     await expect(
       enforceSpendGate(new QuotaGuard(statusless), spendBindingOf(1_000), (m) => diagnoses.push(m))
     ).resolves.toBeUndefined();
-    expect(diagnoses.join('\n')).toMatch(/does not expose window status/);
+    expect(diagnoses.join('\n')).toMatch(/未提供窗口状态/);
   });
 
   it('the gate peeks without spending: an under-cap window stays untouched', async () => {

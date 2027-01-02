@@ -50,9 +50,7 @@ export async function enforceTpmGate(
     windowMs: TPM_WINDOW_MS
   });
   if (peek === null) {
-    onError?.(
-      `provider tpm pre-check unavailable for ${binding.provider.id}; the quota backend does not expose window status`
-    );
+    onError?.(`提供方 ${binding.provider.id} 的 TPM 前置检查不可用；配额后端未提供窗口状态`);
     return;
   }
   if (!peek.allowed)
@@ -87,9 +85,7 @@ export async function enforceSpendGate(
     windowMs: SPEND_WINDOW_MS
   });
   if (peek === null) {
-    onError?.(
-      `provider spend pre-check unavailable for ${binding.provider.id}; the quota backend does not expose window status`
-    );
+    onError?.(`提供方 ${binding.provider.id} 的支出前置检查不可用；配额后端未提供窗口状态`);
     return;
   }
   if (!peek.allowed)
@@ -244,13 +240,13 @@ export function createTpmAccountingClient(
       try {
         const response = await inner.generate(guarded);
         await settle(response.usage ?? null).catch((reason) =>
-          onError?.(`Provider budget settlement unconfirmed: ${String(reason)}`)
+          onError?.(`提供方预算结算未确认：${String(reason)}`)
         );
         await account(response.usage?.totalTokens);
         return response;
       } catch (error) {
         await settle(isProviderHttpError(error) ? (error.usage ?? null) : null).catch((reason) =>
-          onError?.(`Provider budget settlement unconfirmed: ${String(reason)}`)
+          onError?.(`提供方预算结算未确认：${String(reason)}`)
         );
         await account(isProviderHttpError(error) ? error.usage?.totalTokens : undefined);
         throw error;

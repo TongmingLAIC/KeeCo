@@ -15,9 +15,7 @@ export class UnsupportedContentError extends Error {
     readonly blockType: string,
     readonly role: string
   ) {
-    super(
-      `governed model pipeline cannot carry '${blockType}' blocks in ${role} messages; refusing the dispatch rather than dropping content`
-    );
+    super(`受治理模型管线无法在 ${role} 消息中携带 '${blockType}' 块；拒绝派发而不是丢弃内容`);
     this.name = 'UnsupportedContentError';
   }
 }
