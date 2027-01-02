@@ -62,6 +62,7 @@ export type NodeDispatchOutcome =
 
 interface Waiter {
   readonly invocationId: string;
+  readonly nodeId: string;
   readonly envelope: NodeCommandEnvelope;
   timer: ReturnType<typeof setTimeout> | null;
   resolve(outcome: NodeDispatchOutcome): void;
@@ -78,11 +79,18 @@ export class NodeDispatchExecutor {
 
   /**
    * onReceipt fan-in — the composition installs this as every session's
-   * onReceipt option; receipts route to the waiting executor call by id.
+   * onReceipt option; receipts route to the waiting executor call only when
+   * invocationId, nodeId, and authorityDomain all match the dispatched target.
    */
   acceptReceipt(message: Extract<NodeMessage, { type: 'receipt' }>): void {
     const waiter = this.waiters.get(message.key.invocationId);
     if (waiter === undefined) return;
+    if (
+      message.key.nodeId !== waiter.nodeId ||
+      message.key.authorityDomain !== waiter.envelope.authorityDomain
+    ) {
+      return;
+    }
     if (waiter.timer !== null) clearTimeout(waiter.timer);
     this.waiters.delete(waiter.invocationId);
     waiter.resolve({ status: 'dispatched', envelope: waiter.envelope, receipt: message });
@@ -122,6 +130,7 @@ export class NodeDispatchExecutor {
     return new Promise<NodeDispatchOutcome>((resolve) => {
       const waiter: Waiter = {
         invocationId: sent.envelope.invocationId,
+        nodeId: input.nodeId,
         envelope: sent.envelope,
         timer: null,
         resolve
