@@ -11,10 +11,7 @@ export function preserveTextBodyRuns(
   text: string
 ): string {
   if (!paragraphs.length)
-    throw new OfficeError(
-      'unsupportedFeature',
-      'This text body has no native paragraph to preserve.'
-    );
+    throw new OfficeError('unsupportedFeature', '该正文没有可保留的原生段落。');
   const raw = (node: XmlElement) => utf8Decode(bytes.subarray(node.start, node.end));
   const sources = paragraphs.map((paragraph) => {
     const runs = paragraph.children.filter(
@@ -32,7 +29,7 @@ export function preserveTextBodyRuns(
         if (run.localName !== 'r' || texts.length !== 1)
           throw new OfficeError(
             'unsupportedFeature',
-            'Structural text editing requires ordinary native text runs; fields must remain unchanged.'
+            '结构化文本编辑需要普通原生文本 run；域必须保持不变。'
           );
         const node = texts[0]!;
         const text = node.children
@@ -49,8 +46,7 @@ export function preserveTextBodyRuns(
   let softBreakMarker = '\uE000';
   while ([...usedMarkers].some((value) => value.includes(softBreakMarker))) {
     const next = softBreakMarker.codePointAt(0)! + 1;
-    if (next > 0xf8ff)
-      throw new OfficeError('operationInvalid', 'Unable to reserve an internal soft-break marker.');
+    if (next > 0xf8ff) throw new OfficeError('operationInvalid', '无法保留内部软换行标记。');
     softBreakMarker = String.fromCodePoint(next);
   }
   const markedSources = sources.map((source) => ({

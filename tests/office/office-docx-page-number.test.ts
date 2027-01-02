@@ -298,7 +298,7 @@ describe('insertPageNumber', () => {
       { type: 'insertPageNumber', target: 'footer', blockId: 'p1' },
       { type: 'insertPageNumber' }
     ])
-      expect(() => engine.apply(document, [command])).toThrow(/page number|invalid/i);
+      expect(() => engine.apply(document, [command])).toThrow(/页码|无效/i);
   });
 
   it('keeps the footer reference after a later setPageLayout', () => {

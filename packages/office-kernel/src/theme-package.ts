@@ -903,7 +903,7 @@ export function convertLegacyParts(parts: Map<string, Uint8Array>): {
 const storedThemeHost: KernelHost = {
   sha256: () => 'stored-theme',
   inflate() {
-    throw new OfficeError('packageInvalid', 'Theme packages are stored uncompressed.');
+    throw new OfficeError('packageInvalid', '主题包以未压缩方式存储。');
   }
 };
 

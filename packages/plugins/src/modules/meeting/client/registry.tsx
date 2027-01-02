@@ -72,7 +72,7 @@ export class MeetingUIRegistry extends Service {
           if (errors.length)
             throw new AggregateError(
               errors.map((result) => result.reason),
-              'Recording cleanup failed'
+              '录音清理失败'
             );
           return restore;
         } catch (error) {

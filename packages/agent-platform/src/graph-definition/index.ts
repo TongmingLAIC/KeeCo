@@ -88,21 +88,21 @@ export function validateGraphDefinition(spec: AgentSpec | WorkflowSpec) {
     const ids = new Set<string>();
     values.forEach((value, index) => {
       if (ids.has(value.id))
-        error('graph_duplicate_id', `${path}/${index}/id`, `duplicate id '${value.id}'`);
+        error('graph_duplicate_id', `${path}/${index}/id`, `重复的 id '${value.id}'`);
       ids.add(value.id);
     });
     return ids;
   };
   const nodes = uniqueIds(spec.graph.nodes, '/graph/nodes');
   if (!nodes.has(spec.graph.entryNodeId))
-    error('graph_entry_missing', '/graph/entryNodeId', 'entry must reference a declared node');
+    error('graph_entry_missing', '/graph/entryNodeId', '入口必须引用已声明的节点');
   spec.graph.controlEdges.forEach((edge, index) => {
     for (const endpoint of ['from', 'to'] as const)
       if (!nodes.has(edge[endpoint].nodeId))
         error(
           'graph_edge_dangling',
           `/graph/controlEdges/${index}/${endpoint}/nodeId`,
-          'edge must reference a declared node'
+          '边必须引用已声明的节点'
         );
   });
   uniqueIds(spec.dependencyRequirements, '/dependencyRequirements');

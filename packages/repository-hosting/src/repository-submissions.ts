@@ -30,10 +30,7 @@ export class RepositorySubmissions {
   private subject(authority: Authority): string {
     const id = this.dialect === 'sqlite' ? authority.ownerId : authority.accountId;
     if (!id)
-      throw new ConnectorInvokeError(
-        'repository_identity_invalid',
-        'Connection ownership does not match this host'
-      );
+      throw new ConnectorInvokeError('repository_identity_invalid', '连接所有权与此主机不匹配');
     return id;
   }
   private digest(provider: RepositoryProvider, request: RepositoryPullCreate) {

@@ -314,7 +314,7 @@ export const resourceResultUnavailable = <T>(): Promise<T> =>
   Promise.reject(
     new StorageEngineError(
       'engine_resource_result_unavailable',
-      'This engine cannot hold a capability result open; the host supplies one that can'
+      '此引擎无法保持能力结果打开；请由宿主提供支持的引擎'
     )
   );
 
@@ -689,19 +689,13 @@ export async function transactionScope<T>(
     // that the nested work itself is holding.
     if (state === 'nested')
       return Promise.reject(
-        new StorageEngineError(
-          'engine_transaction_reentered',
-          'A nested transaction is open; use its own tx'
-        )
+        new StorageEngineError('engine_transaction_reentered', '嵌套事务已打开；请使用其自身的 tx')
       );
     const result = tail.then(async () => {
       if (state === 'ended')
         throw new StorageEngineError('engine_transaction_ended', '事务已结束。');
       if (failed)
-        throw new StorageEngineError(
-          'engine_transaction_aborted',
-          'An earlier statement failed; the transaction rolls back'
-        );
+        throw new StorageEngineError('engine_transaction_aborted', '先前的语句失败；事务将回滚');
       try {
         return await run();
       } catch (error) {
@@ -758,7 +752,7 @@ export async function transactionScope<T>(
         return Promise.reject(
           new StorageEngineError(
             'engine_guard_refused',
-            'A guard is SELECT <columns> FROM <one table> [WHERE …] and nothing more'
+            'guard 只能是 SELECT <columns> FROM <one table> [WHERE …]，不能包含其他内容'
           )
         );
       return connection.guardInSavepoint
@@ -845,7 +839,7 @@ export const holdUnavailable: StorageEngine['holdRows'] = () =>
   Promise.reject(
     new StorageEngineError(
       'engine_hold_unavailable',
-      'This engine cannot hold rows across work; the host supplies one that can'
+      '此引擎无法跨工作保持行；请由宿主提供支持的引擎'
     )
   );
 
@@ -960,7 +954,7 @@ export function sqliteEngine(driver: SqliteEngineDriver): StorageEngine {
         : Promise.reject(
             new StorageEngineError(
               'engine_commit_check_unavailable',
-              'This SQLite driver carries no commit checks'
+              '此 SQLite 驱动不携带提交检查'
             )
           );
     },

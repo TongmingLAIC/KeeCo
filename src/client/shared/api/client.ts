@@ -86,7 +86,7 @@ async function fetchWithSessionCookie(
     return observedFetch(url, init);
   const write = () => {
     if (management && (generation !== getSessionGeneration() || isSessionAttemptPending()))
-      throw new DOMException('Session changed', 'AbortError');
+      throw new DOMException('会话已变更', 'AbortError');
     return withRequestDeadline(init.signal, path.endsWith('/logout') ? 15_000 : 30_000, (signal) =>
       observedFetch(url, { ...init, signal })
     );

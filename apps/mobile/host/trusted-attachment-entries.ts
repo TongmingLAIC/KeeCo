@@ -123,7 +123,7 @@ export async function openTrustedAttachments(
       const work = (async () => {
         const parsed = mobileAttachmentPayloads[operation].safeParse(raw);
         if (!parsed.success)
-          throw new TrustedEntryFailure('trusted_payload_invalid', 'invalid attachment request');
+          throw new TrustedEntryFailure('trusted_payload_invalid', '无效的附件请求');
         try {
           const current = await actor();
           await prune();

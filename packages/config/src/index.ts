@@ -31,7 +31,7 @@ const port = z.number().int().min(1).max(65535);
 const modelProviderBaseUrl = z.url({ protocol: /^https?$/ }).refine((value) => {
   const url = URL.parse(value);
   return !!url && !url.username && !url.password && !url.search && !url.hash;
-}, 'Expected an HTTP(S) provider base without credentials, query or fragment');
+}, '期望不带凭据、查询或片段的 HTTP(S) 提供方基址');
 const privateModelProvider = z
   .strictObject({
     tenantId: z.uuid(),
@@ -52,11 +52,7 @@ const privateModelProvider = z
   );
 
 // Trusted desktop launch metadata only. Native runtimes retain credential/model ownership.
-const nativeAcpPath = z
-  .string()
-  .min(1)
-  .max(4096)
-  .refine(isAbsolute, 'absolute runtime path required');
+const nativeAcpPath = z.string().min(1).max(4096).refine(isAbsolute, '需要绝对运行时路径');
 const nativeAcpConnectionSchema = z.strictObject({
   provider: z.enum(['deepseek-harness', 'openclaw', 'hermes-agent', 'cursor']),
   executable: nativeAcpPath,
@@ -194,7 +190,7 @@ export const configSchema = z.strictObject({
             })
             .refine(
               (server) => (server.username === undefined) === (server.credential === undefined),
-              'TURN entries need both username and credential'
+              'TURN 条目需要同时提供 username 和 credential'
             )
         )
         .max(2)
@@ -246,7 +242,7 @@ export const configSchema = z.strictObject({
         .refine((value) => new URL(value).protocol === 'https:')
         .optional(),
       trustedProxyAddresses: z
-        .array(z.string().refine((value) => isIP(value) !== 0, 'Expected a proxy IP address'))
+        .array(z.string().refine((value) => isIP(value) !== 0, '期望代理 IP 地址'))
         .max(32)
         .default(['127.0.0.1', '::1'])
     })
@@ -423,13 +419,11 @@ export const configSchema = z.strictObject({
       if (schemeMatch) {
         const rawScheme = schemeMatch[1]!;
         if (rawScheme !== 'http' && rawScheme !== 'https') {
-          fail(
-            'opensandbox.domain must use lowercase http:// or https:// when a scheme is included'
-          );
+          fail('opensandbox.domain 包含协议时必须使用小写 http:// 或 https://');
           return;
         }
         if (value.protocol !== undefined && rawScheme !== value.protocol) {
-          fail('opensandbox.domain scheme must match opensandbox.protocol');
+          fail('opensandbox.domain 的协议必须与 opensandbox.protocol 一致');
           return;
         }
         effectiveProtocol = rawScheme;
@@ -439,7 +433,7 @@ export const configSchema = z.strictObject({
         ? value.domain.slice(schemeMatch[0].length)
         : value.domain;
       if (rawWithoutScheme.includes('://')) {
-        fail('opensandbox.domain must not contain an unexpected scheme delimiter');
+        fail('opensandbox.domain 不能包含意外的协议分隔符');
         return;
       }
       const authority = rawWithoutScheme.split('/')[0] ?? '';
@@ -454,9 +448,7 @@ export const configSchema = z.strictObject({
         authority.includes('*') ||
         /[\s?#\\]/.test(value.domain)
       ) {
-        fail(
-          'opensandbox.domain must be a valid endpoint without credentials, whitespace, queries, or fragments'
-        );
+        fail('opensandbox.domain 必须是不含凭据、空白、查询或片段的合法端点');
         return;
       }
 
@@ -471,12 +463,10 @@ export const configSchema = z.strictObject({
           url.search ||
           url.hash
         ) {
-          fail(
-            'opensandbox.domain must not contain credentials, wildcards, query strings, or fragments'
-          );
+          fail('opensandbox.domain 不能包含凭据、通配符、查询字符串或片段');
         }
       } catch {
-        fail('opensandbox.domain is not a valid HTTP(S) endpoint');
+        fail('opensandbox.domain 不是合法的 HTTP(S) 端点');
       }
     })
     .transform((value) => ({
@@ -654,7 +644,7 @@ export const configSchema = z.strictObject({
               .max(2_048)
               .refine(
                 (value) => /^https?:|^wss?:/.test(value),
-                'attach endpoint must be an http(s)/ws(s) URL'
+                'attach 端点必须是 http(s)/ws(s) URL'
               )
           })
         )
@@ -732,7 +722,7 @@ export const configSchema = z.strictObject({
         .trim()
         .url()
         .max(2048)
-        .refine((value) => /^https?:\/\//.test(value), 'apiOrigin must be http(s)://'),
+        .refine((value) => /^https?:\/\//.test(value), 'apiOrigin 必须是 http(s)://'),
       /** Credential file written by `pair` (mode 0600) and read by `serve`. */
       credentialFile: z.string().trim().min(1).max(1024),
       /** FileNodeJournal JSONL path — the node's dedupe/crash-recovery truth. */
@@ -822,7 +812,7 @@ export const configSchema = z.strictObject({
                   !/[?#]/.test(value) &&
                   (target.protocol === 'https:' || loopback)
                 );
-              }, 'Expected a public HTTPS endpoint or a loopback HTTP endpoint')
+              }, '期望公网 HTTPS 端点或回环 HTTP 端点')
           })
         )
         .max(128)
@@ -833,7 +823,7 @@ export const configSchema = z.strictObject({
                 URL.canParse(entry.url) ? new URL(entry.url).href : entry.url
               )
             ).size === entries.length,
-          'MCP discovery endpoints must be unique'
+          'MCP 发现端点必须唯一'
         )
         .optional(),
       servedPackages: z.array(z.string().trim().min(1).max(200)).max(64).default([]),
@@ -846,7 +836,7 @@ export const configSchema = z.strictObject({
         .array(
           z.strictObject({
             id: z.string().trim().min(1).max(200),
-            entry: z.string().min(1).max(1024).refine(isAbsolute, 'absolute executable required'),
+            entry: z.string().min(1).max(1024).refine(isAbsolute, '需要绝对可执行文件路径'),
             args: z.array(z.string().min(1).max(1024)).max(64).default([])
           })
         )
@@ -860,10 +850,7 @@ export const configSchema = z.strictObject({
       origin: communityOrigin,
       publicOrigin: communityOrigin.optional(),
       publishOrigin: communityOrigin.optional(),
-      identityKeyFile: z
-        .string()
-        .refine(isAbsolute, 'absolute signing key path required')
-        .optional()
+      identityKeyFile: z.string().refine(isAbsolute, '需要绝对签名密钥路径').optional()
     })
     .optional(),
   modelHub: z
@@ -959,17 +946,14 @@ export const configSchema = z.strictObject({
             .string()
             .min(1)
             .max(1024)
-            .refine((value) => isAbsolute(value), 'acp.isolation.workspaceRoot must be absolute'),
+            .refine((value) => isAbsolute(value), 'acp.isolation.workspaceRoot 必须是绝对路径'),
           extraReadRoots: z
             .array(
               z
                 .string()
                 .min(1)
                 .max(1024)
-                .refine(
-                  (value) => isAbsolute(value),
-                  'acp.isolation.extraReadRoots must be absolute'
-                )
+                .refine((value) => isAbsolute(value), 'acp.isolation.extraReadRoots 必须是绝对路径')
             )
             .max(16)
             .default([]),
@@ -981,7 +965,7 @@ export const configSchema = z.strictObject({
                 .max(1024)
                 .refine(
                   (value) => isAbsolute(value),
-                  'acp.isolation.extraWriteRoots must be absolute'
+                  'acp.isolation.extraWriteRoots 必须是绝对路径'
                 )
             )
             .max(16)
@@ -1041,7 +1025,7 @@ export const configSchema = z.strictObject({
               return typeof secret === 'string' && secret.length > 0;
             })
           );
-        }, 'acp.isolation.credentials must supply a non-empty value for every credentialRef and no extras')
+        }, 'acp.isolation.credentials 必须为每个 credentialRef 提供非空值且不得包含多余项')
         .nullable()
         .default(null),
       /** Approved external ACP agents the client role may spawn. */
@@ -1054,13 +1038,13 @@ export const configSchema = z.strictObject({
               .string()
               .min(1)
               .max(1024)
-              .refine((value) => isAbsolute(value), 'acp.peers.command must be an absolute path'),
+              .refine((value) => isAbsolute(value), 'acp.peers.command 必须是绝对路径'),
             args: z.array(z.string().max(1024)).max(64).default([]),
             cwd: z
               .string()
               .min(1)
               .max(1024)
-              .refine((value) => isAbsolute(value), 'acp.peers.cwd must be absolute')
+              .refine((value) => isAbsolute(value), 'acp.peers.cwd 必须是绝对路径')
               .optional(),
             env: z.record(z.string().min(1).max(128), z.string()).default({}),
             trust: z.enum(['first-party', 'untrusted']).default('untrusted')
@@ -1221,7 +1205,7 @@ export const configSchema = z.strictObject({
             !url.search &&
             (url.pathname === '/' || url.pathname === '')
           );
-        }, 'Expected an HTTP(S) proxy origin')
+        }, '期望 HTTP(S) 代理来源')
         .optional(),
       noProxy: z.string().default(''),
       dnsServers: z
@@ -1265,14 +1249,14 @@ export const configSchema = z.strictObject({
                     url.protocol === 'http:' &&
                     url.origin === value
                   );
-                }, 'Development aliases must be exact loopback HTTP origins')
+                }, '开发别名必须是精确的回环 HTTP 来源')
             )
             .default([]),
           upstream: z
             .string()
             .refine(
               (v) => /^http:\/\/[^\s]+$/.test(v) && !v.endsWith('/'),
-              'dev.ui.upstream must be an http:// URL without a trailing slash'
+              'dev.ui.upstream 必须是不带末尾斜杠的 http:// URL'
             )
         })
         .nullable()
@@ -1314,7 +1298,7 @@ export const configSchema = z.strictObject({
         .trim()
         .min(1)
         .max(1024)
-        .refine(isAbsolute, 'personal.dataRoot must be an absolute path'),
+        .refine(isAbsolute, 'personal.dataRoot 必须是绝对路径'),
       /**
        * Default project workspace root (feat/project-default-workspace).
        * When set, every auto-created project workspace is placed directly
@@ -1327,7 +1311,7 @@ export const configSchema = z.strictObject({
         .trim()
         .min(1)
         .max(1024)
-        .refine(isAbsolute, 'personal.workspaceRoot must be an absolute path')
+        .refine(isAbsolute, 'personal.workspaceRoot 必须是绝对路径')
         .optional(),
       /**
        * L1 threshold (D: preference) for the workspace root ladder, in bytes.
@@ -1366,7 +1350,7 @@ export const configSchema = z.strictObject({
             policy.minFreeFloorBytes === undefined ||
             policy.minFreeCeilingBytes === undefined ||
             policy.minFreeFloorBytes <= policy.minFreeCeilingBytes,
-          'personal.diskPolicy.minFreeFloorBytes must not exceed minFreeCeilingBytes'
+          'personal.diskPolicy.minFreeFloorBytes 不能超过 minFreeCeilingBytes'
         )
         .optional(),
       /** Optional user profile for native Codex skill discovery (equivalent to CODEX_HOME). */
@@ -1377,12 +1361,9 @@ export const configSchema = z.strictObject({
         .strictObject({
           codex: z
             .strictObject({
-              executable: z.string().min(1).refine(isAbsolute, 'absolute executable required'),
-              home: z.string().min(1).refine(isAbsolute, 'absolute dedicated profile required'),
-              workspaceRoot: z
-                .string()
-                .min(1)
-                .refine(isAbsolute, 'absolute workspace root required'),
+              executable: z.string().min(1).refine(isAbsolute, '需要绝对可执行文件路径'),
+              home: z.string().min(1).refine(isAbsolute, '需要绝对专用配置目录路径'),
+              workspaceRoot: z.string().min(1).refine(isAbsolute, '需要绝对工作区根目录路径'),
               model: z.string().min(1).max(256).optional(),
               writable: z.boolean().default(false),
               timeoutMs: z.number().int().min(1000).max(600_000).default(180_000)
@@ -1391,12 +1372,9 @@ export const configSchema = z.strictObject({
             .optional(),
           claudeCode: z
             .strictObject({
-              executable: z.string().min(1).refine(isAbsolute, 'absolute executable required'),
-              home: z.string().min(1).refine(isAbsolute, 'absolute dedicated profile required'),
-              workspaceRoot: z
-                .string()
-                .min(1)
-                .refine(isAbsolute, 'absolute workspace root required'),
+              executable: z.string().min(1).refine(isAbsolute, '需要绝对可执行文件路径'),
+              home: z.string().min(1).refine(isAbsolute, '需要绝对专用配置目录路径'),
+              workspaceRoot: z.string().min(1).refine(isAbsolute, '需要绝对工作区根目录路径'),
               model: z.string().min(1).max(256).optional(),
               writable: z.boolean().default(false),
               timeoutMs: z.number().int().min(1000).max(600_000).default(180_000)
@@ -1423,12 +1401,9 @@ export const configSchema = z.strictObject({
             .optional(),
           opencode: z
             .strictObject({
-              executable: z.string().min(1).refine(isAbsolute, 'absolute executable required'),
-              home: z.string().min(1).refine(isAbsolute, 'absolute dedicated profile required'),
-              workspaceRoot: z
-                .string()
-                .min(1)
-                .refine(isAbsolute, 'absolute workspace root required'),
+              executable: z.string().min(1).refine(isAbsolute, '需要绝对可执行文件路径'),
+              home: z.string().min(1).refine(isAbsolute, '需要绝对专用配置目录路径'),
+              workspaceRoot: z.string().min(1).refine(isAbsolute, '需要绝对工作区根目录路径'),
               model: z.string().min(1).max(256).optional(),
               writable: z.boolean().default(false),
               egressHosts: z
@@ -1447,7 +1422,7 @@ export const configSchema = z.strictObject({
                         !url.search &&
                         !url.hash
                       );
-                    }, 'HTTP(S) origins required')
+                    }, '需要 HTTP(S) 来源')
                 )
                 .max(16)
                 .default([]),
@@ -1482,7 +1457,7 @@ export const configSchema = z.strictObject({
             parsed.username === '' &&
             parsed.password === ''
           );
-        }, 'personal.cloudOrigin must be an http(s) origin (scheme://host[:port]; no path, query, or credentials)')
+        }, 'personal.cloudOrigin 必须是 http(s) 来源（scheme://host[:port]；不含路径、查询或凭据）')
         .optional(),
       /**
        * Outbound HTTP(S) proxy for public model-provider calls on a headless
@@ -1509,7 +1484,7 @@ export const configSchema = z.strictObject({
                 parsed.username === '' &&
                 parsed.password === ''
               );
-            }, 'personal.proxy.url must be an http(s) origin (scheme://host[:port]; no path, query, or credentials)'),
+            }, 'personal.proxy.url 必须是 http(s) 来源（scheme://host[:port]；不含路径、查询或凭据）'),
           /** Comma/space separated suffix rules; `*` bypasses the proxy for all. */
           noProxy: z.string().trim().max(4096).default('')
         })
@@ -1529,10 +1504,10 @@ export type DatabaseConfig = NonNullable<AppConfig['database']>;
 export function configurationDeprecations(config: AppConfig): string[] {
   const warnings: string[] = [];
   if (config.identity.mode === 'local-default')
-    warnings.push('identity.mode is deprecated. The trusted host selects the identity mode.');
+    warnings.push('identity.mode 已弃用。身份模式由受信任宿主选择。');
   if (config.identity.legacyPasswordPepper !== undefined)
     warnings.push(
-      'identity.legacyPasswordPepper is retained for recovery only and is not used by current password verification; migrate historical credentials explicitly.'
+      'identity.legacyPasswordPepper 仅为恢复保留，不用于当前密码校验；请显式迁移历史凭据。'
     );
   return warnings;
 }
@@ -1596,7 +1571,7 @@ function upgradeRetiredHostAdapters(value: unknown): unknown {
       continue;
     if (value.knowledgeSubscription !== undefined) continue; // Explicit Bundle settings take precedence.
     if (settings !== undefined)
-      throw Error('Ambiguous knowledge-subscription registrations in mcp.executables');
+      throw Error('mcp.executables 中存在重复的 knowledge-subscription 注册');
     const capabilities = adapter.capabilities;
     const required = [
       'model.chat',

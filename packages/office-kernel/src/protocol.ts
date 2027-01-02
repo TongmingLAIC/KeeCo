@@ -544,10 +544,7 @@ export function validateTableCells(cells: unknown, rows: number, columns: number
         row.some((value) => typeof value !== 'string')
     )
   )
-    throw new OfficeError(
-      'operationInvalid',
-      'Slide table cells must match its row and column counts.'
-    );
+    throw new OfficeError('operationInvalid', '幻灯片表格单元格必须与其行数和列数一致。');
 }
 
 export interface ApplyThemeCommand {

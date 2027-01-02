@@ -539,7 +539,7 @@ it('a neighboring Cordis entry cannot bind a tool from a preloaded Bundle', asyn
         plugin: {
           inject: ['tools'],
           apply(neighborCtx) {
-            expect(() => neighborCtx.tools.bind(operation.id, () => 0)).toThrow(/calling Bundle/);
+            expect(() => neighborCtx.tools.bind(operation.id, () => 0)).toThrow(/调用方 Bundle/);
           }
         }
       }
@@ -1125,7 +1125,7 @@ it('checks required native service and session registrations on the owning inser
       ...declared,
       capabilities: [{ ...declared.capabilities[0]!, operation: 'missing' }]
     };
-    expect(() => composition.verifyCapabilities(['kit'], missing)).toThrow(/Missing owned/);
+    expect(() => composition.verifyCapabilities(['kit'], missing)).toThrow(/缺少归属的/);
   } finally {
     await composition.dispose();
     await ctx.fiber.dispose();

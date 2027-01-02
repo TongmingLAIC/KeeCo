@@ -1012,7 +1012,7 @@ describe('asr outbound dialers over a local ws server', () => {
     const { dialOpenAICompatible } = await import('@keeco/asr');
     await expect(
       dialOpenAICompatible({ baseUrl: 'https://api.example.com', apiKey: 'k' })
-    ).rejects.toThrow('baseUrl must be a ws:// or wss:// URL');
+    ).rejects.toThrow('baseUrl 必须是 ws:// 或 wss:// URL');
   });
 
   it('parsers return error events instead of throwing on null, non-object, or malformed JSON payloads', () => {

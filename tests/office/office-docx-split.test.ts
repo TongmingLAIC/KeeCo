@@ -158,7 +158,7 @@ it('rejects stale text, invalid offsets, grapheme splits and page breaks inside 
   )!;
   expect(() =>
     engine.apply(table, [{ ...split, blockId: cell.blockId, start: 0, expectedText: '' }])
-  ).toThrow(/table/);
+  ).toThrow(/表格/);
 });
 
 it('supports empty self-closing paragraphs and the normal style after a completed heading', () => {

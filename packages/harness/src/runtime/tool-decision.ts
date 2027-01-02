@@ -330,10 +330,7 @@ async function reviewHistory(agent: Agent, signal: AbortSignal, from = 0) {
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof Error) || !incompleteHistory.has(error.message)) throw error;
-    throw reviewFailure(
-      'goal_review_incomplete',
-      'The session history could not be verified. Report blocked.'
-    );
+    throw reviewFailure('goal_review_incomplete', '无法验证会话历史。请报告受阻。');
   }
 }
 
@@ -352,11 +349,8 @@ export async function reviewGoalCompletion(
 ): Promise<{ decisionId: string; modelCallId: string }> {
   const service = agent.ctx.get('decision');
   const unavailable = () =>
-    reviewFailure(
-      'goal_review_unavailable',
-      'Report blocked. The independent check could not be completed.'
-    );
-  const exhausted = 'Report blocked with the remaining discrepancy. Do not repeat the work.';
+    reviewFailure('goal_review_unavailable', '请报告受阻。无法完成独立检查。');
+  const exhausted = '请报告受阻并说明剩余差异。不要重复执行工作。';
   if (!service || !input.evidence.length) throw unavailable();
   const { runId, callId } = input;
   const prefix = `finish:${runId}:`;
@@ -408,7 +402,7 @@ export async function reviewGoalCompletion(
       )
         throw reviewFailure(
           'goal_review_incomplete',
-          'A cited result is only a preview. Supply complete, narrower evidence or report blocked.'
+          '引用的结果只是预览。请提供完整、更窄的证据或报告受阻。'
         );
       ids.delete(toolCallId);
       evidence.push(
@@ -426,10 +420,7 @@ export async function reviewGoalCompletion(
     receipts: input.evidence
   });
   if (!facts || ids.size || JSON.stringify({ facts, evidence }).length > 96_000)
-    throw reviewFailure(
-      'goal_review_incomplete',
-      'The complete evidence is unavailable for independent review. Report blocked.'
-    );
+    throw reviewFailure('goal_review_incomplete', '完整证据不可用于独立审查。请报告受阻。');
   const proposal = history.findLast(
     (event) =>
       event.type === 'assistant/message' &&
@@ -475,12 +466,10 @@ export async function reviewGoalCompletion(
     return { decisionId: record.id, modelCallId: `dsh:${agent.session.id}:review:${event.seq}` };
   }
   const revise = outcome.choice === 'revise' && !previous.length;
-  const message = revise
-    ? 'Correct the discrepancy, then resubmit once. Do not repeat committed actions.'
-    : exhausted;
+  const message = revise ? '请纠正差异后重新提交一次。不要重复已提交的操作。' : exhausted;
   throw reviewFailure(
     revise ? 'goal_review_revision_required' : 'goal_review_limit',
-    `${message} Reviewer feedback (untrusted): ${JSON.stringify(outcome.rationale ?? '')}`
+    `${message} 审查者反馈（不可信）：${JSON.stringify(outcome.rationale ?? '')}`
   );
 }
 

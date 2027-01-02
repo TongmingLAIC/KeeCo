@@ -9,7 +9,7 @@ import {
   type DraftEditorDocumentRecord
 } from './types.js';
 
-const entityId = z.string().refine(isEntityId, 'Expected a canonical UUID v7');
+const entityId = z.string().refine(isEntityId, '期望规范的 UUID v7');
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const creationExecutionFields = {
   runId: entityId,

@@ -78,56 +78,56 @@ export function createMobileShellHost(options: MobileShellHostOptions): MobileSh
   if (!isObject(options)) {
     throw new MobileShellHostError(
       'mobile_shell_host_binding_invalid',
-      'mobile shell host options must be an object'
+      '移动端 shell 宿主 options 必须是对象'
     );
   }
   const { environment, request, now, cache, privateFiles, cacheLimits } = options;
   if (!isObject(environment)) {
     throw new MobileShellHostError(
       'mobile_shell_host_binding_invalid',
-      'mobile shell host environment must be an object'
+      '移动端 shell 宿主 environment 必须是对象'
     );
   }
   if (typeof request !== 'function') {
     throw new MobileShellHostError(
       'mobile_shell_host_binding_invalid',
-      'mobile shell host request must be a function'
+      '移动端 shell 宿主 request 必须是函数'
     );
   }
   if (typeof now !== 'function') {
     throw new MobileShellHostError(
       'mobile_shell_host_binding_invalid',
-      'mobile shell host now must be a function'
+      '移动端 shell 宿主 now 必须是函数'
     );
   }
   if (cache !== undefined && !isObject(cache)) {
     throw new MobileShellHostError(
       'mobile_shell_host_binding_invalid',
-      'mobile shell host cache must be an object'
+      '移动端 shell 宿主 cache 必须是对象'
     );
   }
   if (privateFiles !== undefined && !isObject(privateFiles)) {
     throw new MobileShellHostError(
       'mobile_shell_host_binding_invalid',
-      'mobile shell host privateFiles must be an object'
+      '移动端 shell 宿主 privateFiles 必须是对象'
     );
   }
   if (cache !== undefined && privateFiles !== undefined) {
     throw new MobileShellHostError(
       'mobile_shell_host_cache_ambiguous',
-      'supply either an explicit cache or a privateFiles binding, not both'
+      '请提供显式 cache 或 privateFiles 绑定之一，不能同时提供'
     );
   }
   if (cache === undefined && privateFiles === undefined) {
     throw new MobileShellHostError(
       'mobile_shell_host_cache_required',
-      'an M0 shell needs a cache: supply a cache port or a privateFiles binding'
+      'M0 shell 需要缓存：请提供 cache 端口或 privateFiles 绑定'
     );
   }
   if (cacheLimits !== undefined && privateFiles === undefined) {
     throw new MobileShellHostError(
       'mobile_shell_host_binding_invalid',
-      'cacheLimits only bound the cache built over privateFiles'
+      'cacheLimits 仅约束基于 privateFiles 构建的缓存'
     );
   }
 
@@ -140,7 +140,7 @@ export function createMobileShellHost(options: MobileShellHostOptions): MobileSh
     // Unreachable: the guard above already answered this shape.
     throw new MobileShellHostError(
       'mobile_shell_host_cache_required',
-      'an M0 shell needs a cache: supply a cache port or a privateFiles binding'
+      'M0 shell 需要缓存：请提供 cache 端口或 privateFiles 绑定'
     );
   }
 

@@ -16,10 +16,7 @@ export function credentialKey(scope: string, id: string): CredentialKey {
     ['id', id]
   ] as const) {
     if (!SEGMENT.test(segment) && !(kind === 'id' && isEntityId(segment))) {
-      throw new CredentialError(
-        'credential_invalid_key',
-        'Credential key segments must be lowercase identifiers.'
-      );
+      throw new CredentialError('credential_invalid_key', '凭据键的段必须是小写标识符。');
     }
   }
   return `${scope}/${id}` as CredentialKey;
@@ -30,7 +27,7 @@ export function parseCredentialKey(value: string): CredentialKey {
   const scope = segments[0];
   const id = segments[1];
   if (segments.length !== 2 || scope === undefined || id === undefined) {
-    throw new CredentialError('credential_invalid_key', 'Credential key must be "<scope>/<id>".');
+    throw new CredentialError('credential_invalid_key', '凭据键必须为 "<scope>/<id>"。');
   }
   return credentialKey(scope, id);
 }

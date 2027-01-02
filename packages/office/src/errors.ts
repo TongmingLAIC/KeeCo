@@ -70,7 +70,7 @@ export const invalidRequest = (message = 'office: 请求无效'): OfficeServiceE
 export const notFound = (message = 'office: 未找到文档或方案'): OfficeServiceError =>
   new OfficeServiceError('not_found', message);
 export const OFFICE_WRITE_CONFLICT =
-  'Office version conflict. This write was not saved. Inspect the same documentId without targetVersion. Preserve concurrent edits and use the returned version and digest as baseVersion and baseDigest to transact only the missing changes. Do not recreate the document or replay the stale write.';
+  'Office 版本冲突。此次写入未保存。请不带 targetVersion 检查同一 documentId。保留并发编辑，并使用返回的 version 和 digest 作为 baseVersion 和 baseDigest，仅事务性地提交缺失的更改。不要重新创建文档或重放过期的写入。';
 export const conflict = (message = 'office: 文档变更冲突'): OfficeServiceError =>
   new OfficeServiceError('version_conflict', message);
 export const idempotencyConflict = (): OfficeServiceError =>
@@ -80,7 +80,7 @@ export const reviewScope = (message = 'office：操作超出人工审阅范围�
 export const operationUnsupported = (operation: string, format: string): OfficeServiceError =>
   new OfficeServiceError(
     'unsupported_feature',
-    `operation "${operation}" is not supported for format "${format}" yet (pending P14-5c)`,
+    `格式 "${format}" 尚不支持操作 "${operation}"（待 P14-5c）`,
     { operation, format }
   );
 

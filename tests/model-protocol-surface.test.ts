@@ -245,7 +245,7 @@ describe('media and embeddings stay native-only rows', () => {
         upstreamProtocol: 'openai.embeddings',
         body: { model: 'm', input: 'hello', stream: true }
       })
-    ).toThrow(/does not support streaming/);
+    ).toThrow(/不支持流式传输/);
   });
 
   it('never translates a media protocol onto a language protocol', () => {

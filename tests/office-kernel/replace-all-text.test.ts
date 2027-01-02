@@ -142,7 +142,7 @@ test('PPTX bulk replacement rejects count mismatch and unsafe grapheme splits wi
       ],
       testHost
     )
-  ).toThrow(/expected number/);
+  ).toThrow(/精确匹配数量与期望不符/);
   const unsafe = searchDeckText(opened.model, 'a', undefined, title.elementId);
   expect(unsafe.matchCount).toBe(3);
   expect(unsafe.locations.at(-1)!.replaceable).toBe(false);
@@ -160,7 +160,7 @@ test('PPTX bulk replacement rejects count mismatch and unsafe grapheme splits wi
       ],
       testHost
     )
-  ).toThrow(/safely editable/);
+  ).toThrow(/不是可安全编辑的富文本/);
   expect(
     inspectDocument(opened).slides[0]!.elements.find(
       (element) => element.elementId === title.elementId
@@ -226,5 +226,5 @@ test('PPTX search does not mark an unknown nested text mapping as replaceable', 
       testHost
     )
   );
-  expect((error as Error).message).toMatch(/safely editable/);
+  expect((error as Error).message).toMatch(/不是可安全编辑的富文本/);
 });

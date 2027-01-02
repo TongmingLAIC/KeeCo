@@ -73,7 +73,7 @@ export class EntryGroup {
     const errors = results.flatMap((result) =>
       result.status === 'rejected' ? [result.reason] : []
     );
-    if (errors.length) throw new AggregateError(errors, 'Loader group update failed');
+    if (errors.length) throw new AggregateError(errors, 'Loader 分组更新失败');
   }
 
   async stop() {
@@ -86,7 +86,7 @@ export class EntryGroup {
     const errors = results.flatMap((result) =>
       result.status === 'rejected' ? [result.reason] : []
     );
-    if (errors.length) throw new AggregateError(errors, 'Loader group cleanup failed');
+    if (errors.length) throw new AggregateError(errors, 'Loader 分组清理失败');
   }
 }
 

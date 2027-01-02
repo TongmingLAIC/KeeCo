@@ -96,12 +96,11 @@ export function validateAsrProviderConfig(
 ): void {
   for (const field of asrRequiredFields(provider)) {
     if ((config[field] ?? '').trim() === '')
-      throw new AsrConfigError(provider, field, 'required field is empty');
+      throw new AsrConfigError(provider, field, '必填字段为空');
   }
   const allowed = asrAllowedFields(provider);
   for (const field of Object.keys(config)) {
-    if (!allowed.includes(field))
-      throw new AsrConfigError(provider, field, 'unknown field for provider');
+    if (!allowed.includes(field)) throw new AsrConfigError(provider, field, '提供方不支持的字段');
   }
 }
 

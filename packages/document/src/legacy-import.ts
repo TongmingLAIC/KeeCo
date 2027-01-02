@@ -45,10 +45,7 @@ const VERSION = 'document-history/v1';
 
 function schemaIdent(value: string, role: 'source' | 'target'): string {
   if (!IDENT.test(value)) {
-    throw new LegacyDocumentImportError(
-      'invalid_schema',
-      `${role} schema is not a safe SQL identifier`
-    );
+    throw new LegacyDocumentImportError('invalid_schema', `${role} schema 不是安全的 SQL 标识符`);
   }
   return `"${value}"`;
 }
@@ -57,15 +54,12 @@ function validateOptions(options: LegacyDocumentImportOptions): void {
   schemaIdent(options.sourceSchema, 'source');
   schemaIdent(options.targetSchema, 'target');
   if (options.sourceSchema === options.targetSchema || options.targetSchema === 'public') {
-    throw new LegacyDocumentImportError(
-      'invalid_schema',
-      'source and target must be distinct; target cannot be public'
-    );
+    throw new LegacyDocumentImportError('invalid_schema', '源与目标必须不同；目标不能是 public');
   }
   if (options.mode === 'apply' && !/^[a-f0-9]{64}$/.test(options.planDigest ?? '')) {
     throw new LegacyDocumentImportError(
       'plan_digest_required',
-      'apply requires a reviewed dry-run plan digest'
+      'apply 需要已审核的 dry-run 计划摘要'
     );
   }
   if (options.mode !== 'apply' && options.planDigest !== undefined) {
@@ -171,7 +165,7 @@ async function sourceFingerprint(
       if (fields[7] !== fields[8]) {
         throw new LegacyDocumentImportError(
           'invalid_source_digest',
-          'a historical document revision digest does not match its bytes'
+          '历史文档修订摘要与其字节不匹配'
         );
       }
     }
@@ -259,7 +253,7 @@ export async function importLegacyDocumentHistory(
       if (unsafe.unmapped > 0 || unsafe.collisions > 0) {
         throw new LegacyDocumentImportError(
           'unsafe_mapping',
-          `${table}: ${unsafe.unmapped} unmapped rows and ${unsafe.collisions} projected-key collisions`
+          `${table}: ${unsafe.unmapped} 行未映射，${unsafe.collisions} 个投影键冲突`
         );
       }
       sourceCounts[table] = await sourceFingerprint(client, table, source, target, hash);
@@ -267,7 +261,7 @@ export async function importLegacyDocumentHistory(
       if (existing.conflicts > 0) {
         throw new LegacyDocumentImportError(
           'target_conflict',
-          `${table}: ${existing.conflicts} target rows differ from source`
+          `${table}: ${existing.conflicts} 行目标数据与源不同`
         );
       }
       alreadyPresent[table] = existing.present;
@@ -283,7 +277,7 @@ export async function importLegacyDocumentHistory(
     if (mode === 'apply' && planDigest !== options.planDigest) {
       throw new LegacyDocumentImportError(
         'plan_changed',
-        'source, identity mapping, or target overlap changed since dry-run'
+        '自 dry-run 以来来源、身份映射或目标重叠已变化'
       );
     }
     const written = emptyCounts();
@@ -296,10 +290,7 @@ export async function importLegacyDocumentHistory(
       for (const table of TABLES) {
         const result = await overlap(client, table, source, target);
         if (result.conflicts > 0 || result.present !== sourceCounts[table]) {
-          throw new LegacyDocumentImportError(
-            'reconcile_failed',
-            `${table}: target verification failed`
-          );
+          throw new LegacyDocumentImportError('reconcile_failed', `${table}: 目标校验失败`);
         }
         verified[table] = result.present;
       }

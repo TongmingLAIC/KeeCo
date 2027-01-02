@@ -15,10 +15,7 @@ export class InMemoryCredentialStore implements CredentialStore {
     _key: CredentialKey,
     _payload: unknown
   ): Promise<PreparedCredentialRecord> {
-    throw new CredentialError(
-      'credential_readonly',
-      'Atomic durable publication requires an encrypted credential store.'
-    );
+    throw new CredentialError('credential_readonly', '原子持久化发布需要加密凭据存储。');
   }
   private readonly records = new Map<
     string,

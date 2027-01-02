@@ -325,18 +325,14 @@ function normalizeScalarNode(node: Scalar, pointer: string): NormValue {
     case 'float':
       return resolved.value as number;
     default:
-      issue(
-        'PackageManifestMalformed',
-        pointer,
-        'implicit timestamps and custom YAML tags are forbidden'
-      );
+      issue('PackageManifestMalformed', pointer, '禁止隐式时间戳与自定义 YAML 标签');
   }
 }
 
 function normalizeNode(node: unknown, pointer: string): NormValue {
   if (node === null || node === undefined) return null;
   if (isAlias(node)) {
-    issue('PackageManifestAliasForbidden', pointer, 'YAML aliases and anchors are forbidden');
+    issue('PackageManifestAliasForbidden', pointer, '禁止 YAML 别名与锚点');
   }
   if (isMap(node)) {
     const map = node as YAMLMap;
@@ -344,7 +340,7 @@ function normalizeNode(node: unknown, pointer: string): NormValue {
     for (const pair of map.items) {
       const keyNode = pair.key;
       if (!isScalar(keyNode)) {
-        issue('PackageManifestMalformed', pointer, 'mapping keys must be non-empty strings');
+        issue('PackageManifestMalformed', pointer, '映射键必须是非空字符串');
       }
       const keyRaw =
         typeof keyNode.value === 'string' ? keyNode.value : String(keyNode.value ?? '');
@@ -352,15 +348,15 @@ function normalizeNode(node: unknown, pointer: string): NormValue {
       const keyTag = typeof keyNode.tag === 'string' ? keyNode.tag : '';
       const resolvedKey = resolveScalar(keyRaw, keyTag, keyQuoted);
       if (resolvedKey.tag !== 'str' || (resolvedKey.value as string).trim() === '') {
-        issue('PackageManifestMalformed', pointer, 'mapping keys must be non-empty strings');
+        issue('PackageManifestMalformed', pointer, '映射键必须是非空字符串');
       }
       const key = resolvedKey.value as string;
       const childPointer = `${pointer}/${escapePointer(key)}`;
       if (key === '<<') {
-        issue('PackageManifestAliasForbidden', childPointer, 'YAML merge keys are forbidden');
+        issue('PackageManifestAliasForbidden', childPointer, '禁止 YAML 合并键');
       }
       if (Object.hasOwn(result, key)) {
-        issue('PackageManifestDuplicateField', childPointer, 'field is declared more than once');
+        issue('PackageManifestDuplicateField', childPointer, '字段被重复声明');
       }
       result[key] = normalizeNode(pair.value, childPointer);
     }
@@ -377,7 +373,7 @@ function normalizeNode(node: unknown, pointer: string): NormValue {
   if (isScalar(node)) {
     return normalizeScalarNode(node as Scalar, pointer);
   }
-  issue('PackageManifestMalformed', pointer, 'unsupported YAML node');
+  issue('PackageManifestMalformed', pointer, '不支持的 YAML 节点');
 }
 
 // ---------------------------------------------------------------------------
@@ -402,7 +398,7 @@ function canonicalize(value: NormValue): string {
   if (typeof value === 'bigint') return value.toString(10);
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) {
-      issue('PackageManifestMalformed', '/', 'manifest cannot be canonicalized');
+      issue('PackageManifestMalformed', '/', '清单无法规范化');
     }
     return JSON.stringify(value);
   }
@@ -2425,31 +2421,31 @@ export interface PackageManifestDocument {
 export type PackageManifestDecodeMode = 'admission' | 'authoring';
 
 function normalizeBody(body: string): { normalized: NormValue; canonical: string } {
-  if (body.length === 0) issue('PackageManifestMalformed', '/', 'manifest is empty');
+  if (body.length === 0) issue('PackageManifestMalformed', '/', '清单为空');
   if (textEncoder.encode(body).length > MAX_MANIFEST_BYTES) {
-    issue('PackageManifestTooLarge', '/', 'manifest exceeds 1 MiB');
+    issue('PackageManifestTooLarge', '/', '清单超过 1 MiB');
   }
   let documents: ReturnType<typeof parseAllDocuments>;
   try {
     documents = parseAllDocuments(body, { schema: 'failsafe', uniqueKeys: false });
   } catch {
-    issue('PackageManifestMalformed', '/', 'manifest is not valid JSON or YAML');
+    issue('PackageManifestMalformed', '/', '清单不是有效的 JSON 或 YAML');
   }
   const documentList = documents;
   const first = documentList[0];
   if (!first || first.errors.length > 0) {
-    issue('PackageManifestMalformed', '/', 'manifest is not valid JSON or YAML');
+    issue('PackageManifestMalformed', '/', '清单不是有效的 JSON 或 YAML');
   }
   for (const extra of documentList.slice(1)) {
     if (extra.errors.length > 0) {
-      issue('PackageManifestMalformed', '/', 'manifest has an invalid trailing document');
+      issue('PackageManifestMalformed', '/', '清单包含无效的尾随文档');
     }
     if (extra.contents !== null && isNode(extra.contents)) {
-      issue('PackageManifestMalformed', '/', 'exactly one manifest document is allowed');
+      issue('PackageManifestMalformed', '/', '清单只允许包含一个文档');
     }
   }
   if (first!.contents === null || first!.contents === undefined) {
-    issue('PackageManifestMalformed', '/', 'manifest root is missing');
+    issue('PackageManifestMalformed', '/', '清单缺少根节点');
   }
   const normalized = normalizeNode(first!.contents, '');
   return { normalized, canonical: canonicalize(normalized) };

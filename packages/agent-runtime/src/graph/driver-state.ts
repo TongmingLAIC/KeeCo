@@ -254,7 +254,7 @@ export function readGraphNodeReceipt(source: unknown): z.infer<typeof receiptSch
       error instanceof GraphPlanError && error.code === 'graph_plan_budget'
         ? 'graph_state_budget'
         : 'graph_state_invalid',
-      'Graph receipt is malformed or exceeds storage bounds'
+      'Graph 回执格式无效或超出存储上限'
     );
   }
 }

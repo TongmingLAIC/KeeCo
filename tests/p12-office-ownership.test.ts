@@ -287,7 +287,7 @@ describe('P12/B05 — one installation revocation never closes other resources (
     await expect(
       afterUninstall.authorize(requestOf('deployment:keeco.office.office'))
     ).resolves.toBe(true);
-    expect(refusals.join('\n')).toMatch(/not a pinned first-party Office identity/);
+    expect(refusals.join('\n')).toMatch(/已固定的第一方 Office 身份/);
     // Deployment liveness is the one shared-wide switch: a closed host
     // refuses every dispatch — that is a process fact, not a tenant action.
     const closedHost = firstPartyOfficeAuthorizer({
@@ -319,7 +319,7 @@ describe('P12/B05 — one installation revocation never closes other resources (
     await expect(
       authorizer.authorize({ ...request, operation: 'not-an-office-operation' })
     ).resolves.toBe(false);
-    expect(refusals.join('\n')).toMatch(/not an Office operation/);
-    expect(refusals.join('\n')).toMatch(/not a pinned first-party Office identity/);
+    expect(refusals.join('\n')).toMatch(/不是 Office 操作/);
+    expect(refusals.join('\n')).toMatch(/已固定的第一方 Office 身份/);
   });
 });

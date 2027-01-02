@@ -325,7 +325,7 @@ export class CordisNativeCatalog
     )
       throw new AgentPlatformError(
         'plugin_resolution_binding_conflict',
-        'Cordis plugin binding changed before sealing.'
+        'Cordis 插件绑定在封存前发生了变化。'
       );
   }
 }

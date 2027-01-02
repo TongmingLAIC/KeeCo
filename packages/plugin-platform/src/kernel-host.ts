@@ -46,7 +46,7 @@ export interface KernelNotificationTarget {
 
 const notificationOwner = (principal: Principal): OwnerScopeRef => {
   if (principal.kind === 'device' || principal.kind === 'service')
-    throw new KernelRefusal('denied', 'A notification needs a person to receive it.');
+    throw new KernelRefusal('denied', '通知必须有接收人。');
   return principal.scope;
 };
 
@@ -64,8 +64,7 @@ class KernelNotifications implements KernelPort<'notifications'> {
     const prefix = this.prefix(installation);
     return {
       send: async (call, { key, title, body, level = 'info', open }) => {
-        if (!this.target)
-          throw new KernelRefusal('unavailable', 'Notifications have no store here.');
+        if (!this.target) throw new KernelRefusal('unavailable', '此宿主没有通知存储。');
         if (this.transactions.of(call)) throw new TypeError('通知必须在其所报告的事务之后发送。');
         if (open && !/^\/(?!\/)/.test(open.route))
           throw new TypeError('通知用于打开此应用的页面。');

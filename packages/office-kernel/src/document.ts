@@ -466,21 +466,21 @@ function projectDocument(
 ): DocumentModel {
   const packageRels = parts.get(PACKAGE_RELS);
   if (!packageRels) {
-    throw new OfficeError('packageInvalid', 'Package relationships are missing.');
+    throw new OfficeError('packageInvalid', '缺少包关系。');
   }
   const office = readRelationships(packageRels).find((item) => item.type === OFFICE_DOCUMENT);
   if (!office) {
-    throw new OfficeError('packageInvalid', 'Package has no officeDocument relationship.');
+    throw new OfficeError('packageInvalid', '包没有 officeDocument 关系。');
   }
   const presentationName = joinPart('', office.target);
   const presentationBytes = parts.get(presentationName);
   if (!presentationBytes) {
-    throw new OfficeError('packageInvalid', `Missing presentation part ${presentationName}.`);
+    throw new OfficeError('packageInvalid', `缺少演示文稿部件 ${presentationName}。`);
   }
   const presentation = parseXml(presentationBytes);
   const presentationRels = parts.get(relsPath(presentationName));
   if (!presentationRels) {
-    throw new OfficeError('packageInvalid', 'Presentation relationships are missing.');
+    throw new OfficeError('packageInvalid', '缺少演示文稿关系。');
   }
   const rels = readRelationships(presentationRels);
   const sldSz = elementsByNs(presentation, NS.presentation, 'sldSz')[0];
@@ -491,12 +491,12 @@ function projectDocument(
     const rId = attr(item, 'id', NS.relationships) ?? attr(item, 'id') ?? '';
     const rel = rels.find((candidate) => candidate.id === rId && candidate.type === SLIDE_REL);
     if (!rel) {
-      throw new OfficeError('packageInvalid', `Slide relationship ${rId} is missing.`);
+      throw new OfficeError('packageInvalid', `缺少幻灯片关系 ${rId}。`);
     }
     const partName = joinPart(presentationName, rel.target);
     const slideBytes = parts.get(partName);
     if (!slideBytes) {
-      throw new OfficeError('packageInvalid', `Missing slide part ${partName}.`);
+      throw new OfficeError('packageInvalid', `缺少幻灯片部件 ${partName}。`);
     }
     slides.push(
       projectSlide(
@@ -952,14 +952,10 @@ function mergeImpact(left: ImpactReport, right: ImpactReport): ImpactReport {
 
 function requireShape(element: ElementModel): void {
   if (element.kind !== 'shape' || element.capability !== 'editableVerified') {
-    throw new OfficeError(
-      'unsupportedFeature',
-      `Element ${element.elementId} is not editable rich text.`,
-      {
-        kind: element.kind,
-        capability: element.capability
-      }
-    );
+    throw new OfficeError('unsupportedFeature', `元素 ${element.elementId} 不是可编辑的富文本。`, {
+      kind: element.kind,
+      capability: element.capability
+    });
   }
 }
 
@@ -977,7 +973,7 @@ function findTxBody(root: XmlElement, element: ElementModel): XmlElement {
       directChildren(match, NS.drawing, 'txBody')[0])
     : undefined;
   if (!txBody) {
-    throw new OfficeError('targetMissing', `Text body for ${element.elementId} was not found.`);
+    throw new OfficeError('targetMissing', `未找到 ${element.elementId} 的正文。`);
   }
   return txBody;
 }
@@ -993,10 +989,7 @@ function applySetTextBody(
   const paragraphs = directChildren(txBody, NS.drawing, 'p');
   const prefix = drawingPrefix(root);
   if (command.stylePolicy === 'preserveRuns' && command.expectedText !== element.text)
-    throw new OfficeError(
-      'textPreconditionFailed',
-      'Text body does not match expectedText. Nothing was saved.'
-    );
+    throw new OfficeError('textPreconditionFailed', '正文与 expectedText 不匹配。未保存任何内容。');
   const inheritStyle =
     command.stylePolicy === 'inheritFirstRun' ||
     (command.stylePolicy === undefined &&
@@ -1092,8 +1085,7 @@ function resolveTextCommand(
   const paragraphs = command.paragraphId
     ? element.paragraphs.filter((item) => item.paragraphId === command.paragraphId)
     : element.paragraphs;
-  if (!paragraphs.length)
-    throw new OfficeError('targetMissing', 'The specified paragraph was not found.');
+  if (!paragraphs.length) throw new OfficeError('targetMissing', '未找到指定的段落。');
   let match: ReplaceTextRangeCommand | undefined;
   for (const paragraph of paragraphs) {
     let offset = 0;
@@ -1103,7 +1095,7 @@ function resolveTextCommand(
       if (match)
         throw new OfficeError(
           'textPreconditionFailed',
-          'Original text is ambiguous inside the selected object. Specify paragraphId or a longer unique expectedText. Nothing was saved.',
+          '所选对象中的原始文本不明确。请指定 paragraphId 或更长的唯一 expectedText。未保存任何内容。',
           { elementId: element.elementId, reason: 'ambiguousText' }
         );
       const startScalar = scalarCount(paragraph.text.slice(0, index));
@@ -1124,7 +1116,7 @@ function resolveTextCommand(
   if (!match)
     throw new OfficeError(
       'textPreconditionFailed',
-      'Original text is absent from the selected object or paragraph. Nothing was saved.',
+      '所选对象或段落中不存在原始文本。未保存任何内容。',
       { elementId: element.elementId, reason: 'textAbsent' }
     );
   return match;
@@ -1141,7 +1133,7 @@ function planDeckReplaceAll(
   if (search.matchCount !== command.expectedMatches) {
     throw new OfficeError(
       'textPreconditionFailed',
-      'The current deck does not have the expected number of exact matches. Nothing was saved.',
+      '当前演示文稿的精确匹配数量与期望不符。未保存任何内容。',
       {
         expectedMatches: command.expectedMatches,
         actualMatches: search.matchCount
@@ -1157,7 +1149,7 @@ function planDeckReplaceAll(
     if (!match.replaceable) {
       throw new OfficeError(
         'unsupportedFeature',
-        'A match is not safely editable rich text. Nothing was saved.',
+        '匹配内容不是可安全编辑的富文本。未保存任何内容。',
         { slideId: match.slideId, elementId: match.elementId, paragraphId: match.paragraphId }
       );
     }
@@ -1208,15 +1200,15 @@ export function searchDeckText(
   if (!find || [...find].length > 256 || /[\r\n]/u.test(find)) {
     throw new OfficeError(
       'operationInvalid',
-      'Search text must be one non-empty paragraph fragment of at most 256 Unicode scalars.'
+      '搜索文本必须是单个非空段落片段，且不超过 256 个 Unicode 标量。'
     );
   }
   const slides = slideId ? model.slides.filter((slide) => slide.slideId === slideId) : model.slides;
-  if (!slides.length) throw new OfficeError('targetMissing', 'The selected slide was not found.');
+  if (!slides.length) throw new OfficeError('targetMissing', '未找到所选幻灯片。');
   if (elementId) {
     const located = findElement(model, elementId);
     if (slideId && located.slide.slideId !== slideId)
-      throw new OfficeError('targetMissing', 'The selected element is outside the selected slide.');
+      throw new OfficeError('targetMissing', '所选元素不在所选幻灯片中。');
   }
   const result: DeckTextSearch = { matchCount: 0, locationsTruncated: false, locations: [] };
   let locationBytes = 0;
@@ -1280,13 +1272,13 @@ function applyReplaceTextRange(
 } {
   requireShape(element);
   if (command.stylePolicy !== 'inheritRangeStart') {
-    throw new OfficeError('operationUnsupported', 'Only inheritRangeStart is implemented in G0.');
+    throw new OfficeError('operationUnsupported', 'G0 中仅实现了 inheritRangeStart。');
   }
   const paragraphIndex = command.paragraphId
     ? element.paragraphs.findIndex((item) => item.paragraphId === command.paragraphId)
     : 0;
   if (paragraphIndex < 0) {
-    throw new OfficeError('targetMissing', 'The specified paragraphId was not found.');
+    throw new OfficeError('targetMissing', '未找到指定的 paragraphId。');
   }
   const text = element.paragraphs[paragraphIndex]?.text ?? '';
   assertGraphemeBoundary(text, command.range.startScalar);
@@ -1295,7 +1287,7 @@ function applyReplaceTextRange(
   if (actual !== command.expectedText) {
     throw new OfficeError(
       'textPreconditionFailed',
-      'Text range does not match expectedText. Nothing was saved.',
+      '文本范围与 expectedText 不匹配。未保存任何内容。',
       {
         elementId: element.elementId,
         paragraphId: element.paragraphs[paragraphIndex]?.paragraphId,
@@ -1306,7 +1298,7 @@ function applyReplaceTextRange(
   }
   const txBody = findTxBody(root, element);
   const paragraph = directChildren(txBody, NS.drawing, 'p')[paragraphIndex];
-  if (!paragraph) throw new OfficeError('targetMissing', 'Paragraph is missing.');
+  if (!paragraph) throw new OfficeError('targetMissing', '缺少段落。');
   const textNodes: XmlElement[] = [];
   const collectTextNodes = (node: XmlElement) => {
     for (const child of node.children) {
@@ -1349,10 +1341,7 @@ function applyReplaceTextRange(
       const breakStart = cursor;
       cursor += 1;
       if (command.range.startScalar < cursor && command.range.endScalar > breakStart)
-        throw new OfficeError(
-          'unsupportedFeature',
-          'Text edits cannot replace a native soft break.'
-        );
+        throw new OfficeError('unsupportedFeature', '文本编辑不能替换原生软换行。');
       continue;
     }
     const nodeText = node.children
@@ -1403,7 +1392,7 @@ function applyReplaceTextRange(
     });
   }
   if (!started) {
-    throw new OfficeError('textPreconditionFailed', 'Text range did not map onto any run.');
+    throw new OfficeError('textPreconditionFailed', '文本范围未映射到任何 run。');
   }
   const impact = emptySet();
   add(impact.readSet, element.elementId, element.partName);
@@ -1441,9 +1430,9 @@ function applySetSoftBreak(
   );
   const paragraphModel = element.paragraphs[paragraphIndex];
   if (!paragraphModel || paragraphModel.text !== command.expectedText)
-    throw new OfficeError('textPreconditionFailed', 'Paragraph text does not match expectedText.');
+    throw new OfficeError('textPreconditionFailed', '段落文本与 expectedText 不匹配。');
   const paragraphNode = directChildren(findTxBody(root, element), NS.drawing, 'p')[paragraphIndex];
-  if (!paragraphNode) throw new OfficeError('targetMissing', 'Paragraph is missing.');
+  if (!paragraphNode) throw new OfficeError('targetMissing', '缺少段落。');
   const raw = (node: XmlElement) => utf8Decode(partBytes.subarray(node.start, node.end));
   const textOfNode = (node: XmlElement) =>
     node.children.map((child) => (child.kind === 'text' ? child.text : '')).join('');
@@ -1466,10 +1455,7 @@ function applySetSoftBreak(
         part.kind === 'element' && part.ns === NS.drawing && !['rPr', 't'].includes(part.localName)
     );
     if (command.action === 'insert' && unsupportedRunChildren)
-      throw new OfficeError(
-        'unsupportedFeature',
-        'A soft break cannot be inserted into a compound native text run.'
-      );
+      throw new OfficeError('unsupportedFeature', '不能将软换行插入复合原生文本 run。');
     const runText = textNodes.map(textOfNode).join('');
     const runEnd = cursor + scalarCount(runText);
     if (command.action === 'insert' && command.offset >= cursor && command.offset <= runEnd) {
@@ -1502,7 +1488,7 @@ function applySetSoftBreak(
       bytes: utf8Encode(`<${prefix}br/>`)
     };
   }
-  if (!patch) throw new OfficeError('textPreconditionFailed', 'Soft break position is absent.');
+  if (!patch) throw new OfficeError('textPreconditionFailed', '缺少软换行位置。');
   const impact = emptySet();
   add(impact.readSet, element.elementId, element.partName);
   add(impact.writeSet, element.elementId, element.partName);
@@ -1640,7 +1626,7 @@ export function applyCommands(
         assertTextFits(element, command);
       const current = parts.get(element.partName);
       if (!current) {
-        throw new OfficeError('targetMissing', `Part ${element.partName} is missing.`);
+        throw new OfficeError('targetMissing', `缺少部件 ${element.partName}。`);
       }
       const root = parseXml(current);
       const applied =
@@ -1654,7 +1640,7 @@ export function applyCommands(
       impact = mergeImpact(impact, applied.impact);
       model = projectDocument(parts, host, opened.sourceDigest);
       if (assertF2(model, [command], allocatedIds, parts, beforeModel) !== 'pass')
-        throw new OfficeError('fidelityViolation', 'Text postcondition failed.');
+        throw new OfficeError('fidelityViolation', '文本后置条件失败。');
       continue;
     }
     const beforeParts = new Set(model.slides.map((slide) => slide.partName));
@@ -1662,13 +1648,12 @@ export function applyCommands(
       applyInsertSlide(parts, model, command);
     } else if (command.type === 'duplicateSlide') {
       const source = model.slides.find((slide) => slide.slideId === command.sourceSlideId);
-      if (!source)
-        throw new OfficeError('targetMissing', `Slide ${command.sourceSlideId} is missing.`);
+      if (!source) throw new OfficeError('targetMissing', `缺少幻灯片 ${command.sourceSlideId}。`);
       for (const elementId of [command.titleElementId, command.bodyElementId]) {
         if (elementId && !source.elements.some((element) => element.elementId === elementId)) {
           throw new OfficeError(
             'targetMissing',
-            `Template element ${elementId} is not on source slide ${command.sourceSlideId}.`
+            `模板元素 ${elementId} 不在源幻灯片 ${command.sourceSlideId} 上。`
           );
         }
       }
@@ -1768,17 +1753,16 @@ export function applyCommands(
     } else if (command.type === 'setSlideTransition') {
       applySetSlideTransition(parts, model, command);
     } else if (command.type === 'setBrandMark') {
-      if (!host.asset)
-        throw new OfficeError('permissionDenied', 'Host has not authorized the brand mark.');
+      if (!host.asset) throw new OfficeError('permissionDenied', '宿主尚未授权品牌标记。');
       applyBrandMark(parts, host.asset(command.assetId));
     } else if (command.type === 'setSlideLayout') {
       const target = model.slides.find((slide) => slide.slideId === command.slideId);
-      if (!target) throw new OfficeError('targetMissing', 'Slide not found.');
+      if (!target) throw new OfficeError('targetMissing', '未找到幻灯片。');
       const unmatched = applySetSlideLayout(parts, target.partName, command.layout);
       if (unmatched.length > 0) allocatedIds['unmatched'] = unmatched.join('\n');
     } else if (command.type === 'rearrangeTheme') {
       if (!isOfficeThemeId(command.theme))
-        throw new OfficeError('operationInvalid', 'Theme is not an Office theme.');
+        throw new OfficeError('operationInvalid', '主题不是 Office 主题。');
       const unmatched = rearrangeThemeParts(parts, command.theme, command.variant, host);
       if (unmatched.length > 0) allocatedIds['unmatched'] = unmatched.join('\n');
     } else if (command.type === 'convertLegacy') {
@@ -1839,10 +1823,7 @@ export function applyCommands(
         slide.elements.some((item) => item.elementId === clone.elementId) ||
         clone.kind !== element.kind
       )
-        throw new OfficeError(
-          'fidelityViolation',
-          'Element was not duplicated beside its prototype.'
-        );
+        throw new OfficeError('fidelityViolation', '元素未在其原型旁复制。');
       allocatedIds[command.clientRef] = clone.elementId;
       commandInverses = [{ type: 'deleteElement', elementId: clone.elementId }];
     }
@@ -1870,7 +1851,7 @@ export function applyCommands(
       if (created) allocatedIds[command.clientRef] = created.elementId;
     }
     if (assertF2(model, [command], allocatedIds, parts, beforeModel) !== 'pass')
-      throw new OfficeError('fidelityViolation', 'Native command postcondition failed.');
+      throw new OfficeError('fidelityViolation', '原生命令后置条件失败。');
     if (command.type === 'insertDrawing') {
       const slide = model.slides.find((item) => item.slideId === command.slideId)!;
       for (const layer of slide.elements.slice(-command.layers.length))
@@ -1940,7 +1921,7 @@ export function applyCommands(
     ]
   };
   if (certificate.status === 'blocked') {
-    throw new OfficeError('fidelityViolation', 'Authorized edit failed F1/F2 validation.', {
+    throw new OfficeError('fidelityViolation', '已授权编辑未通过 F1/F2 校验。', {
       f1,
       f2
     });

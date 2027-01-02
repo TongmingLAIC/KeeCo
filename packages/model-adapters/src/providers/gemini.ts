@@ -69,7 +69,7 @@ function parseGeminiPayload(
         throw new ProviderHttpError(
           'provider_invalid_response',
           200,
-          'model provider returned incomplete tool arguments',
+          '模型提供方返回的工具参数不完整',
           usage
         );
       toolCalls.push({
@@ -80,11 +80,7 @@ function parseGeminiPayload(
     }
   }
   if (!candidate)
-    throw new ProviderHttpError(
-      'provider_invalid_response',
-      200,
-      'model provider response carried no message'
-    );
+    throw new ProviderHttpError('provider_invalid_response', 200, '模型提供方响应不含消息');
   const finishRaw =
     typeof candidate['finishReason'] === 'string'
       ? (candidate['finishReason'] as string)
@@ -144,7 +140,7 @@ async function consumeGeminiSse(
       throw new ProviderHttpError(
         'provider_stream_interrupted',
         200,
-        'model provider did not complete the message',
+        '模型提供方未完成消息',
         usage
       );
     usage = mergeUsage(usage, usageFromUnknown(payload['usageMetadata'], 'gemini'));
@@ -171,7 +167,7 @@ async function consumeGeminiSse(
           throw new ProviderHttpError(
             'provider_invalid_response',
             200,
-            'model provider changed a tool call identity',
+            '模型提供方更改了工具调用标识',
             usage
           );
         continue;

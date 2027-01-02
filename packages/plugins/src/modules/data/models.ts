@@ -110,7 +110,7 @@ export function createDataModels(options: {
     const stop = response as { stop_reason?: string; choices?: { finish_reason?: string }[] };
     if (stop.stop_reason === 'max_tokens' || stop.choices?.[0]?.finish_reason === 'length')
       throw new DataModelResponseError(
-        'model_output_truncated: produce a concise plan covering the complete question, with short exact quotes'
+        'model_output_truncated: 请生成覆盖完整问题的简明计划，并附简短精确引用'
       );
     const text =
       protocol === 'anthropic.messages'
@@ -135,9 +135,7 @@ export function createDataModels(options: {
           .replace(/\s*```$/, '')
       );
     } catch {
-      throw new DataModelResponseError(
-        'model_json_invalid: return only a complete JSON object matching the schema'
-      );
+      throw new DataModelResponseError('model_json_invalid: 只返回符合 schema 的完整 JSON 对象');
     }
   };
   return {

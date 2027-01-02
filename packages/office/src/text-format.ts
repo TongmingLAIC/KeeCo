@@ -33,11 +33,11 @@ interface ReplaceCommand {
   expectedMatches: number;
 }
 
-function invalid(message = 'source document is invalid'): never {
+function invalid(message = '源文档无效'): never {
   throw new OfficeError('operationInvalid', message);
 }
 
-function stale(message = 'source range no longer matches'): never {
+function stale(message = '源范围不再匹配'): never {
   throw new OfficeError('versionConflict', message);
 }
 
@@ -55,23 +55,23 @@ function validText(value: string): boolean {
 }
 
 function decodeUtf16(content: Uint8Array, littleEndian: boolean): string {
-  if (content.length % 2 !== 0) invalid('source has an incomplete UTF-16 unit');
+  if (content.length % 2 !== 0) invalid('源包含不完整的 UTF-16 单元');
   let text = '';
   for (let index = 0; index < content.length; index += 2) {
     const first = littleEndian
       ? content[index]! | (content[index + 1]! << 8)
       : (content[index]! << 8) | content[index + 1]!;
-    if (first === 0) invalid('source contains NUL');
+    if (first === 0) invalid('源包含 NUL');
     if (first >= 0xd800 && first <= 0xdbff) {
-      if (index + 3 >= content.length) invalid('source has an incomplete surrogate pair');
+      if (index + 3 >= content.length) invalid('源包含不完整的代理对');
       const second = littleEndian
         ? content[index + 2]! | (content[index + 3]! << 8)
         : (content[index + 2]! << 8) | content[index + 3]!;
-      if (second < 0xdc00 || second > 0xdfff) invalid('source has an invalid surrogate pair');
+      if (second < 0xdc00 || second > 0xdfff) invalid('源包含无效的代理对');
       text += String.fromCharCode(first, second);
       index += 2;
     } else if (first >= 0xdc00 && first <= 0xdfff) {
-      invalid('source has an isolated low surrogate');
+      invalid('源包含孤立的低位代理');
     } else text += String.fromCharCode(first);
   }
   return text;
@@ -133,7 +133,7 @@ function scalarLength(value: string): number {
 }
 
 function codeUnitOffset(text: string, scalarIndex: number): number {
-  if (!Number.isInteger(scalarIndex) || scalarIndex < 0) invalid('invalid source offset');
+  if (!Number.isInteger(scalarIndex) || scalarIndex < 0) invalid('无效的源偏移量');
   let count = 0;
   let offset = 0;
   for (const symbol of text) {
@@ -142,7 +142,7 @@ function codeUnitOffset(text: string, scalarIndex: number): number {
     count += 1;
   }
   if (count === scalarIndex) return text.length;
-  return stale('source offset exceeds its length');
+  return stale('源偏移量超出其长度');
 }
 
 function sourceByteOffset(source: Source, codeUnitIndex: number): number {
@@ -232,7 +232,7 @@ function exactPatches(
     const start = source.text.indexOf(find, cursor);
     if (start < 0) break;
     const end = start + find.length;
-    if (splitsCrlf(source.text, start, end)) invalid('source match splits CRLF');
+    if (splitsCrlf(source.text, start, end)) invalid('源匹配分割了 CRLF');
     const startCharacter = scalarCursor + scalarLength(source.text.slice(cursor, start));
     patchBytes += 128 + utf8ByteLength(find) + utf8ByteLength(replacement);
     if (patchBytes > patchBudget)
@@ -249,7 +249,7 @@ function exactPatches(
     cursor = end;
     scalarCursor = startCharacter + scalarLength(find);
   }
-  if (patches.length !== expected) stale('source match count changed');
+  if (patches.length !== expected) stale('源匹配数量已变化');
   return patches;
 }
 
@@ -300,7 +300,7 @@ export class TextFormatEngine {
       previousCr = symbol === '\r';
       offset += symbol.length;
     }
-    if (startCharacter > characters) invalid('source offset exceeds its length');
+    if (startCharacter > characters) invalid('源偏移量超出其长度');
     if (startCharacter === characters) windowStart = source.text.length;
     let next = Math.min(characters, startCharacter + 16_000);
     if (
@@ -389,7 +389,7 @@ export class TextFormatEngine {
         ordered[index]!.endCharacter > ordered[index - 1]!.startCharacter ||
         ordered[index]!.startCharacter === ordered[index - 1]!.startCharacter
       )
-        stale('source patches overlap');
+        stale('源补丁重叠');
     }
     if (replacementShortcut) {
       const fragments: string[] = [];
@@ -424,7 +424,7 @@ export class TextFormatEngine {
       const start = codeUnitOffset(current.text, patch.startCharacter);
       const end = codeUnitOffset(current.text, patch.endCharacter);
       if (current.text.slice(start, end) !== patch.expectedText) stale();
-      if (splitsCrlf(current.text, start, end)) invalid('source patch splits CRLF');
+      if (splitsCrlf(current.text, start, end)) invalid('源补丁分割了 CRLF');
       const beforeDigest = digest(updated);
       const startByte = sourceByteOffset(current, start);
       const endByte = sourceByteOffset(current, end);
@@ -452,7 +452,7 @@ export class TextFormatEngine {
   }
 
   compose(_content: Uint8Array, _plan: unknown): never {
-    throw new OfficeError('operationUnsupported', 'compose does not support source documents');
+    throw new OfficeError('operationUnsupported', 'compose 不支持源文档');
   }
 
   export(content: Uint8Array): TextEngineResult {

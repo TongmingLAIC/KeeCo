@@ -108,11 +108,7 @@ export async function completeProviderTurn(input: {
   }
   if (!input.consumeSse) {
     posted.done();
-    throw new ProviderHttpError(
-      'provider_invalid_response',
-      200,
-      'model provider returned a stream for a non-streaming request'
-    );
+    throw new ProviderHttpError('provider_invalid_response', 200, '模型提供方对非流式请求返回了流');
   }
   let seenUsage: ProviderUsage | undefined;
   try {

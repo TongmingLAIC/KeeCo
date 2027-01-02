@@ -128,7 +128,7 @@ export const legacyPluginDisplaySchema = z
     (doc) =>
       (doc.release !== null && !doc.release.catalogOnly) ||
       !doc.actions.some((item) => item.code === 'install' && item.executable),
-    'A catalog-only entry cannot install a plugin'
+    '仅目录条目不能安装插件'
   );
 
 type LegacyDisplay = z.infer<typeof legacyPluginDisplaySchema>;

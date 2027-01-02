@@ -98,7 +98,7 @@ describe('insertColumnBreak', () => {
   it('rejects a missing anchor', () => {
     expect(() =>
       engine.apply(blank(), [{ type: 'insertColumnBreak', afterBlockId: 'p999' }])
-    ).toThrow(/missing/);
+    ).toThrow(/缺少 Word 段落/);
   });
 
   it('rejects a paragraph inside a table cell', () => {
@@ -106,7 +106,7 @@ describe('insertColumnBreak', () => {
     const cell = blocks(table).find((block) => block.text === '')!;
     expect(() =>
       engine.apply(table, [{ type: 'insertColumnBreak', afterBlockId: cell.blockId }])
-    ).toThrow(/not inside a table|missing/);
+    ).toThrow(/不能位于表格内|缺少 Word 段落/);
   });
 
   it('rejects invalid commands', () => {

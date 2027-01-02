@@ -36,8 +36,8 @@ function snapshotFeedback(execution: ProjectExecutionRecord) {
     const notStarted = failureStage === 'snapshot' || failureStage === 'dependencies';
     return {
       note: notStarted
-        ? 'Command did not start. Check the recorded error and required inputs, working directory or prepared dependencies before retrying.'
-        : 'Execution is unconfirmed. Review the execution record and authorization before continuing.'
+        ? '命令未启动。请先检查记录的错误以及所需输入、工作目录或已准备的依赖后再重试。'
+        : '执行结果未确认。继续前请检查执行记录与授权。'
     };
   }
   if (execution.command[0] === 'git' || (!diagnostics && sourceCurrent === true))

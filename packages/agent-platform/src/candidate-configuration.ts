@@ -426,7 +426,7 @@ export function newCandidateConfigurationResolution(input: {
   const tools = candidateToolsFromPlugins(base.plugins);
   const value: CandidateConfigurationResolutionRecord = { ...base, tools, closureDigest: '' };
   if (!isValidCandidateConfigurationResolution(value, false))
-    configurationInvalid('candidate configuration resolution is invalid');
+    configurationInvalid('候选配置解析无效');
   return { ...value, closureDigest: candidateConfigurationClosureDigest(value) };
 }
 
@@ -439,7 +439,7 @@ export function encodeCandidateConfigurationSnapshot(
   value: CandidateConfigurationResolutionRecord
 ): Record<string, unknown> {
   if (!isValidCandidateConfigurationResolution(value, true))
-    configurationInvalid('candidate configuration snapshot does not match its closure digest');
+    configurationInvalid('候选配置快照与其闭包摘要不匹配');
   return JSON.parse(
     stableStringify({
       id: value.id,
@@ -483,17 +483,16 @@ export function decodeCandidateConfigurationSnapshot(
   snapshot: unknown
 ): CandidateConfigurationResolutionRecord {
   if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot))
-    configurationInvalid('candidate configuration snapshot is malformed');
+    configurationInvalid('候选配置快照格式无效');
   const wire = snapshot as Record<string, unknown>;
   for (const key of Object.keys(wire)) {
-    if (!SNAPSHOT_KEYS.has(key))
-      configurationInvalid(`candidate configuration snapshot has unknown field '${key}'`);
+    if (!SNAPSHOT_KEYS.has(key)) configurationInvalid(`候选配置快照包含未知字段 '${key}'`);
   }
   if (wire['schemaVersion'] !== CANDIDATE_CONFIGURATION_SCHEMA_V1)
-    configurationInvalid('candidate configuration snapshot schema mismatch');
+    configurationInvalid('候选配置快照 schema 不匹配');
   const createdAt = new Date(wire['createdAt'] as string);
   if (typeof wire['createdAt'] !== 'string' || Number.isNaN(createdAt.getTime()))
-    configurationInvalid('candidate configuration snapshot createdAt is invalid');
+    configurationInvalid('候选配置快照 createdAt 无效');
   try {
     const value: CandidateConfigurationResolutionRecord = {
       tenantId: wire['tenantId'] as string,
@@ -518,10 +517,10 @@ export function decodeCandidateConfigurationSnapshot(
       createdAt
     };
     if (!isValidCandidateConfigurationResolution(value, true))
-      configurationInvalid('persisted candidate configuration resolution is invalid');
+      configurationInvalid('持久化的候选配置解析无效');
     return value;
   } catch (error) {
     if (error instanceof AgentPlatformError) throw error;
-    configurationInvalid('candidate configuration snapshot field types are invalid');
+    configurationInvalid('候选配置快照字段类型无效');
   }
 }

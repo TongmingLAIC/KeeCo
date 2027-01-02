@@ -13,11 +13,7 @@ export interface NativeInvocation {
 
 function asObject(body: unknown): Record<string, unknown> {
   if (!body || typeof body !== 'object' || Array.isArray(body))
-    throw new ProviderHttpError(
-      'provider_invalid_response',
-      0,
-      'model protocol request body must be a JSON object'
-    );
+    throw new ProviderHttpError('provider_invalid_response', 0, '模型协议请求体必须是 JSON 对象');
   return body as Record<string, unknown>;
 }
 
@@ -27,7 +23,7 @@ function operationOf(descriptor: ProtocolDescriptor, name: string) {
     throw new ProviderHttpError(
       'provider_unsupported_protocol',
       0,
-      `model protocol ${descriptor.id} does not expose operation ${name}`
+      `模型协议 ${descriptor.id} 未提供操作 ${name}`
     );
   return operation;
 }
@@ -48,11 +44,7 @@ export function prepareNativeInvocation(input: {
   const protocol = input.protocol.trim().toLowerCase();
   const descriptor = lookupProtocol(protocol);
   if (!descriptor)
-    throw new ProviderHttpError(
-      'provider_unsupported_protocol',
-      0,
-      `model protocol ${protocol} is unsupported`
-    );
+    throw new ProviderHttpError('provider_unsupported_protocol', 0, `不支持的模型协议 ${protocol}`);
   const plan = planProtocolExecution({
     ingressProtocol: protocol,
     upstreamProtocol: input.upstreamProtocol ?? protocol,
@@ -60,11 +52,7 @@ export function prepareNativeInvocation(input: {
     ...(input.client ? { client: input.client } : {})
   });
   if (plan.mode !== 'native')
-    throw new ProviderHttpError(
-      'provider_native_required',
-      0,
-      `model protocol ${protocol} native passthrough required`
-    );
+    throw new ProviderHttpError('provider_native_required', 0, `模型协议 ${protocol} 需要原生直通`);
   const operation = operationOf(descriptor, input.operation ?? 'inference');
   const original = asObject(input.body);
   const body: Record<string, unknown> = { ...original };

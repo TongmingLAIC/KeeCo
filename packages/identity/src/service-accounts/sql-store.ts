@@ -80,7 +80,7 @@ async function holdOwner(storage: StorageTransaction, input: ServiceAccountWrite
       throw new ServiceAccountError(
         'invalid',
         'invalid_owner',
-        'service account owner must be an active user in the same tenant'
+        '服务账号所有者必须是同一租户中的活跃用户'
       );
     throw error;
   }
@@ -146,11 +146,7 @@ export class SqlServiceAccountStore implements ServiceAccountStore {
       )
     ).rows[0];
     if (!row)
-      throw new ServiceAccountError(
-        'not_found',
-        'service_account_not_found',
-        'service account not found'
-      );
+      throw new ServiceAccountError('not_found', 'service_account_not_found', '未找到服务账号');
     return toRecord(row);
   }
 

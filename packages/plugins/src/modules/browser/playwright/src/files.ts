@@ -65,11 +65,7 @@ export async function stageDownload(input: {
   if (settle !== null)
     return {
       outcome: 'refused',
-      error: interactionError(
-        'cleanup_failed',
-        `download did not complete: ${settle.slice(0, 120)}`,
-        false
-      )
+      error: interactionError('cleanup_failed', `下载未完成：${settle.slice(0, 120)}`, false)
     };
   const filename = normalizeFilename(input.download.suggestedFilename());
   const staging = await mkdtemp(join(tmpdir(), 'keeco-browser-download-'));
@@ -102,7 +98,7 @@ export async function stageDownload(input: {
     if (confirmed.size !== size)
       return {
         outcome: 'refused',
-        error: interactionError('cleanup_failed', 'staged size mismatch', false)
+        error: interactionError('cleanup_failed', '暂存文件大小不匹配', false)
       };
     const finalDigest = `sha256:${digest.digest('hex')}`;
     const { readFile } = await import('node:fs/promises');
@@ -127,7 +123,7 @@ export async function stageDownload(input: {
       outcome: 'refused',
       error: interactionError(
         'result_too_large',
-        `download refused: ${error instanceof Error ? error.message.slice(0, 120) : 'staging failed'}`,
+        `下载被拒绝：${error instanceof Error ? error.message.slice(0, 120) : '暂存失败'}`,
         false
       )
     };
@@ -157,7 +153,7 @@ export async function stageUpload(
   if ('refused' in opened)
     return interactionError(
       'capability_unavailable',
-      `attachment ${input.attachmentId} ${opened.refused} for upload`,
+      `附件 ${input.attachmentId} ${opened.refused}，无法上传`,
       false
     );
   const staging = await mkdtemp(join(tmpdir(), 'keeco-browser-upload-'));

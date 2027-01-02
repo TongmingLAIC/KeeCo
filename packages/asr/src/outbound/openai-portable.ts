@@ -13,10 +13,10 @@ export async function dialOpenAICompatibleWithSocket(
   try {
     target = new URL(config.baseUrl ?? '');
   } catch {
-    throw new AsrProviderError('openai_compatible', 'baseUrl must be a ws:// or wss:// URL');
+    throw new AsrProviderError('openai_compatible', 'baseUrl 必须是 ws:// 或 wss:// URL');
   }
   if (!['ws:', 'wss:'].includes(target.protocol) || target.username || target.password)
-    throw new AsrProviderError('openai_compatible', 'baseUrl must be a ws:// or wss:// URL');
+    throw new AsrProviderError('openai_compatible', 'baseUrl 必须是 ws:// 或 wss:// URL');
   if (config.model?.trim()) target.searchParams.set('model', config.model.trim());
   if (config.language?.trim()) target.searchParams.set('language', config.language.trim());
   const socket = await dial(target.toString(), {

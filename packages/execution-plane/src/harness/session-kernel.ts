@@ -42,8 +42,7 @@ export function sessionKernelPorts({ runFor, principalOf, runId }: SessionRunSou
                       ).id
                     : null);
                 const principal = id ? await principalOf?.(id) : null;
-                if (!principal)
-                  throw new KernelRefusal('denied', 'The run no longer has a valid principal.');
+                if (!principal) throw new KernelRefusal('denied', '该运行已没有有效主体。');
                 return calls.run({ principal, origin: 'agent', signal }, text);
               }
             })

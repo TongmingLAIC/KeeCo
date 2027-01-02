@@ -18,7 +18,7 @@ export function declaredTool(fiber: Fiber, id: string) {
     tool.kind !== 'tool' ||
     ('entry' in tool && tool.entry && tool.entry !== entry?.options.id)
   )
-    throw new PluginCapabilityMismatch(`No declared tool on the calling Bundle: ${id}`);
+    throw new PluginCapabilityMismatch(`调用方 Bundle 未声明工具：${id}`);
   return structuredClone(tool);
 }
 
@@ -32,7 +32,7 @@ export function verifyPluginCapabilities(
     for (const cap of declaration.capabilities) {
       if (cap.kind === 'tool') continue;
       const root = entries.find((f) => f.entry?.options.id === cap.entry);
-      if (!root) throw new PluginCapabilityMismatch('Missing capability entry: ' + cap.entry);
+      if (!root) throw new PluginCapabilityMismatch('缺少能力条目：' + cap.entry);
       if (cap.availability === 'host') continue;
       let present = false;
       const account = pluginAccountOperation(cap);
@@ -64,9 +64,7 @@ export function verifyPluginCapabilities(
         );
       }
       if (!present)
-        throw new PluginCapabilityMismatch(
-          'Missing owned ' + cap.kind + ' registration: ' + cap.id
-        );
+        throw new PluginCapabilityMismatch('缺少归属的 ' + cap.kind + ' 注册：' + cap.id);
     }
   }
   const expected = new Map(
@@ -74,7 +72,7 @@ export function verifyPluginCapabilities(
   );
   for (const tool of tools?.pluginToolContracts(new Set(entries)) ?? []) {
     const capability = expected.get(tool.id);
-    if (!capability) throw new PluginCapabilityMismatch(`Undeclared plugin tool: ${tool.id}`);
+    if (!capability) throw new PluginCapabilityMismatch(`未声明的插件工具：${tool.id}`);
     if (
       ('entry' in capability && capability.entry && capability.entry !== tool.entry) ||
       canonical(capability.input) !== canonical(tool.input) ||
@@ -82,11 +80,9 @@ export function verifyPluginCapabilities(
       capability.effect !== tool.effect ||
       canonical(capability.permissions) !== canonical(tool.permissions)
     )
-      throw new PluginCapabilityMismatch(`Plugin tool contract mismatch: ${tool.id}`);
+      throw new PluginCapabilityMismatch(`插件工具契约不匹配：${tool.id}`);
     expected.delete(tool.id);
   }
   if (expected.size)
-    throw new PluginCapabilityMismatch(
-      `Missing plugin tool registration: ${[...expected.keys()].join(', ')}`
-    );
+    throw new PluginCapabilityMismatch(`缺少插件工具注册：${[...expected.keys()].join(', ')}`);
 }

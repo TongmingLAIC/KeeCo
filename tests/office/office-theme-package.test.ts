@@ -618,7 +618,7 @@ describe('office theme packages', () => {
         ).toBe(true);
       }
       expect(xml.match(/<a:rPr[^>]* b="1"/g)).toHaveLength(1 + count);
-      expect(() => generate([{ ...page, blocks: blocks.slice(1) }])).toThrow(/labeled blocks/);
+      expect(() => generate([{ ...page, blocks: blocks.slice(1) }])).toThrow(/带标签的块/);
     }
   );
 

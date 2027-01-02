@@ -273,8 +273,7 @@ export function wordTableGeometry(
         horizontal.columnSpan += span;
         cell.mergedInto = { row: horizontal.row, column: horizontal.column };
       } else {
-        if (horizontalValue === 'continue')
-          warnings.add('An orphaned horizontal merge is displayed as an independent cell.');
+        if (horizontalValue === 'continue') warnings.add('孤立的横向合并会显示为独立单元格。');
         groups.push({ cell, vertical: vertical ? value(vertical) || 'continue' : undefined });
         horizontal = horizontalValue === 'restart' ? cell : undefined;
       }
@@ -294,7 +293,7 @@ export function wordTableGeometry(
           origin.rowSpan += 1;
           cell.mergedInto = { row: origin.row, column: origin.column };
           next.set(key, origin);
-        } else warnings.add('An orphaned vertical merge is displayed as an independent cell.');
+        } else warnings.add('孤立的纵向合并会显示为独立单元格。');
       } else if (vertical === 'restart') next.set(key, cell);
     }
     active = next;

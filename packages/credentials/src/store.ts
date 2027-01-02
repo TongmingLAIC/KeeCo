@@ -101,32 +101,20 @@ export interface CredentialStore {
 /** A grant payload is a JSON object. Arrays and scalars are not records. */
 export function assertGrantPayload(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new CredentialError(
-      'credential_invalid_payload',
-      'Credential payload must be a JSON object.'
-    );
+    throw new CredentialError('credential_invalid_payload', '凭据载荷必须是 JSON 对象。');
   }
   let encoded: string | undefined;
   try {
     encoded = JSON.stringify(value);
   } catch {
-    throw new CredentialError(
-      'credential_invalid_payload',
-      'Credential payload must be a JSON object.'
-    );
+    throw new CredentialError('credential_invalid_payload', '凭据载荷必须是 JSON 对象。');
   }
   if (typeof encoded !== 'string') {
-    throw new CredentialError(
-      'credential_invalid_payload',
-      'Credential payload must be a JSON object.'
-    );
+    throw new CredentialError('credential_invalid_payload', '凭据载荷必须是 JSON 对象。');
   }
   const roundTrip: unknown = JSON.parse(encoded);
   if (typeof roundTrip !== 'object' || roundTrip === null || Array.isArray(roundTrip)) {
-    throw new CredentialError(
-      'credential_invalid_payload',
-      'Credential payload must be a JSON object.'
-    );
+    throw new CredentialError('credential_invalid_payload', '凭据载荷必须是 JSON 对象。');
   }
   return roundTrip as Record<string, unknown>;
 }

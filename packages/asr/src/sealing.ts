@@ -29,11 +29,8 @@ export function openAsrConfig(
       try {
         config[key] = cipher.open(value);
       } catch {
-        // Legacy: errors.New("asr repository: provider credential cannot be decrypted")
-        throw new AsrError(
-          'asr_settings_read',
-          'asr repository: provider credential cannot be decrypted'
-        );
+        // Legacy: errors.New("ASR 仓库：无法解密提供方凭据")
+        throw new AsrError('asr_settings_read', 'ASR 仓库：无法解密提供方凭据');
       }
       continue;
     }

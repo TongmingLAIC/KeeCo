@@ -65,24 +65,24 @@ describe('Word table split', () => {
   test('refuses to split before the first row', () => {
     const engine = new DocxFormatEngine();
     expect(() => engine.apply(tableFixture(), [{ type: 'splitTable', blockId: 'p2' }])).toThrow(
-      /first row/
+      /首行/
     );
   });
 
   test('rejects a split target that is not inside a table', () => {
     const engine = new DocxFormatEngine();
     expect(() => engine.apply(tableFixture(), [{ type: 'splitTable', blockId: 'p1' }])).toThrow(
-      /Word table row/
+      /位于 Word 表格行内/
     );
   });
 
   test('validates the command shape', () => {
     const engine = new DocxFormatEngine();
     expect(() => engine.apply(tableFixture(), [{ type: 'splitTable' }])).toThrow(
-      /Word table split needs blockId/
+      /Word 表格拆分需要 blockId/
     );
     expect(() =>
       engine.apply(tableFixture(), [{ type: 'splitTable', blockId: 'p4', rows: 1 }])
-    ).toThrow(/Word table split needs blockId/);
+    ).toThrow(/Word 表格拆分需要 blockId/);
   });
 });

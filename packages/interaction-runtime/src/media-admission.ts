@@ -285,43 +285,37 @@ export async function admitMedia(input: {
   // ever being buffered, so the gate itself cannot be the memory bomb.
   const maxBase64Length = Math.ceil((limits.maxBytes * 4) / 3) + 4;
   if (input.base64.length > maxBase64Length) {
-    return refused(
-      `base64 payload ${input.base64.length} chars exceeds the ${limits.maxBytes}-byte budget after inflation`
-    );
+    return refused(`base64 载荷 ${input.base64.length} 字符膨胀后超出 ${limits.maxBytes} 字节上限`);
   }
   if (!limits.allowedMimeTypes.includes(input.mimeType)) {
-    return refused(`media type ${input.mimeType} is outside the admitted set`);
+    return refused(`媒体类型 ${input.mimeType} 不在允许的范围内`);
   }
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(Buffer.from(input.base64, 'base64'));
   } catch {
-    return refused('payload is not valid base64');
+    return refused('载荷不是有效的 base64');
   }
-  if (bytes.byteLength === 0) return refused('empty payload');
+  if (bytes.byteLength === 0) return refused('载荷为空');
   if (bytes.byteLength > limits.maxBytes) {
-    return refused(`decoded payload ${bytes.byteLength} bytes exceeds ${limits.maxBytes}`);
+    return refused(`解码后的载荷 ${bytes.byteLength} 字节超出 ${limits.maxBytes}`);
   }
   const sniffed = sniffMediaType(bytes);
   if (sniffed !== input.mimeType) {
     return refused(
       sniffed === null
-        ? 'payload is not a recognized image container'
-        : `declared ${input.mimeType} but payload is ${sniffed}`
+        ? '载荷不是可识别的图片容器'
+        : `声明为 ${input.mimeType}，但载荷实际为 ${sniffed}`
     );
   }
   const dimensions = dimensionsOf(input.mimeType, bytes);
-  if (!dimensions) return refused('image header unreadable');
+  if (!dimensions) return refused('无法读取图片文件头');
   const pixels = dimensions.width * dimensions.height;
   if (pixels > limits.maxPixels) {
-    return refused(
-      `${dimensions.width}x${dimensions.height} exceeds the ${limits.maxPixels}-pixel budget`
-    );
+    return refused(`${dimensions.width}x${dimensions.height} 超出 ${limits.maxPixels} 像素上限`);
   }
   if (pixels * 4 > limits.maxDecodedBytes) {
-    return refused(
-      `${dimensions.width}x${dimensions.height} exceeds the decompression bound when decoded`
-    );
+    return refused(`${dimensions.width}x${dimensions.height} 完全解码后超出解压上限`);
   }
   const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
   const written = await input.attachments.write({

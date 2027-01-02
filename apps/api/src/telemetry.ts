@@ -90,32 +90,17 @@ export function registerTelemetryRoutes(
   app.post('/api/public/v1/telemetry/rum', async (request, reply) => {
     const raw = request.body;
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-      return rumProblem(
-        reply,
-        request.id,
-        'rum_payload_invalid',
-        'Browser telemetry payload is invalid.'
-      );
+      return rumProblem(reply, request.id, 'rum_payload_invalid', '浏览器遥测载荷无效。');
     }
     const payload = raw as RumPayload;
     if (
       request.headers['content-length'] !== undefined &&
       Number(request.headers['content-length']) > MAX_RUM_BODY_BYTES
     ) {
-      return rumProblem(
-        reply,
-        request.id,
-        'rum_payload_invalid',
-        'Browser telemetry payload is invalid.'
-      );
+      return rumProblem(reply, request.id, 'rum_payload_invalid', '浏览器遥测载荷无效。');
     }
     if (!validRumPayload(payload)) {
-      return rumProblem(
-        reply,
-        request.id,
-        'rum_payload_invalid',
-        'Browser telemetry payload is invalid.'
-      );
+      return rumProblem(reply, request.id, 'rum_payload_invalid', '浏览器遥测载荷无效。');
     }
     options.monitor.record({
       layer: 'L4',

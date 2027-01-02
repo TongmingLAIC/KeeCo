@@ -82,16 +82,13 @@ function decodeEntities(text: string): string {
       )
         return String.fromCodePoint(value);
     }
-    throw new OfficeError('packageInvalid', `Unsupported or invalid XML entity ${whole}.`);
+    throw new OfficeError('packageInvalid', `不支持或无效的 XML 实体 ${whole}。`);
   });
 }
 
 export function escapeXmlText(text: string): string {
   if (ILLEGAL.test(text)) {
-    throw new OfficeError(
-      'operationInvalid',
-      'Text contains characters that are illegal in XML 1.0.'
-    );
+    throw new OfficeError('operationInvalid', '文本包含 XML 1.0 中非法的字符。');
   }
   return text
     .replaceAll('&', '&amp;')
@@ -135,7 +132,7 @@ function parseAttrs(bytes: Uint8Array, start: number): { attrs: XmlAttribute[]; 
       continue;
     }
     if (!isNameStart(byte)) {
-      throw new OfficeError('packageInvalid', 'XML attribute name is invalid.');
+      throw new OfficeError('packageInvalid', 'XML 属性名无效。');
     }
     const nameStart = cursor;
     cursor += 1;
@@ -147,7 +144,7 @@ function parseAttrs(bytes: Uint8Array, start: number): { attrs: XmlAttribute[]; 
       cursor += 1;
     }
     if (bytes[cursor] !== 61) {
-      throw new OfficeError('packageInvalid', "XML attribute is missing '='.");
+      throw new OfficeError('packageInvalid', "XML 属性缺少 '='。");
     }
     cursor += 1;
     while (cursor < bytes.length && (bytes[cursor] ?? 0) <= 32) {
@@ -155,21 +152,20 @@ function parseAttrs(bytes: Uint8Array, start: number): { attrs: XmlAttribute[]; 
     }
     const quote = bytes[cursor];
     if (quote !== 34 && quote !== 39) {
-      throw new OfficeError('packageInvalid', 'XML attribute value must be quoted.');
+      throw new OfficeError('packageInvalid', 'XML 属性值必须加引号。');
     }
     cursor += 1;
     const valueStart = cursor;
     while (cursor < bytes.length && bytes[cursor] !== quote) {
       cursor += 1;
     }
-    if (cursor >= bytes.length)
-      throw new OfficeError('packageInvalid', 'XML attribute value is not terminated.');
+    if (cursor >= bytes.length) throw new OfficeError('packageInvalid', 'XML 属性值未终止。');
     // A wide element with tens of thousands of attributes is quadratic to
     // dedupe and allocate; the per-element budget keeps parsing linear.
-    if (seen.has(rawName)) throw new OfficeError('packageInvalid', 'Duplicate XML attribute.');
+    if (seen.has(rawName)) throw new OfficeError('packageInvalid', 'XML 属性重复。');
     seen.add(rawName);
     if (seen.size > MAX_XML_ATTRIBUTES) {
-      throw new OfficeError('packageRejected', 'XML element exceeds the attribute limit.');
+      throw new OfficeError('packageRejected', 'XML 元素超出属性上限。');
     }
     const valueEnd = cursor;
     cursor += 1;
@@ -215,7 +211,7 @@ function parseNodes(
   budget: { nodes: number }
 ): { nodes: XmlNode[]; cursor: number } {
   if (depth > MAX_XML_DEPTH) {
-    throw new OfficeError('packageRejected', 'XML nesting exceeds the limit.');
+    throw new OfficeError('packageRejected', 'XML 嵌套超出上限。');
   }
   const nodes: XmlNode[] = [];
   // Every parsed node allocates a tree object; a 64 MiB part of tiny elements
@@ -224,7 +220,7 @@ function parseNodes(
   const push = (node: XmlNode): void => {
     budget.nodes += 1;
     if (budget.nodes > MAX_XML_NODES) {
-      throw new OfficeError('packageRejected', 'XML part exceeds the parsed-node limit.');
+      throw new OfficeError('packageRejected', 'XML 部件超出解析节点上限。');
     }
     nodes.push(node);
   };
@@ -244,14 +240,14 @@ function parseNodes(
       continue;
     }
     if (bytes[cursor + 1] === 47) {
-      if (!stopName) throw new OfficeError('packageInvalid', 'Unexpected XML closing tag.');
+      if (!stopName) throw new OfficeError('packageInvalid', '意外的 XML 结束标签。');
       let nameEnd = cursor + 2;
       while (isNameChar(bytes[nameEnd] ?? 0)) {
         nameEnd += 1;
       }
       const rawName = textAt(bytes, cursor + 2, nameEnd);
       if (stopName && rawName !== stopName) {
-        throw new OfficeError('packageInvalid', 'XML end tag does not match the open tag.', {
+        throw new OfficeError('packageInvalid', 'XML 结束标签与开始标签不匹配。', {
           expected: stopName,
           actual: rawName
         });
@@ -264,26 +260,20 @@ function parseNodes(
         cursor += 4;
         while (!(bytes[cursor] === 45 && bytes[cursor + 1] === 45 && bytes[cursor + 2] === 62)) {
           if (cursor + 2 >= bytes.length) {
-            throw new OfficeError('packageInvalid', 'XML comment is not terminated.');
+            throw new OfficeError('packageInvalid', 'XML 注释未终止。');
           }
           cursor += 1;
         }
         cursor += 3;
       } else if (bytes[cursor + 1] === 33 && bytes[cursor + 2] === 91) {
-        throw new OfficeError(
-          'packageRejected',
-          'CDATA sections inside OPC XML are rejected for this profile.'
-        );
+        throw new OfficeError('packageRejected', '此配置拒绝 OPC XML 中的 CDATA 段。');
       } else if (bytes[cursor + 1] === 33) {
-        throw new OfficeError('packageRejected', 'XML declarations and entities are rejected.');
+        throw new OfficeError('packageRejected', '拒绝 XML 声明和实体。');
       } else {
         cursor += 2;
         while (!(bytes[cursor] === 63 && bytes[cursor + 1] === 62)) {
           if (cursor + 1 >= bytes.length) {
-            throw new OfficeError(
-              'packageInvalid',
-              'XML processing instruction is not terminated.'
-            );
+            throw new OfficeError('packageInvalid', 'XML 处理指令未终止。');
           }
           cursor += 1;
         }
@@ -296,7 +286,7 @@ function parseNodes(
     cursor += 1;
     const nameStart = cursor;
     if (!isNameStart(bytes[cursor] ?? 0)) {
-      throw new OfficeError('packageInvalid', 'XML element name is invalid.');
+      throw new OfficeError('packageInvalid', 'XML 元素名无效。');
     }
     cursor += 1;
     while (isNameChar(bytes[cursor] ?? 0)) {
@@ -310,7 +300,7 @@ function parseNodes(
       cursor += 1;
     }
     if (bytes[cursor] !== 62) {
-      throw new OfficeError('packageInvalid', 'XML start tag is not terminated.');
+      throw new OfficeError('packageInvalid', 'XML 开始标签未终止。');
     }
     cursor += 1;
     bindAttrs(parsed.attrs, scopes);
@@ -340,11 +330,10 @@ function parseNodes(
       while (closeEnd < bytes.length && bytes[closeEnd] !== 62) {
         closeEnd += 1;
       }
-      if (closeEnd >= bytes.length)
-        throw new OfficeError('packageInvalid', 'XML closing tag is not terminated.');
+      if (closeEnd >= bytes.length) throw new OfficeError('packageInvalid', 'XML 结束标签未终止。');
       closeEnd += 1;
     } else {
-      throw new OfficeError('packageInvalid', 'XML element is not closed.', { name: rawName });
+      throw new OfficeError('packageInvalid', 'XML 元素未闭合。', { name: rawName });
     }
     scopes.pop();
     push({
@@ -363,7 +352,7 @@ function parseNodes(
     cursor = closeEnd;
   }
   if (stopName) {
-    throw new OfficeError('packageInvalid', 'XML element is not closed.', { name: stopName });
+    throw new OfficeError('packageInvalid', 'XML 元素未闭合。', { name: stopName });
   }
   return { nodes, cursor };
 }
@@ -372,7 +361,7 @@ function assertUtf8XmlDeclaration(declaration: string): void {
   const match = /\bencoding\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(declaration);
   const declared = match?.[1] ?? match?.[2];
   if (declared !== undefined && declared.toLowerCase() !== 'utf-8') {
-    throw new OfficeError('packageRejected', 'Only UTF-8 XML parts are accepted.');
+    throw new OfficeError('packageRejected', '只接受 UTF-8 编码的 XML 部件。');
   }
 }
 
@@ -383,7 +372,7 @@ export function parseXml(bytes: Uint8Array): XmlElement {
     .decode(bytes.subarray(0, 400), { stream: bytes.length > 400 })
     .toLowerCase();
   if (head.includes('<!doctype') || head.includes('<!entity')) {
-    throw new OfficeError('packageRejected', 'XML DTD and external entities are rejected.');
+    throw new OfficeError('packageRejected', '拒绝 XML DTD 和外部实体。');
   }
   const headDeclaration = /^\s*<\?xml(?=[\s?])([\s\S]*?)\?>/.exec(head);
   if (headDeclaration?.[1]) {
@@ -409,7 +398,7 @@ export function parseXml(bytes: Uint8Array): XmlElement {
     roots.length !== 1 ||
     parsed.nodes.some((node) => node.kind === 'text' && node.text.trim() !== '')
   ) {
-    throw new OfficeError('packageInvalid', 'XML part must have exactly one root element.');
+    throw new OfficeError('packageInvalid', 'XML 部件必须恰好有一个根元素。');
   }
   return root;
 }
@@ -453,14 +442,14 @@ export function applyBytePatches(
     const previous = ordered[index - 1];
     const current = ordered[index];
     if (previous && current && current.start < previous.end) {
-      throw new OfficeError('fidelityViolation', 'Source patches overlap and cannot be applied.');
+      throw new OfficeError('fidelityViolation', '源补丁重叠，无法应用。');
     }
   }
   const chunks: Uint8Array[] = [];
   let cursor = 0;
   for (const patch of ordered) {
     if (patch.start < cursor || patch.end > source.length || patch.start > patch.end) {
-      throw new OfficeError('fidelityViolation', 'Source patch is outside the part.');
+      throw new OfficeError('fidelityViolation', '源补丁超出部件范围。');
     }
     chunks.push(source.subarray(cursor, patch.start));
     chunks.push(patch.bytes);

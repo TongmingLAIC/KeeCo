@@ -263,7 +263,7 @@ suite('S16 late commit on a real PostgreSQL transaction (isolated TEST)', () => 
       await client.query(`SET transaction_timeout = '90s'`);
       const facts = await inspectPgTransactionBound(onClient, 60_000);
       expect(facts.ok).toBe(false);
-      expect(facts.reasons.join(' ')).toContain('exceeds the declared horizon');
+      expect(facts.reasons.join(' ')).toContain('超出声明的时限');
       await expect(assertPgTransactionBound(onClient, 60_000)).rejects.toBeInstanceOf(
         SyncHorizonUnprovenError
       );

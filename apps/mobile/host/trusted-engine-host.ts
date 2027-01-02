@@ -142,7 +142,7 @@ export function adoptTrustedBundle(
   ) {
     throw new TrustedEngineHostError(
       'trusted_bundle_invalid',
-      'the evaluated code does not expose a keecoTrusted bundle object'
+      '被求值的代码未暴露 keecoTrusted 包对象'
     );
   }
   if (
@@ -150,10 +150,7 @@ export function adoptTrustedBundle(
     typeof timer['setTimeout'] !== 'function' ||
     typeof timer['clearTimeout'] !== 'function'
   ) {
-    throw new TrustedEngineHostError(
-      'trusted_host_invalid',
-      'adopting a trusted bundle requires an injected deadline timer'
-    );
+    throw new TrustedEngineHostError('trusted_host_invalid', '采用受信任包需要注入期限计时器');
   }
   const parsed = parseTrustedAbiVersion(bundle['abiVersion']);
   if (
@@ -164,7 +161,7 @@ export function adoptTrustedBundle(
   ) {
     throw new TrustedEngineHostError(
       'trusted_abi_incompatible',
-      `bundle advertises trusted ABI ${bundle['abiVersion']}, host speaks ${hostAbi.major}.${hostAbi.minor}`
+      `包声明的受信任 ABI 为 ${bundle['abiVersion']}，宿主支持 ${hostAbi.major}.${hostAbi.minor}`
     );
   }
 
@@ -210,10 +207,7 @@ export function adoptTrustedBundle(
 
   /** Outcome-unknown refusal for a delivery that failed validation. */
   const malformedRefusal = (callId: string): TrustedSettlement =>
-    hostRefusalOf(
-      callId,
-      'the engine delivered a malformed settlement; the call outcome is unknown'
-    );
+    hostRefusalOf(callId, '引擎返回了格式无效的结算；调用结果未知');
 
   const engine = (bundle['install'] as TrustedBundleGlobal['install'])({
     settle: (callId: string, envelope: TrustedSettlement): void => {
@@ -244,10 +238,7 @@ export function adoptTrustedBundle(
         (member !== 'abi' && typeof engine[member] === 'function')
     )
   ) {
-    throw new TrustedEngineHostError(
-      'trusted_bundle_invalid',
-      'the bundle install() did not return a conforming engine'
-    );
+    throw new TrustedEngineHostError('trusted_bundle_invalid', '包 install() 未返回合规的引擎');
   }
 
   let callCounter = 0;
@@ -308,11 +299,7 @@ export function adoptTrustedBundle(
       if (inFlight >= KEECO_TRUSTED_MAX_PENDING_CALLS) {
         recordAbandoned(callId);
         return Promise.resolve(
-          hostRefusalOf(
-            callId,
-            'too many concurrent trusted calls are pending on this host',
-            'trusted_call_overflow'
-          )
+          hostRefusalOf(callId, '此宿主上并发等待的受信任调用过多', 'trusted_call_overflow')
         );
       }
       const answer = settleOf(callId);
@@ -320,10 +307,7 @@ export function adoptTrustedBundle(
       executions.set(callId, execution);
       const handle = timer.setTimeout(() => {
         execution.expired = true; // a queued call must never execute after its deadline
-        abandonWaiters(
-          callId,
-          hostRefusalOf(callId, 'the host deadline elapsed before the engine settled')
-        );
+        abandonWaiters(callId, hostRefusalOf(callId, '引擎结算前已超过宿主期限'));
       }, deadlineMs);
       serialized(async () => {
         executions.delete(callId);
@@ -333,10 +317,7 @@ export function adoptTrustedBundle(
         } catch {
           // A synchronous engine refusal resolves the waiter with a host
           // refusal instead of leaving it forever or poisoning the queue.
-          abandonWaiters(
-            callId,
-            hostRefusalOf(callId, 'the trusted call was refused before execution')
-          );
+          abandonWaiters(callId, hostRefusalOf(callId, '受信任调用在执行前被拒绝'));
         }
       });
       void answer.then(() => timer.clearTimeout(handle));
@@ -345,10 +326,7 @@ export function adoptTrustedBundle(
     abandon(callId: string, detail?: string): void {
       const execution = executions.get(callId);
       if (execution !== undefined) execution.expired = true;
-      abandonWaiters(
-        callId,
-        hostRefusalOf(callId, detail ?? 'the host abandoned the call before settlement')
-      );
+      abandonWaiters(callId, hostRefusalOf(callId, detail ?? '宿主在结算前放弃了该调用'));
     },
     cancel(callId: string): string {
       return engine.cancel(callId);
@@ -371,13 +349,7 @@ export function adoptTrustedBundle(
         for (const callId of [...waiters.keys()]) {
           const execution = executions.get(callId);
           if (execution !== undefined) execution.expired = true;
-          abandonWaiters(
-            callId,
-            hostRefusalOf(
-              callId,
-              'the engine closed before the call settled; the call outcome is unknown'
-            )
-          );
+          abandonWaiters(callId, hostRefusalOf(callId, '调用结算前引擎已关闭；调用结果未知'));
         }
       });
     }

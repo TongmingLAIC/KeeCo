@@ -128,7 +128,7 @@ const lifecycle: StandardLifecycle = {
                   return failure('memory_discovery_failed', 503);
                 warn(
                   (cause as { code?: unknown })?.code ?? (cause as Error)?.message,
-                  'Memory server start failed'
+                  '记忆服务启动失败'
                 );
               }
             }

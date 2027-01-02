@@ -16,7 +16,7 @@ export const appPackagePathSchema = z
         (character) => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127
       ) &&
       value.split('/').every((part) => part !== '' && part !== '.' && part !== '..'),
-    'Expected a relative package path without traversal or encoded separators'
+    '期望不含路径穿越或编码分隔符的相对包路径'
   );
 
 const appKeySchema = z

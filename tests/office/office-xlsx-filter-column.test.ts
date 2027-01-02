@@ -113,19 +113,19 @@ test('refuses a filter column on a sheet with no auto filter', () => {
   const plain = engine.create('No filter', 'briefing').document;
   expect(() =>
     engine.apply(plain, [{ type: 'setFilterColumn', sheetId: 's1', colId: 0, values: ['x'] }])
-  ).toThrow(/auto filter/);
+  ).toThrow(/自动筛选/);
 });
 
 test('rejects an invalid column offset or oversized value list', () => {
   const source = filteredWorkbook();
   expect(() =>
     engine.apply(source, [{ type: 'setFilterColumn', sheetId: 's1', colId: -1, values: ['x'] }])
-  ).toThrow(/filter column is invalid/);
+  ).toThrow(/筛选列无效/);
   expect(() =>
     engine.apply(source, [
       { type: 'setFilterColumn', sheetId: 's1', colId: 0, values: ['x'.repeat(256)] }
     ])
-  ).toThrow(/filter column is invalid/);
+  ).toThrow(/筛选列无效/);
 });
 
 test('advertises setFilterColumn in capabilities and schemas', () => {

@@ -184,7 +184,7 @@ export function createTrustedEngineCore(definitions: {
   if (!isObject(host) || typeof host['settle'] !== 'function') {
     throw new TrustedEngineCoreError(
       'trusted_host_invalid',
-      'the trusted host must provide settle(callId, envelope)'
+      '受信任宿主必须提供 settle(callId, envelope)'
     );
   }
   const settleRaw = (host['settle'] as TrustedHostSink['settle']).bind(host);
@@ -309,7 +309,7 @@ export function createTrustedEngineCore(definitions: {
     try {
       envelope = build();
     } catch {
-      envelope = failure(callId, 'trusted_entry_failed', 'the trusted entry failed');
+      envelope = failure(callId, 'trusted_entry_failed', '受信任条目执行失败');
     }
     return deliver(callId, envelope).finally(() => {
       // Correlation survives until the delivery actually finished — removed
@@ -356,7 +356,7 @@ export function createTrustedEngineCore(definitions: {
         if (initializations > 1) {
           throw new TrustedEngineCoreError(
             'trusted_state_invalid',
-            'initialize is once-only for a trusted engine instance'
+            '每个受信任引擎实例只能初始化一次'
           );
         }
         const validated = validateTrustedInitializePayload(payload);
@@ -380,7 +380,7 @@ export function createTrustedEngineCore(definitions: {
         // Not even a correlation id: nothing to settle; fail loudly to the host.
         throw new TrustedEngineCoreError(
           'trusted_state_invalid',
-          'callId must be an opaque correlation string'
+          'callId 必须是不透明的关联字符串'
         );
       }
       // DUPLICATE FIRST, before any admission error: reusing a pending
@@ -389,48 +389,36 @@ export function createTrustedEngineCore(definitions: {
       if (pending.has(callId)) {
         throw new TrustedEngineCoreError(
           'trusted_entry_conflicting',
-          'the callId is already pending on this engine instance'
+          'callId 在此引擎实例上仍处于等待状态'
         );
       }
       if (admission === 'closed') {
-        deliverRefusal(callId, 'trusted_already_closed', 'the trusted engine is closed');
+        deliverRefusal(callId, 'trusted_already_closed', '受信任引擎已关闭');
         return;
       }
       if (admission === 'suspended') {
         deliverRefusal(
           callId,
           'trusted_admission_suspended',
-          'the trusted engine is suspended; resume before invoking entries'
+          '受信任引擎已挂起，请先恢复再调用条目'
         );
         return;
       }
       if (deviceWindow && !deviceContinuations.has(entry)) {
-        deliverRefusal(
-          callId,
-          'trusted_admission_suspended',
-          'only existing device operations may continue in the bounded window'
-        );
+        deliverRefusal(callId, 'trusted_admission_suspended', '有界窗口内只允许继续已有的设备操作');
         return;
       }
       if (phase !== 'ready') {
-        deliverRefusal(callId, 'trusted_not_initialized', 'the trusted engine is not initialized');
+        deliverRefusal(callId, 'trusted_not_initialized', '受信任引擎尚未初始化');
         return;
       }
       const handler = entries.get(entry);
       if (handler === undefined) {
-        deliverRefusal(
-          callId,
-          'trusted_entry_unknown',
-          'no trusted entry is registered for this name'
-        );
+        deliverRefusal(callId, 'trusted_entry_unknown', '此名称未注册受信任条目');
         return;
       }
       if (pending.size >= KEECO_TRUSTED_MAX_PENDING_CALLS) {
-        deliverRefusal(
-          callId,
-          'trusted_call_overflow',
-          'too many concurrent trusted calls are pending'
-        );
+        deliverRefusal(callId, 'trusted_call_overflow', '并发等待的受信任调用过多');
         return;
       }
       const call: PendingCall = {
@@ -450,10 +438,7 @@ export function createTrustedEngineCore(definitions: {
               await definitions.resultTransport!.begin(entry, payload, callId);
               if (call.cancelled) {
                 definitions.resultTransport!.releaseCall(callId);
-                throw new TrustedEntryFailure(
-                  'trusted_cancelled',
-                  'the trusted call was locally cancelled'
-                );
+                throw new TrustedEntryFailure('trusted_cancelled', '受信任调用已在本地取消');
               }
               const result = await handler(payload);
               if (call.cancelled) {
@@ -465,7 +450,7 @@ export function createTrustedEngineCore(definitions: {
           : Promise.resolve(handler(payload));
       } catch {
         call.done = settleThrough(call, callId, () =>
-          failure(callId, 'trusted_entry_failed', 'the trusted entry failed')
+          failure(callId, 'trusted_entry_failed', '受信任条目执行失败')
         );
         return;
       }
@@ -480,7 +465,7 @@ export function createTrustedEngineCore(definitions: {
               failure(
                 callId,
                 'trusted_cancelled',
-                'the trusted call was locally cancelled before settlement; committed work, if any, stands'
+                '受信任调用在结算前已在本地取消；已提交的工作（如有）仍然有效'
               )
             );
           }
@@ -495,11 +480,7 @@ export function createTrustedEngineCore(definitions: {
           // and leave the host waiter unresolved forever.
           if (!validateTrustedSettlement(envelope).ok) {
             return settleThrough(call, callId, () =>
-              failure(
-                callId,
-                'trusted_entry_failed',
-                'the trusted entry returned a result outside the settlement envelope vocabulary'
-              )
+              failure(callId, 'trusted_entry_failed', '受信任条目返回的结果超出结算信封词汇范围')
             );
           }
           return settleThrough(call, callId, () => envelope).then(() => {
@@ -516,7 +497,7 @@ export function createTrustedEngineCore(definitions: {
               failure(
                 callId,
                 'trusted_cancelled',
-                'the trusted call was locally cancelled before settlement; committed work, if any, stands'
+                '受信任调用在结算前已在本地取消；已提交的工作（如有）仍然有效'
               )
             );
           }
@@ -534,7 +515,7 @@ export function createTrustedEngineCore(definitions: {
             return settleThrough(call, callId, () => failure(callId, error.code, detail));
           }
           return settleThrough(call, callId, () =>
-            failure(callId, 'trusted_entry_failed', 'the trusted entry failed')
+            failure(callId, 'trusted_entry_failed', '受信任条目执行失败')
           );
         }
       );
@@ -566,10 +547,7 @@ export function createTrustedEngineCore(definitions: {
 
     enterDeviceWindow(): Promise<void> {
       if (admission !== 'open' || phase !== 'ready' || !hooks.onDeviceWindow)
-        throw new TrustedEngineCoreError(
-          'trusted_state_invalid',
-          'device continuation is unavailable'
-        );
+        throw new TrustedEngineCoreError('trusted_state_invalid', '设备续接不可用');
       deviceWindow = true;
       definitions.resultTransport?.invalidate();
       // Preserve an already-admitted open which caused the Activity transition.
@@ -614,10 +592,7 @@ export function createTrustedEngineCore(definitions: {
 
     resume(): Promise<void> {
       if (admission !== 'suspended') {
-        throw new TrustedEngineCoreError(
-          'trusted_state_invalid',
-          'only a suspended engine can resume'
-        );
+        throw new TrustedEngineCoreError('trusted_state_invalid', '只有已挂起的引擎才能恢复');
       }
       return serialized(async () => {
         // A failed suspension retains its owners. Retry their drain before

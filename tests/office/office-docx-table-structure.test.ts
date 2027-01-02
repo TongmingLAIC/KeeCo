@@ -110,7 +110,7 @@ describe('Word table row/column structure edits', () => {
     // Row 0's paragraph is gone; the surviving row's first cell is p13 (A2).
     expect(() =>
       engine.apply(singleRow.document, [{ type: 'deleteTableRow', blockId: 'p13', row: 0 }])
-    ).toThrow(/retain a row/);
+    ).toThrow(/必须保留一行/);
 
     const singleColumn = engine.apply(tableFixture(), [
       { type: 'deleteTableColumn', blockId: 'p11', column: 0 }
@@ -120,7 +120,7 @@ describe('Word table row/column structure edits', () => {
       engine.apply(singleColumn.document, [
         { type: 'deleteTableColumn', blockId: 'p12', column: 0 }
       ])
-    ).toThrow(/retain a column/);
+    ).toThrow(/必须保留一列/);
   });
 
   test('refuses merged or irregular grids for column edits', () => {
@@ -139,7 +139,7 @@ describe('Word table row/column structure edits', () => {
       )
     });
     expect(() => engine.apply(merged, [{ type: 'insertTableColumn', blockId: 'p11' }])).toThrow(
-      /merged or irregular/
+      /合并或不规则/
     );
   });
 
@@ -171,20 +171,20 @@ describe('Word table row/column structure edits', () => {
       { type: 'insertTableColumn', blockId: 'p11' },
       { type: 'deleteTableColumn', blockId: 'p11', column: 0 }
     ])
-      expect(() => engine.apply(merged, [command])).toThrow(/merged or irregular/);
+      expect(() => engine.apply(merged, [command])).toThrow(/合并或不规则/);
   });
 
   test('rejects invalid positions and non-table blocks', () => {
     const engine = new DocxFormatEngine();
     expect(() =>
       engine.apply(tableFixture(), [{ type: 'insertTableRow', blockId: 'p11', atRow: 9 }])
-    ).toThrow(/row position is invalid/);
+    ).toThrow(/行位置无效/);
     expect(() =>
       engine.apply(tableFixture(), [{ type: 'deleteTableColumn', blockId: 'p11', column: 9 }])
-    ).toThrow(/column is invalid/);
+    ).toThrow(/列无效/);
     expect(() =>
       engine.apply(tableFixture(), [{ type: 'insertTableRow', blockId: 'p10' }])
-    ).toThrow(/inside a Word table/);
+    ).toThrow(/位于 Word 表格内的段落/);
   });
 
   test('advertises the structure commands in capabilities and schemas', () => {

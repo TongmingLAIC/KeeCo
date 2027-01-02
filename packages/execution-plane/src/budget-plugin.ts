@@ -163,7 +163,7 @@ export class BudgetHost extends Service {
       if (failures.length)
         throw new AggregateError(
           failures.map((r) => r.reason),
-          'Budget cleanup failed'
+          '预算插件清理失败'
         );
       this.released = true;
     })();

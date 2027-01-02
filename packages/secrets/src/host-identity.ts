@@ -58,13 +58,13 @@ function decodeHostMasterKey(crypto: SecretsCrypto, encoded: string, label: stri
   } catch {
     throw new SecretsError(
       'secret_invalid_master_key',
-      `${label} must be standard base64 of exactly ${KEY_SIZE} bytes`
+      `${label} 必须是恰好 ${KEY_SIZE} 字节的标准 base64`
     );
   }
   if (raw.length !== KEY_SIZE) {
     throw new SecretsError(
       'secret_invalid_master_key',
-      `${label} must be standard base64 of exactly ${KEY_SIZE} bytes`
+      `${label} 必须是恰好 ${KEY_SIZE} 字节的标准 base64`
     );
   }
   return raw;
@@ -83,10 +83,7 @@ function keyIdOfMaterial(crypto: SecretsCrypto, raw: Uint8Array): string {
 export function deriveHostId(crypto: SecretsCrypto, rawKeyMaterial: Uint8Array): string {
   assertSecretsCryptoShape(crypto);
   if (!(rawKeyMaterial instanceof Uint8Array) || rawKeyMaterial.length !== KEY_SIZE) {
-    throw new SecretsError(
-      'secret_invalid_master_key',
-      `host identity requires exactly ${KEY_SIZE} key bytes`
-    );
+    throw new SecretsError('secret_invalid_master_key', `宿主身份需要恰好 ${KEY_SIZE} 字节密钥`);
   }
   const domain = crypto.utf8Encode(HOST_IDENTITY_DOMAIN);
   const separator = new Uint8Array([0]);
@@ -119,7 +116,7 @@ export class TrustedHostIdentity {
     if (options.masterKey === undefined) {
       throw new SecretsError(
         'secret_key_missing',
-        'TrustedHostIdentity requires a provisioned master key; a host without a key has no identity.'
+        'TrustedHostIdentity 需要已配置的主密钥；没有密钥的宿主没有身份。'
       );
     }
     const active = decodeHostMasterKey(this.crypto, options.masterKey, 'masterKey');
@@ -161,10 +158,7 @@ export class TrustedHostIdentity {
    */
   issueWitness(challenge: string): HostWitness {
     if (typeof challenge !== 'string' || challenge.length === 0) {
-      throw new SecretsError(
-        'secret_invalid_challenge',
-        'Host witness requires a non-empty challenge string.'
-      );
+      throw new SecretsError('secret_invalid_challenge', '宿主见证需要非空挑战字符串。');
     }
     const info = this.current();
     const aad = this.witnessAad();
@@ -182,10 +176,7 @@ export class TrustedHostIdentity {
    */
   verifyWitness(challenge: string, witness: HostWitness): HostWitnessVerdict {
     if (typeof challenge !== 'string' || challenge.length === 0) {
-      throw new SecretsError(
-        'secret_invalid_challenge',
-        'Host witness requires a non-empty challenge string.'
-      );
+      throw new SecretsError('secret_invalid_challenge', '宿主见证需要非空挑战字符串。');
     }
     const material = this.materialFor(witness.keyId ?? '');
     if (!material) return 'unknown_host';

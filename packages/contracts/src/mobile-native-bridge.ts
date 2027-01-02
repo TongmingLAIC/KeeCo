@@ -845,10 +845,7 @@ export function validateMobileNativePayload(
   if (raw === null || raw === undefined) return { ok: true, value: null };
   if (!isObject(raw)) {
     return invalidDetail(
-      nativeBridgeFailure(
-        'mobile_bridge_malformed_envelope',
-        'payload must be a plain object or null'
-      )
+      nativeBridgeFailure('mobile_bridge_malformed_envelope', 'payload 必须是普通对象或 null')
     );
   }
   const shape = nativeBridgePayloadShape(
@@ -993,9 +990,7 @@ export function validateMobileNativeOperationPayload(
     const parsed = mobilePluginPayloads[operation as MobilePluginOperation].safeParse(payload);
     return parsed.success
       ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid plugin request')
-        );
+      : invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的插件请求'));
   }
   if (Object.hasOwn(mobileDeviceExecutionPayloads, operation)) {
     const parsed = mobileDeviceExecutionPayloads[
@@ -1004,10 +999,7 @@ export function validateMobileNativeOperationPayload(
     return parsed.success
       ? { ok: true, value: parsed.data }
       : invalidDetail(
-          nativeBridgeFailure(
-            'mobile_bridge_malformed_envelope',
-            'Invalid device execution request'
-          )
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的设备执行请求')
         );
   }
   if (Object.hasOwn(mobileOfficePayloads, operation)) {
@@ -1015,23 +1007,21 @@ export function validateMobileNativeOperationPayload(
     return parsed.success
       ? { ok: true, value: parsed.data }
       : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid Office request')
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的 Office 请求')
         );
   }
   if (Object.hasOwn(mobileFilesPayloads, operation)) {
     const parsed = mobileFilesPayloads[operation as MobileFilesOperation].safeParse(payload);
     return parsed.success
       ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid file request')
-        );
+      : invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的文件请求'));
   }
   if (Object.hasOwn(mobileTransferPayloads, operation)) {
     const parsed = mobileTransferPayloads[operation as MobileTransferOperation].safeParse(payload);
     return parsed.success
       ? { ok: true, value: parsed.data }
       : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid result transfer request')
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的结果传输请求')
         );
   }
   if (Object.hasOwn(mobileMemoryPayloads, operation)) {
@@ -1040,9 +1030,7 @@ export function validateMobileNativeOperationPayload(
     );
     return parsed.success
       ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid memory request')
-        );
+      : invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的记忆请求'));
   }
   if (Object.hasOwn(mobilePersonalPayloads, operation)) {
     const parsed = mobilePersonalPayloads[operation as MobilePersonalOperation].safeParse(
@@ -1050,9 +1038,7 @@ export function validateMobileNativeOperationPayload(
     );
     return parsed.success
       ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid notification request')
-        );
+      : invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的通知请求'));
   }
   if (Object.hasOwn(mobileCapabilityPayloads, operation)) {
     const parsed = mobileCapabilityPayloads[operation as MobileCapabilityOperation].safeParse(
@@ -1061,10 +1047,7 @@ export function validateMobileNativeOperationPayload(
     return parsed.success
       ? { ok: true, value: parsed.data }
       : invalidDetail(
-          nativeBridgeFailure(
-            'mobile_bridge_malformed_envelope',
-            'Invalid permission activity request'
-          )
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的权限活动请求')
         );
   }
   if (Object.hasOwn(mobileControlPayloads, operation)) {
@@ -1073,9 +1056,7 @@ export function validateMobileNativeOperationPayload(
     );
     return parsed.success
       ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid control request')
-        );
+      : invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的控制请求'));
   }
   if (Object.hasOwn(mobileDevicePayloads, operation)) {
     const parsed = mobileDevicePayloads[operation as MobileDeviceOperation].safeParse(
@@ -1083,18 +1064,14 @@ export function validateMobileNativeOperationPayload(
     );
     return parsed.success
       ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid device request')
-        );
+      : invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的设备请求'));
   }
   if (Object.hasOwn(mobileAttachmentPayloads, operation)) {
     const parsed =
       mobileAttachmentPayloads[operation as MobileAttachmentOperation].safeParse(payload);
     return parsed.success
       ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid attachment request')
-        );
+      : invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的附件请求'));
   }
   if (Object.hasOwn(mobileSpeechPayloads, operation)) {
     const parsed = mobileSpeechPayloads[operation as MobileSpeechOperation].safeParse(
@@ -1102,55 +1079,45 @@ export function validateMobileNativeOperationPayload(
     );
     return parsed.success
       ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid speech request')
-        );
+      : invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的语音请求'));
   }
   if (Object.hasOwn(mobileMeetingPayloads, operation)) {
     const parsed = mobileMeetingPayloads[operation as MobileMeetingOperation].safeParse(payload);
     return parsed.success
       ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid meeting request')
-        );
+      : invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的会议请求'));
   }
   if (operation === 'starmap.groups') {
     const parsed = starmapGroupCommandSchema.safeParse(payload);
     return parsed.success
       ? { ok: true, value: parsed.data }
       : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid agent group command')
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的智能体分组命令')
         );
   }
   if (operation === 'peer.command') {
     const parsed = mobilePeerCommandSchema.safeParse(payload);
     return parsed.success
       ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid device command')
-        );
+      : invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的设备命令'));
   }
   if (Object.hasOwn(mobileNavigationPayloads, operation)) {
     const parsed =
       mobileNavigationPayloads[operation as MobileNavigationOperation].safeParse(payload);
     return parsed.success
       ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid navigation request')
-        );
+      : invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的导航请求'));
   }
   if (operation === 'app.update') {
     const parsed = mobileUpdateRequestSchema.safeParse(payload);
     return parsed.success
       ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid update request')
-        );
+      : invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的更新请求'));
   }
   if (operation === 'host.describe') {
     if (payload !== null) {
       return invalidDetail(
-        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'host.describe takes no payload')
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'host.describe 不接受载荷')
       );
     }
     return { ok: true, value: null };
@@ -1160,10 +1127,7 @@ export function validateMobileNativeOperationPayload(
     return parsed.success
       ? { ok: true, value: parsed.data }
       : invalidDetail(
-          nativeBridgeFailure(
-            'mobile_bridge_malformed_envelope',
-            'Invalid account resource request'
-          )
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的账号资源请求')
         );
   }
   if (
@@ -1187,7 +1151,7 @@ export function validateMobileNativeOperationPayload(
   ) {
     if (payload !== null) {
       return invalidDetail(
-        nativeBridgeFailure('mobile_bridge_malformed_envelope', `${operation} takes no payload`)
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', `${operation} 不接受载荷`)
       );
     }
     return { ok: true, value: null };
@@ -1200,7 +1164,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'account.connection.authorization.start requires { origin }'
+          'account.connection.authorization.start 需要 { origin }'
         )
       );
     }
@@ -1209,7 +1173,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'account.connection.authorization.start requires a bounded origin field (1..2048 chars)'
+          'account.connection.authorization.start 需要长度受限的 origin 字段（1..2048 个字符）'
         )
       );
     }
@@ -1220,7 +1184,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          `${operation} requires { authorizationCode }`
+          `${operation} 需要 { authorizationCode }`
         )
       );
     }
@@ -1229,7 +1193,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          `${operation} accepts only authorizationCode and confirmAccountId`
+          `${operation} 仅接受 authorizationCode 和 confirmAccountId`
         )
       );
     }
@@ -1237,7 +1201,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          `${operation} requires a bounded authorizationCode field (1..4096 chars)`
+          `${operation} 需要长度受限的 authorizationCode 字段（1..4096 个字符）`
         )
       );
     }
@@ -1250,7 +1214,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          `${operation} confirmAccountId must be a bounded non-empty string`
+          `${operation} 的 confirmAccountId 必须是长度受限的非空字符串`
         )
       );
     }
@@ -1261,7 +1225,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'account.connection.revoke requires { connectionId }'
+          'account.connection.revoke 需要 { connectionId }'
         )
       );
     }
@@ -1274,7 +1238,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'account.connection.revoke requires a bounded connectionId field (1..128 chars)'
+          'account.connection.revoke 需要长度受限的 connectionId 字段（1..128 个字符）'
         )
       );
     }
@@ -1287,13 +1251,13 @@ export function validateMobileNativeOperationPayload(
     return parsed.success
       ? { ok: true, value: parsed.data }
       : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', `Invalid ${operation} request`)
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', `无效的 ${operation} 请求`)
         );
   }
   if (operation === 'session.list') {
     if (!mobileSessionListSchema.safeParse(payload ?? {}).success) {
       return invalidDetail(
-        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid session.list query')
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的 session.list 查询')
       );
     }
     return { ok: true, value: payload };
@@ -1304,7 +1268,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'session.create requires a bounded title, commandKey and optional projectId'
+          'session.create 需要长度受限的 title、commandKey 和可选的 projectId'
         )
       );
     }
@@ -1313,14 +1277,14 @@ export function validateMobileNativeOperationPayload(
   if (operation === 'session.edit') {
     if (!mobileSessionEditSchema.safeParse(payload).success)
       return invalidDetail(
-        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid session edit')
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的会话编辑请求')
       );
     return { ok: true, value: payload };
   }
   if (operation === 'session.history') {
     if (!mobileSessionHistorySchema.safeParse(payload).success)
       return invalidDetail(
-        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid session history request')
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的会话历史请求')
       );
     return { ok: true, value: payload };
   }
@@ -1329,7 +1293,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'session.submission.status requires { token }'
+          'session.submission.status 需要 { token }'
         )
       );
     }
@@ -1338,7 +1302,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'session.submission.status requires a bounded token field'
+          'session.submission.status 需要长度受限的 token 字段'
         )
       );
     }
@@ -1347,10 +1311,7 @@ export function validateMobileNativeOperationPayload(
   if (operation === 'session.control') {
     if (payload === null) {
       return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'session.control requires an object payload'
-        )
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'session.control 需要对象载荷')
       );
     }
     const controlFail = (detail: string): MobileNativeValidation<MobileNativePayload | null> =>
@@ -1373,14 +1334,14 @@ export function validateMobileNativeOperationPayload(
       )
     ) {
       return controlFail(
-        'session.control accepts only sessionId/controlToken/action/expectedControlRevision/inputId/targetRunId/text/scope/beforeInputId'
+        'session.control 仅接受 sessionId/controlToken/action/expectedControlRevision/inputId/targetRunId/text/scope/beforeInputId'
       );
     }
     if (!isBoundedString(payload['sessionId'], 8, 64)) {
-      return controlFail('session.control requires a bounded sessionId');
+      return controlFail('session.control 需要长度受限的 sessionId');
     }
     if (!isBoundedString(payload['controlToken'], 1, 256)) {
-      return controlFail('session.control requires a bounded controlToken');
+      return controlFail('session.control 需要长度受限的 controlToken');
     }
     const action = payload['action'];
     if (
@@ -1398,16 +1359,16 @@ export function validateMobileNativeOperationPayload(
       )
     ) {
       return controlFail(
-        'session.control action must be stop, continue, cancel_queued, edit_queued, steer_queued, send_queued or reorder_queued'
+        'session.control 的 action 必须是 stop、continue、cancel_queued、edit_queued、steer_queued、send_queued 或 reorder_queued'
       );
     }
     const revision = payload['expectedControlRevision'];
     if (revision !== undefined && revision !== null && !isNonNegativeInt(revision)) {
-      return controlFail('session.control expectedControlRevision must be a non-negative integer');
+      return controlFail('session.control 的 expectedControlRevision 必须是非负整数');
     }
     const inputId = payload['inputId'];
     if (inputId !== undefined && inputId !== null && !isBoundedString(inputId, 1, 128)) {
-      return controlFail('session.control inputId must be a bounded id string');
+      return controlFail('session.control 的 inputId 必须是长度受限的 ID 字符串');
     }
     const targetRunId = payload['targetRunId'];
     if (
@@ -1417,7 +1378,7 @@ export function validateMobileNativeOperationPayload(
         !isNonNegativeInt(revision))
     )
       return controlFail(
-        'session.control steer_queued requires inputId, targetRunId and expectedControlRevision'
+        'session.control 的 steer_queued 需要 inputId、targetRunId 和 expectedControlRevision'
       );
     const text = payload['text'];
     if (
@@ -1425,7 +1386,7 @@ export function validateMobileNativeOperationPayload(
       text !== null &&
       (typeof text !== 'string' || text.length > 100_000)
     ) {
-      return controlFail('session.control text must be a bounded string when present');
+      return controlFail('存在时 session.control 的 text 必须是长度受限的字符串');
     }
     const scope = payload['scope'];
     if (
@@ -1433,29 +1394,29 @@ export function validateMobileNativeOperationPayload(
       scope !== null &&
       !includesValue(['session', 'run'] as const, scope)
     ) {
-      return controlFail('session.control scope must be session or run');
+      return controlFail('session.control 的 scope 必须是 session 或 run');
     }
     if (
       (action === 'cancel_queued' || action === 'edit_queued') &&
       (inputId === undefined || inputId === null)
     ) {
-      return controlFail('session.control requires inputId for cancel_queued/edit_queued');
+      return controlFail('session.control 的 cancel_queued/edit_queued 需要 inputId');
     }
     if (action === 'edit_queued' && (text === undefined || text === null)) {
-      return controlFail('session.control requires text for edit_queued');
+      return controlFail('session.control 的 edit_queued 需要 text');
     }
     if (
       (action === 'send_queued' || action === 'reorder_queued') &&
       (!isBoundedString(inputId, 1, 128) || !isNonNegativeInt(revision))
     )
-      return controlFail(`session.control ${action} requires inputId and expectedControlRevision`);
+      return controlFail(`session.control 的 ${action} 需要 inputId 和 expectedControlRevision`);
     const beforeInputId = payload['beforeInputId'];
     if (
       action === 'reorder_queued' &&
       beforeInputId !== null &&
       !isBoundedString(beforeInputId, 1, 128)
     ) {
-      return controlFail('session.control reorder_queued requires beforeInputId or null');
+      return controlFail('session.control 的 reorder_queued 需要 beforeInputId 或 null');
     }
     return { ok: true, value: payload };
   }
@@ -1468,10 +1429,7 @@ export function validateMobileNativeOperationPayload(
   ) {
     if (payload === null) {
       return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          `${operation} requires { sessionId }`
-        )
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', `${operation} 需要 { sessionId }`)
       );
     }
     const fail = (detail: string): MobileNativeValidation<MobileNativePayload | null> =>
@@ -1480,11 +1438,11 @@ export function validateMobileNativeOperationPayload(
     if (operation === 'session.items') {
       return mobileSessionItemsSchema.safeParse(payload).success
         ? { ok: true, value: payload }
-        : fail('Invalid session.items query');
+        : fail('无效的 session.items 查询');
     }
     if (operation === 'session.planReview' || operation === 'session.contextStatistics') {
       if (keys.length !== 1 || !isBoundedString(payload['sessionId'], 8, 64))
-        return fail(`${operation} accepts only a bounded sessionId`);
+        return fail(`${operation} 仅接受长度受限的 sessionId`);
       return { ok: true, value: payload };
     }
     const allowed =
@@ -1492,10 +1450,10 @@ export function validateMobileNativeOperationPayload(
         ? ['sessionId', 'afterInputSeq', 'limit', 'pendingOnly']
         : ['sessionId', 'cursor', 'previewSeq', 'limit', 'from'];
     if (keys.some((key) => !allowed.includes(key))) {
-      return fail(`${operation} accepts only ${allowed.join('/')}`);
+      return fail(`${operation} 仅接受 ${allowed.join('/')}`);
     }
     if (!isBoundedString(payload['sessionId'], 8, 64)) {
-      return fail(`${operation} requires a bounded sessionId`);
+      return fail(`${operation} 需要长度受限的 sessionId`);
     }
     const optionalInt = (key: string, min: number, max: number): boolean => {
       const value = payload[key];
@@ -1506,23 +1464,23 @@ export function validateMobileNativeOperationPayload(
     };
     if (operation === 'session.detail') {
       if (!optionalInt('afterInputSeq', 0, SESSION_SEQ_MAX) || !optionalInt('limit', 1, 1000)) {
-        return fail('session.detail afterInputSeq/limit must be bounded integers');
+        return fail('session.detail 的 afterInputSeq/limit 必须是长度受限的整数');
       }
       const pendingOnly = payload['pendingOnly'];
       if (pendingOnly !== undefined && pendingOnly !== null && typeof pendingOnly !== 'boolean') {
-        return fail('session.detail pendingOnly must be a boolean when present');
+        return fail('存在时 session.detail 的 pendingOnly 必须是布尔值');
       }
     } else {
       if (!optionalInt('previewSeq', 0, SESSION_SEQ_MAX) || !optionalInt('limit', 1, 100)) {
-        return fail('session.events previewSeq/limit must be bounded integers');
+        return fail('session.events 的 previewSeq/limit 必须是长度受限的整数');
       }
       const cursor = payload['cursor'];
       if (cursor !== undefined && cursor !== null && !isBoundedString(cursor, 1, 512)) {
-        return fail('session.events cursor must be a bounded non-empty string');
+        return fail('session.events 的 cursor 必须是长度受限的非空字符串');
       }
       const from = payload['from'];
       if (from !== undefined && from !== null && !includesValue(['head'] as const, from)) {
-        return fail('session.events from must be head when present');
+        return fail('存在时 session.events 的 from 必须是 head');
       }
     }
     return { ok: true, value: payload };
@@ -1530,10 +1488,7 @@ export function validateMobileNativeOperationPayload(
   if (operation === 'session.input.submit') {
     if (payload === null) {
       return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'session.input.submit requires a submission payload'
-        )
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'session.input.submit 需要提交载荷')
       );
     }
     const submitFail = (detail: string): MobileNativeValidation<MobileNativePayload | null> =>
@@ -1541,18 +1496,17 @@ export function validateMobileNativeOperationPayload(
     const keys = Object.keys(payload);
     if (keys.some((key) => !Object.hasOwn(sessionSubmissionRequestSchema.shape, key))) {
       return submitFail(
-        'session.input.submit accepts only the canonical submission fields (sessionSubmissionRequestSchema)'
+        'session.input.submit 仅接受规范提交字段（sessionSubmissionRequestSchema）'
       );
     }
     // Forward the original body so schema defaults cannot alter a retry's payload digest.
     const parsed = sessionSubmissionRequestSchema.safeParse(payload);
-    if (parsed.success && parsed.data.budget)
-      return submitFail('Model budgets require a metered host');
+    if (parsed.success && parsed.data.budget) return submitFail('模型预算需要计量宿主');
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       const where = issue?.path?.length ? ` at ${issue.path.join('.')}` : '';
       return submitFail(
-        `session.input.submit failed the canonical submission contract${where}: ${issue?.message ?? 'unknown'}`
+        `session.input.submit 未通过规范提交契约${where}：${issue?.message ?? '未知'}`
       );
     }
     return { ok: true, value: payload };
@@ -1562,7 +1516,7 @@ export function validateMobileNativeOperationPayload(
     return parsed.success
       ? { ok: true, value: parsed.data }
       : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid gateway key import')
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的网关密钥导入请求')
         );
   }
   if (operation === 'model.provider.save') {
@@ -1570,7 +1524,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'model.provider.save requires a provider payload'
+          'model.provider.save 需要提供方载荷'
         )
       );
     }
@@ -1580,7 +1534,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'model.provider.save accepts only providerId/providerKey/name/alias/baseUrl/apiKey/status'
+          'model.provider.save 仅接受 providerId/providerKey/name/alias/baseUrl/apiKey/status'
         )
       );
     }
@@ -1593,7 +1547,7 @@ export function validateMobileNativeOperationPayload(
           return invalidDetail(
             nativeBridgeFailure(
               'mobile_bridge_malformed_envelope',
-              'model.provider.save apiKey must be a string of 8..4096 characters'
+              'model.provider.save 的 apiKey 必须是 8..4096 个字符的字符串'
             )
           );
         }
@@ -1601,7 +1555,7 @@ export function validateMobileNativeOperationPayload(
         return invalidDetail(
           nativeBridgeFailure(
             'mobile_bridge_malformed_envelope',
-            `model.provider.save ${key} must be a non-empty string when present`
+            `存在时 model.provider.save 的 ${key} 必须是非空字符串`
           )
         );
       }
@@ -1611,7 +1565,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'model.provider.save alias must be 1..256 characters'
+          'model.provider.save 的 alias 必须是 1..256 个字符'
         )
       );
     }
@@ -1621,7 +1575,7 @@ export function validateMobileNativeOperationPayload(
         return invalidDetail(
           nativeBridgeFailure(
             'mobile_bridge_malformed_envelope',
-            'model.provider.save create requires providerKey, name and baseUrl'
+            'model.provider.save 创建需要 providerKey、name 和 baseUrl'
           )
         );
       }
@@ -1630,7 +1584,7 @@ export function validateMobileNativeOperationPayload(
         return invalidDetail(
           nativeBridgeFailure(
             'mobile_bridge_malformed_envelope',
-            'model.provider.save providerKey must be a lowercase slug'
+            'model.provider.save 的 providerKey 必须是小写 slug'
           )
         );
       }
@@ -1639,7 +1593,7 @@ export function validateMobileNativeOperationPayload(
         return invalidDetail(
           nativeBridgeFailure(
             'mobile_bridge_malformed_envelope',
-            'model.provider.save baseUrl must be an http(s) URL'
+            'model.provider.save 的 baseUrl 必须是 http(s) URL'
           )
         );
       }
@@ -1647,7 +1601,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'model.provider.save cannot change providerKey; providerId addresses the row'
+          'model.provider.save 不能更改 providerKey；由 providerId 定位该行'
         )
       );
     }
@@ -1656,7 +1610,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'model.provider.save status must be active or disabled'
+          'model.provider.save 的 status 必须是 active 或 disabled'
         )
       );
     }
@@ -1670,7 +1624,7 @@ export function validateMobileNativeOperationPayload(
       (payload['protocol'] !== undefined && !isSetupLanguageProtocol(payload['protocol']))
     ) {
       return invalidDetail(
-        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid model discovery request')
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的模型发现请求')
       );
     }
     return { ok: true, value: payload };
@@ -1681,7 +1635,7 @@ export function validateMobileNativeOperationPayload(
       return parsed.success
         ? { ok: true, value: parsed.data }
         : invalidDetail(
-            nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid model status change')
+            nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的模型状态变更')
           );
     }
     if (
@@ -1692,10 +1646,7 @@ export function validateMobileNativeOperationPayload(
         (payload['protocol'] != null && !isDeviceSetupProtocol(payload['protocol'])))
     ) {
       return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'Invalid model identifier or protocol'
-        )
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', '无效的模型标识或协议')
       );
     }
 
@@ -1703,7 +1654,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'model.model.save requires { providerId, modelId }'
+          'model.model.save 需要 { providerId, modelId }'
         )
       );
     }
@@ -1722,7 +1673,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'model.model.save accepts only providerId/modelId/displayName/contextLength/maxOutputTokens'
+          'model.model.save 仅接受 providerId/modelId/displayName/contextLength/maxOutputTokens'
         )
       );
     }
@@ -1733,7 +1684,7 @@ export function validateMobileNativeOperationPayload(
         return invalidDetail(
           nativeBridgeFailure(
             'mobile_bridge_malformed_envelope',
-            `model.model.save requires a non-empty ${key}`
+            `model.model.save 需要非空的 ${key}`
           )
         );
       }
@@ -1742,7 +1693,7 @@ export function validateMobileNativeOperationPayload(
         return invalidDetail(
           nativeBridgeFailure(
             'mobile_bridge_malformed_envelope',
-            `model.model.save ${key} must be a non-empty string`
+            `model.model.save 的 ${key} 必须是非空字符串`
           )
         );
       }
@@ -1750,7 +1701,7 @@ export function validateMobileNativeOperationPayload(
         return invalidDetail(
           nativeBridgeFailure(
             'mobile_bridge_malformed_envelope',
-            'model.model.save modelId must be at most 255 characters'
+            'model.model.save 的 modelId 不能超过 255 个字符'
           )
         );
       }
@@ -1758,7 +1709,7 @@ export function validateMobileNativeOperationPayload(
         return invalidDetail(
           nativeBridgeFailure(
             'mobile_bridge_malformed_envelope',
-            'model.model.save displayName must be at most 200 characters'
+            'model.model.save 的 displayName 不能超过 200 个字符'
           )
         );
       }
@@ -1774,7 +1725,7 @@ export function validateMobileNativeOperationPayload(
         return invalidDetail(
           nativeBridgeFailure(
             'mobile_bridge_malformed_envelope',
-            `model.model.save ${key} must be a positive integer when present`
+            `存在时 model.model.save 的 ${key} 必须是正整数`
           )
         );
       }
@@ -1790,7 +1741,7 @@ export function validateMobileNativeOperationPayload(
     return parsed.success
       ? { ok: true, value: parsed.data }
       : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', `${operation} invalid payload`)
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', `${operation} 载荷无效`)
         );
   }
   if (operation === 'model.check') {
@@ -1801,10 +1752,7 @@ export function validateMobileNativeOperationPayload(
         (!isBoundedString(payload['modelId'], 1, 256) || !(payload['modelId'] as string).trim()))
     ) {
       return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'model.check accepts only an optional modelId'
-        )
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'model.check 仅接受可选的 modelId')
       );
     }
     return { ok: true, value: payload };
@@ -1820,7 +1768,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'model.catalog payload accepts only view and operation'
+          'model.catalog 载荷仅接受 view 和 operation'
         )
       );
     }
@@ -1834,7 +1782,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'model.catalog view must be full, authoring or execution when present'
+          '存在时 model.catalog 的 view 必须是 full、authoring 或 execution'
         )
       );
     }
@@ -1850,7 +1798,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'model.catalog operation must be language, embedding or all when present'
+          '存在时 model.catalog 的 operation 必须是 language、embedding 或 all'
         )
       );
     }
@@ -1861,7 +1809,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'navigation.back.consume requires { requestId, consumed }'
+          'navigation.back.consume 需要 { requestId, consumed }'
         )
       );
     }
@@ -1876,7 +1824,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'navigation.back.consume accepts only a host-issued nbk- requestId and a consumed boolean'
+          'navigation.back.consume 仅接受宿主签发的 nbk- requestId 和布尔值 consumed'
         )
       );
     }
@@ -1892,7 +1840,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'owner.bootstrap payload accepts at most a userAgent field'
+          'owner.bootstrap 载荷最多接受一个 userAgent 字段'
         )
       );
     }
@@ -1901,7 +1849,7 @@ export function validateMobileNativeOperationPayload(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'userAgent must be a string of at most 256 characters'
+          'userAgent 必须是至多 256 个字符的字符串'
         )
       );
     }
@@ -1914,7 +1862,7 @@ export function validateMobileNativeOperationPayload(
     return invalidDetail(
       nativeBridgeFailure(
         'mobile_bridge_malformed_envelope',
-        'host.events payload accepts at most a topic field'
+        'host.events 载荷最多接受一个 topic 字段'
       )
     );
   }
@@ -1923,7 +1871,7 @@ export function validateMobileNativeOperationPayload(
     return invalidDetail(
       nativeBridgeFailure(
         'mobile_bridge_malformed_envelope',
-        'topic must be a string of 1 to 128 characters'
+        'topic 必须是 1 到 128 个字符的字符串'
       )
     );
   }
@@ -1937,7 +1885,7 @@ export function validateMobileNativeRequestEnvelope(
     return invalidDetail(
       nativeBridgeFailure(
         'mobile_bridge_malformed_envelope',
-        'request envelope must be an object with kind "request"'
+        '请求信封必须是 kind 为 "request" 的对象'
       )
     );
   }
@@ -1945,17 +1893,14 @@ export function validateMobileNativeRequestEnvelope(
     return invalidDetail(
       nativeBridgeFailure(
         'mobile_bridge_malformed_envelope',
-        'request envelope protocol must be {major, minor}'
+        '请求信封的 protocol 必须是 {major, minor}'
       )
     );
   }
   const key = raw['key'];
   if (typeof key !== 'string' || !KEY_PATTERN.test(key)) {
     return invalidDetail(
-      nativeBridgeFailure(
-        'mobile_bridge_malformed_envelope',
-        'request envelope key must be an nb- correlation key'
-      )
+      nativeBridgeFailure('mobile_bridge_malformed_envelope', '请求信封的 key 必须是 nb- 关联键')
     );
   }
   const operation = raw['operation'];
@@ -1963,7 +1908,7 @@ export function validateMobileNativeRequestEnvelope(
     return invalidDetail(
       nativeBridgeFailure(
         'mobile_bridge_unknown_operation',
-        `operation is outside the protocol vocabulary (v${MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR}.${MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR})`
+        `操作不在协议词汇内（v${MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR}.${MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR}）`
       )
     );
   }
@@ -1975,7 +1920,7 @@ export function validateMobileNativeRequestEnvelope(
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'afterCursor must be a host-issued cursor string'
+          'afterCursor 必须是宿主签发的游标字符串'
         )
       );
     }
@@ -2031,17 +1976,14 @@ export function validateMobileNativeResponseEnvelope(
 ): MobileNativeValidation<MobileNativeResponseEnvelope> {
   if (!isObject(raw) || (raw['kind'] !== 'result' && raw['kind'] !== 'failure')) {
     return invalidDetail(
-      nativeBridgeFailure(
-        'mobile_bridge_response_invalid',
-        'response must be a result or failure envelope'
-      )
+      nativeBridgeFailure('mobile_bridge_response_invalid', '响应必须是 result 或 failure 信封')
     );
   }
   if (!isValidNativeProtocolVersion(raw['protocol'])) {
     return invalidDetail(
       nativeBridgeFailure(
         'mobile_bridge_response_invalid',
-        'response envelope protocol must be {major, minor}'
+        '响应信封的 protocol 必须是 {major, minor}'
       )
     );
   }
@@ -2050,24 +1992,21 @@ export function validateMobileNativeResponseEnvelope(
     return invalidDetail(
       nativeBridgeFailure(
         'mobile_bridge_protocol_incompatible',
-        `host speaks protocol v${String(protocol['major'])}.${String(protocol['minor'])}, client speaks v${MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR}.${MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR}`
+        `宿主协议为 v${String(protocol['major'])}.${String(protocol['minor'])}，客户端协议为 v${MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR}.${MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR}`
       )
     );
   }
   const key = raw['key'];
   if (typeof key !== 'string' || key !== requestKey) {
     return invalidDetail(
-      nativeBridgeFailure(
-        'mobile_bridge_response_invalid',
-        'response key does not match the request key'
-      )
+      nativeBridgeFailure('mobile_bridge_response_invalid', '响应 key 与请求 key 不匹配')
     );
   }
   if (raw['kind'] === 'result') {
     // The field must be present (null is a legitimate value; absent is not).
     if (!('result' in raw)) {
       return invalidDetail(
-        nativeBridgeFailure('mobile_bridge_response_invalid', 'result envelope carries no result')
+        nativeBridgeFailure('mobile_bridge_response_invalid', '结果信封不含 result')
       );
     }
     return {
@@ -2082,10 +2021,7 @@ export function validateMobileNativeResponseEnvelope(
   }
   if (!isValidFailure(raw['failure'])) {
     return invalidDetail(
-      nativeBridgeFailure(
-        'mobile_bridge_response_invalid',
-        'failure envelope carries no typed failure'
-      )
+      nativeBridgeFailure('mobile_bridge_response_invalid', '失败信封不含类型化 failure')
     );
   }
   return {
@@ -2104,28 +2040,19 @@ export function validateMobileNativeEventEnvelope(
 ): MobileNativeValidation<MobileNativeEventEnvelope> {
   if (!isObject(raw) || raw['kind'] !== 'event') {
     return invalidDetail(
-      nativeBridgeFailure(
-        'mobile_bridge_malformed_envelope',
-        'event must be an object with kind "event"'
-      )
+      nativeBridgeFailure('mobile_bridge_malformed_envelope', '事件必须是 kind 为 "event" 的对象')
     );
   }
   const key = raw['key'];
   if (typeof key !== 'string' || !KEY_PATTERN.test(key)) {
     return invalidDetail(
-      nativeBridgeFailure(
-        'mobile_bridge_malformed_envelope',
-        'event key must be an nb- correlation key'
-      )
+      nativeBridgeFailure('mobile_bridge_malformed_envelope', '事件 key 必须是 nb- 关联键')
     );
   }
   const channel = raw['channel'];
   if (typeof channel !== 'string' || !CHANNEL_PATTERN.test(channel)) {
     return invalidDetail(
-      nativeBridgeFailure(
-        'mobile_bridge_malformed_envelope',
-        'event channel must be an nbc- channel generation'
-      )
+      nativeBridgeFailure('mobile_bridge_malformed_envelope', '事件 channel 必须是 nbc- 通道代次')
     );
   }
   const cursor = raw['cursor'];
@@ -2133,14 +2060,14 @@ export function validateMobileNativeEventEnvelope(
     return invalidDetail(
       nativeBridgeFailure(
         'mobile_bridge_malformed_envelope',
-        'event cursor must be a non-empty bounded string'
+        '事件 cursor 必须是长度受限的非空字符串'
       )
     );
   }
   const done = raw['done'];
   if (typeof done !== 'boolean') {
     return invalidDetail(
-      nativeBridgeFailure('mobile_bridge_malformed_envelope', 'event done must be a boolean')
+      nativeBridgeFailure('mobile_bridge_malformed_envelope', '事件 done 必须是布尔值')
     );
   }
   return {
@@ -2171,10 +2098,7 @@ export function validateMobileNativeStreamAcceptance(raw: unknown): MobileNative
     !CHANNEL_PATTERN.test(raw['channel'])
   ) {
     return invalidDetail(
-      nativeBridgeFailure(
-        'mobile_bridge_response_invalid',
-        'the stream acceptance carries no valid channel generation'
-      )
+      nativeBridgeFailure('mobile_bridge_response_invalid', '流接受结果不含有效的通道代次')
     );
   }
   return { ok: true, value: raw['channel'] };
@@ -2194,14 +2118,14 @@ export function validateMobileNativeHostDescription(
 ): MobileNativeValidation<MobileNativeHostDescription> {
   if (!isObject(raw)) {
     return invalidDetail(
-      nativeBridgeFailure('mobile_bridge_malformed_envelope', 'host description must be an object')
+      nativeBridgeFailure('mobile_bridge_malformed_envelope', 'host 描述必须是对象')
     );
   }
   if (!isValidNativeProtocolVersion(raw['protocol'])) {
     return invalidDetail(
       nativeBridgeFailure(
         'mobile_bridge_malformed_envelope',
-        'host description protocol must be {major, minor}'
+        'host 描述的 protocol 必须是 {major, minor}'
       )
     );
   }
@@ -2210,10 +2134,7 @@ export function validateMobileNativeHostDescription(
   if (rawCapabilities !== undefined && rawCapabilities !== null) {
     if (!isObject(rawCapabilities)) {
       return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'host capabilities must be an object'
-        )
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'host capabilities 必须是对象')
       );
     }
     for (const [name, value] of Object.entries(rawCapabilities)) {
@@ -2223,16 +2144,13 @@ export function validateMobileNativeHostDescription(
         return invalidDetail(
           nativeBridgeFailure(
             'mobile_bridge_malformed_envelope',
-            `capability name is outside the bridge vocabulary: ${name.slice(0, 40)}`
+            `能力名称不在桥接词汇内：${name.slice(0, 40)}`
           )
         );
       }
       if (typeof value !== 'boolean') {
         return invalidDetail(
-          nativeBridgeFailure(
-            'mobile_bridge_malformed_envelope',
-            `capability ${name} must be a boolean`
-          )
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', `能力 ${name} 必须是布尔值`)
         );
       }
       capabilities[name as MobileNativeCapabilityName] = value;
@@ -2242,10 +2160,7 @@ export function validateMobileNativeHostDescription(
   if (platformLabel !== undefined && platformLabel !== null) {
     if (typeof platformLabel !== 'string' || !LABEL_PATTERN.test(platformLabel)) {
       return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'platformLabel must be a short identifier label'
-        )
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'platformLabel 必须是短标识符标签')
       );
     }
   }
@@ -2372,9 +2287,7 @@ function cancelledBridgeError(notified: boolean, stage: string): MobileNativeBri
     'mobile_bridge_cancelled',
     nativeBridgeFailure(
       'mobile_bridge_cancelled',
-      notified
-        ? `aborted ${stage}; the host was asked to cancel`
-        : `aborted ${stage}; the carrier has no cancel channel`
+      notified ? `已中止 ${stage}；已请求宿主取消` : `已中止 ${stage}；载体没有取消通道`
     )
   );
 }
@@ -2384,9 +2297,7 @@ function deadlineBridgeError(notified: boolean): MobileNativeBridgeError {
     'mobile_bridge_deadline_exceeded',
     nativeBridgeFailure(
       'mobile_bridge_deadline_exceeded',
-      notified
-        ? 'no answer within the deadline; the host was asked to cancel'
-        : 'no answer within the deadline; the carrier has no cancel channel'
+      notified ? '截止时间内未收到响应；已请求宿主取消' : '截止时间内未收到响应；载体没有取消通道'
     )
   );
 }
@@ -2443,7 +2354,7 @@ export function createMobileNativeBridge(
     if (carrier === null || carrier === undefined) {
       throw nativeBridgeError(
         'mobile_bridge_unavailable',
-        'no native bridge carrier exists in this context (web/desktop default)'
+        '此上下文中没有原生桥接载体（Web/桌面默认）'
       );
     }
     return carrier;
@@ -2471,7 +2382,7 @@ export function createMobileNativeBridge(
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) {
       throw nativeBridgeError(
         'mobile_bridge_malformed_envelope',
-        'timeoutMs must be a positive integer (or Infinity to disable the deadline)'
+        'timeoutMs 必须是正整数（或 Infinity 以禁用截止时间）'
       );
     }
     return timeoutMs;
@@ -2481,7 +2392,7 @@ export function createMobileNativeBridge(
     if (!isValidNativeBridgeKey(key)) {
       throw nativeBridgeError(
         'mobile_bridge_malformed_envelope',
-        'the request key factory produced an invalid correlation key'
+        '请求 key 工厂生成了无效的关联键'
       );
     }
     return key;
@@ -2493,7 +2404,7 @@ export function createMobileNativeBridge(
   ): Promise<MobileNativeResponseEnvelope> => {
     if (signal?.aborted) {
       // Cancelled before anything was sent: the host was never involved.
-      throw nativeBridgeError('mobile_bridge_cancelled', 'aborted before send');
+      throw nativeBridgeError('mobile_bridge_cancelled', '发送前已中止');
     }
     const transport = requireCarrier();
     let response: unknown;
@@ -2502,10 +2413,7 @@ export function createMobileNativeBridge(
     } catch {
       // Fixed explanation only: a carrier/native Error message may quote
       // paths, tokens or secrets and is never forwarded to the UI.
-      throw nativeBridgeError(
-        'mobile_bridge_transport_failed',
-        'the native carrier failed to answer the request'
-      );
+      throw nativeBridgeError('mobile_bridge_transport_failed', '原生载体未能响应请求');
     }
     const validated = validateMobileNativeResponseEnvelope(response, envelope.key);
     if (!validated.ok) throwFailure(validated.failure);
@@ -2513,15 +2421,12 @@ export function createMobileNativeBridge(
     // (and must be serializable) before the caller ever sees it.
     const bytes = nativeBridgeEnvelopeBytes(response);
     if (bytes === null) {
-      throw nativeBridgeError(
-        'mobile_bridge_response_invalid',
-        'the response envelope is not serializable JSON'
-      );
+      throw nativeBridgeError('mobile_bridge_response_invalid', '响应信封不是可序列化的 JSON');
     }
     if (bytes > MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES) {
       throw nativeBridgeError(
         'mobile_bridge_response_invalid',
-        `the response envelope exceeds ${MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES} bytes`
+        `响应信封超出 ${MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES} 字节`
       );
     }
     return validated.value;
@@ -2536,7 +2441,7 @@ export function createMobileNativeBridge(
     if (!isNativeOperationName(operation)) {
       throw nativeBridgeError(
         'mobile_bridge_unknown_operation',
-        `operation is outside the protocol vocabulary: ${operation.slice(0, 40)}`
+        `操作不在协议词汇内：${operation.slice(0, 40)}`
       );
     }
     const payloadValidation = validateMobileNativePayload(payload);
@@ -2547,7 +2452,7 @@ export function createMobileNativeBridge(
       // Refused before the wire: a caller-mangled cursor never reaches a host.
       throw nativeBridgeError(
         'mobile_bridge_malformed_envelope',
-        'afterCursor must be a host-issued cursor string'
+        'afterCursor 必须是宿主签发的游标字符串'
       );
     }
     const envelope: MobileNativeRequestEnvelope = {
@@ -2561,16 +2466,13 @@ export function createMobileNativeBridge(
     const bytes = nativeBridgeEnvelopeBytes(envelope);
     if (bytes === null) {
       // Cycles, BigInt and functions are typed refusals, not raw exceptions.
-      throw nativeBridgeError(
-        'mobile_bridge_malformed_envelope',
-        'the request payload is not serializable JSON'
-      );
+      throw nativeBridgeError('mobile_bridge_malformed_envelope', '请求载荷不是可序列化的 JSON');
     }
     if (bytes > MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES) {
       // Refused before the wire: an oversized control envelope never leaves.
       throw nativeBridgeError(
         'mobile_bridge_envelope_too_large',
-        `request envelope exceeds ${MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES} bytes`
+        `请求信封超出 ${MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES} 字节`
       );
     }
     return envelope;
@@ -2592,8 +2494,7 @@ export function createMobileNativeBridge(
     new Promise<MobileNativeResponseEnvelope>((resolve, reject) => {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const onAbortSignal = () =>
-        fail(cancelledBridgeError(notifyCancel(key), 'while awaiting the native host'));
+      const onAbortSignal = () => fail(cancelledBridgeError(notifyCancel(key), '等待原生宿主时'));
       const cleanup = () => {
         if (timer !== undefined) clearTimeout(timer);
         signal?.removeEventListener('abort', onAbortSignal);
@@ -2661,7 +2562,7 @@ export function createMobileNativeBridge(
         throwFailure(
           nativeBridgeFailure(
             'mobile_bridge_protocol_incompatible',
-            `host description speaks protocol v${description.value.protocol.major}.${description.value.protocol.minor}, client speaks v${MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR}.${MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR}`
+            `宿主描述声明协议为 v${description.value.protocol.major}.${description.value.protocol.minor}，客户端协议为 v${MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR}.${MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR}`
           )
         );
       }
@@ -2681,7 +2582,7 @@ export function createMobileNativeBridge(
       if (isMobileNativeStreamOperation(operation)) {
         throw nativeBridgeError(
           'mobile_bridge_operation_unavailable',
-          `${operation} is a stream operation; subscribe with stream()`
+          `${operation} 是流操作；请使用 stream() 订阅`
         );
       }
       const deadlineMs = resolveDeadlineMs(options.timeoutMs);
@@ -2706,7 +2607,7 @@ export function createMobileNativeBridge(
           throwFailure(
             nativeBridgeFailure(
               'mobile_bridge_response_invalid',
-              'the host.describe result is not a valid host description'
+              'host.describe 结果不是有效的宿主描述'
             )
           );
         }
@@ -2756,20 +2657,14 @@ export function createMobileNativeBridge(
       } catch (error) {
         if (error instanceof MobileNativeBridgeError) throw error;
         if (options.signal?.aborted)
-          throw cancelledBridgeError(notifyCancel(key), 'while receiving the transferred result');
-        throw nativeBridgeError(
-          'mobile_bridge_response_invalid',
-          'the transferred result could not be verified'
-        );
+          throw cancelledBridgeError(notifyCancel(key), '接收传输结果时');
+        throw nativeBridgeError('mobile_bridge_response_invalid', '传输结果无法验证');
       }
     },
 
     async stream(operation, payload, options) {
       if (!isMobileNativeStreamOperation(operation)) {
-        throw nativeBridgeError(
-          'mobile_bridge_operation_unavailable',
-          `${operation} is not a stream operation`
-        );
+        throw nativeBridgeError('mobile_bridge_operation_unavailable', `${operation} 不是流操作`);
       }
       const activeCarrier = requireCarrier();
       // Bound once, here: a method-bound registration keeps the carrier's
@@ -2782,7 +2677,7 @@ export function createMobileNativeBridge(
       if (onEventChannel === undefined) {
         throw nativeBridgeError(
           'mobile_bridge_operation_unavailable',
-          'this carrier provides no event channel, so stream operations are unavailable'
+          '此载体没有事件通道，流操作不可用'
         );
       }
       const idleMs = resolveDeadlineMs(options.timeoutMs);
@@ -2842,7 +2737,7 @@ export function createMobileNativeBridge(
         const settleTyped = (code: MobileNativeBridgeFailureCode, detail: string) =>
           settle(() => reject(nativeBridgeError(code, detail)));
         const onAbortSignal = () =>
-          settle(() => reject(cancelledBridgeError(notifyCancel(key), 'while streaming')));
+          settle(() => reject(cancelledBridgeError(notifyCancel(key), '流式传输时')));
 
         const deliverEvent = (rawEvent: unknown) => {
           const event = validateMobileNativeEventEnvelope(rawEvent);
@@ -2853,10 +2748,7 @@ export function createMobileNativeBridge(
             // foreign or unreadable key are channel noise for other streams
             // and are dropped.
             if (isObject(rawEvent) && rawEvent['key'] === key) {
-              settleTyped(
-                'mobile_bridge_malformed_envelope',
-                'a malformed event arrived for this stream'
-              );
+              settleTyped('mobile_bridge_malformed_envelope', '此流收到格式无效的事件');
             }
             return;
           }
@@ -2872,7 +2764,7 @@ export function createMobileNativeBridge(
           if (event.value.channel !== channel) return;
           const bytes = nativeBridgeEnvelopeBytes(rawEvent);
           if (bytes === null || bytes > MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES) {
-            settleTyped('mobile_bridge_envelope_too_large', 'an event exceeded the envelope bound');
+            settleTyped('mobile_bridge_envelope_too_large', '事件超出信封边界');
             return;
           }
           if (seenCursors.has(event.value.cursor)) return; // replay, delivered once
@@ -2892,7 +2784,7 @@ export function createMobileNativeBridge(
           } catch {
             // Deterministic terminal failure: a throwing consumer cannot
             // process further events, and continuing would drop them silently.
-            settleTyped('mobile_bridge_operation_failed', 'the stream consumer callback threw');
+            settleTyped('mobile_bridge_operation_failed', '流消费者回调抛出异常');
           }
         };
 
@@ -2911,7 +2803,7 @@ export function createMobileNativeBridge(
           // acceptance that may never come). Nothing is delivered either way.
           const bytes = nativeBridgeEnvelopeBytes(rawEvent);
           if (bytes === null || bytes > MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES) {
-            settleTyped('mobile_bridge_envelope_too_large', 'an event exceeded the envelope bound');
+            settleTyped('mobile_bridge_envelope_too_large', '事件超出信封边界');
             notifyCancel(key);
             return;
           }
@@ -2924,7 +2816,7 @@ export function createMobileNativeBridge(
             // to cancel, and keep the zero-delivery rule.
             settleTyped(
               'mobile_bridge_transport_failed',
-              'the event channel delivered more events before acceptance than the bridge buffers'
+              '事件通道在接受前投递的事件超出桥接缓冲上限'
             );
             notifyCancel(key);
             return;
@@ -2941,17 +2833,11 @@ export function createMobileNativeBridge(
         try {
           registration = onEventChannel(listener);
         } catch {
-          settleTyped(
-            'mobile_bridge_transport_failed',
-            'the event channel rejected the subscription'
-          );
+          settleTyped('mobile_bridge_transport_failed', '事件通道拒绝了订阅');
           return;
         }
         if (!isUnsubscribeHandle(registration)) {
-          settleTyped(
-            'mobile_bridge_transport_failed',
-            'the event channel returned no unsubscribe function'
-          );
+          settleTyped('mobile_bridge_transport_failed', '事件通道未返回取消订阅函数');
           return;
         }
         unsubscribe = registration;

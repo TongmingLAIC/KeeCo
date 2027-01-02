@@ -29,8 +29,7 @@ export class ChannelCredentialSource implements CredentialStore {
   ) {}
 
   prepareRecord(tenantId: string, key: CredentialKey, payload: unknown) {
-    if (!this.records)
-      throw new CredentialError('credential_readonly', 'Credential records are read-only.');
+    if (!this.records) throw new CredentialError('credential_readonly', '凭据记录为只读。');
     return this.records.prepareRecord(tenantId, key, payload);
   }
 
@@ -72,10 +71,7 @@ export class ChannelCredentialSource implements CredentialStore {
     mutate: (current: unknown | undefined) => Promise<unknown | undefined> | unknown | undefined
   ): Promise<unknown | undefined> {
     if (!this.records) {
-      throw new CredentialError(
-        'credential_readonly',
-        'Credential records can be written only when the secrets box is configured.'
-      );
+      throw new CredentialError('credential_readonly', '仅当配置了密钥箱时才能写入凭据记录。');
     }
     return this.records.modifyRecord(tenantId, key, mutate);
   }
@@ -85,17 +81,13 @@ export class ChannelCredentialSource implements CredentialStore {
     key: CredentialKey,
     work: Parameters<CredentialStore['transactRecord']>[2]
   ): Promise<unknown | undefined> {
-    if (!this.records)
-      throw new CredentialError('credential_readonly', 'Credential records are read-only.');
+    if (!this.records) throw new CredentialError('credential_readonly', '凭据记录为只读。');
     return this.records.transactRecord(tenantId, key, work);
   }
 
   deleteRecord(tenantId: string, key: CredentialKey): Promise<void> {
     if (!this.records) {
-      throw new CredentialError(
-        'credential_readonly',
-        'Credential records can be written only when the secrets box is configured.'
-      );
+      throw new CredentialError('credential_readonly', '仅当配置了密钥箱时才能写入凭据记录。');
     }
     return this.records.deleteRecord(tenantId, key);
   }
@@ -105,8 +97,7 @@ export class ChannelCredentialSource implements CredentialStore {
     key: CredentialKey,
     guard: () => Promise<boolean> | boolean
   ): Promise<boolean> {
-    if (!this.records)
-      throw new CredentialError('credential_readonly', 'Credential records are read-only.');
+    if (!this.records) throw new CredentialError('credential_readonly', '凭据记录为只读。');
     return this.records.deleteRecordIf(tenantId, key, guard);
   }
 

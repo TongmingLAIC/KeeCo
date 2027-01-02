@@ -98,11 +98,7 @@ export class BrandingService {
 
   private assertOpen(): void {
     if (this.closedFlag) {
-      throw new BrandingError(
-        'unavailable',
-        'branding_unavailable',
-        'Branding service has been shut down.'
-      );
+      throw new BrandingError('unavailable', 'branding_unavailable', '品牌服务已关闭。');
     }
   }
 
@@ -315,11 +311,7 @@ export class BrandingService {
   /** Read paths need persistence and host resolution only. */
   private requireReadWired(): void {
     if (!this.store || !this.hostResolver) {
-      throw new BrandingError(
-        'unavailable',
-        'branding_unavailable',
-        'Branding service is unavailable.'
-      );
+      throw new BrandingError('unavailable', 'branding_unavailable', '品牌服务不可用。');
     }
   }
 
@@ -331,11 +323,7 @@ export class BrandingService {
   private requireMutationWired(): void {
     this.requireReadWired();
     if (!this.transactor || !this.audit) {
-      throw new BrandingError(
-        'unavailable',
-        'branding_unavailable',
-        'Branding service is unavailable.'
-      );
+      throw new BrandingError('unavailable', 'branding_unavailable', '品牌服务不可用。');
     }
   }
 
@@ -389,11 +377,7 @@ export function canonicalAssetContentType(content: Uint8Array): string {
   ) {
     return 'image/x-icon';
   }
-  throw new BrandingError(
-    'invalid',
-    'branding_asset_invalid',
-    'Image content type is not supported.'
-  );
+  throw new BrandingError('invalid', 'branding_asset_invalid', '不支持该图片内容类型。');
 }
 
 const invalidProfile = (message: string): BrandingError =>
@@ -405,7 +389,7 @@ function validatePublicUrl(value: string): void {
   try {
     parsed = new URL(value);
   } catch {
-    throw invalidProfile('support and legal URLs must use http or https without credentials');
+    throw invalidProfile('支持与法律条款 URL 必须使用 http 或 https 且不能包含凭据');
   }
   if (
     (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
@@ -413,7 +397,7 @@ function validatePublicUrl(value: string): void {
     parsed.username !== '' ||
     parsed.password !== ''
   ) {
-    throw invalidProfile('support and legal URLs must use http or https without credentials');
+    throw invalidProfile('支持与法律条款 URL 必须使用 http 或 https 且不能包含凭据');
   }
 }
 
@@ -447,48 +431,44 @@ export function normalizeAndValidateProfile(command: UpdateProfileCommand): Upda
     clean.appTitle
   ]) {
     if (value === '' || Array.from(value).length > 120) {
-      throw invalidProfile(
-        'company, product, login, and browser title fields are required and limited to 120 characters'
-      );
+      throw invalidProfile('公司、产品、登录页与浏览器标题字段必填且不能超过 120 个字符');
     }
   }
   if (!SUPPORTED_LOCALES.has(clean.defaultLocale)) {
-    throw invalidProfile('default_locale is invalid');
+    throw invalidProfile('default_locale 无效');
   }
   if (!HEX_COLOR_PATTERN.test(clean.themeColor)) {
-    throw invalidProfile('theme_color must be a six-digit hex color');
+    throw invalidProfile('theme_color 必须是六位十六进制颜色');
   }
   for (const value of [clean.copyrightText, clean.supportEmail, clean.icpNumber]) {
     if (Array.from(value).length > 120) {
-      throw invalidProfile(
-        'copyright, support email, and ICP fields are limited to 120 characters'
-      );
+      throw invalidProfile('版权、支持邮箱与 ICP 字段不能超过 120 个字符');
     }
   }
   for (const value of [clean.supportUrl, clean.privacyUrl, clean.termsUrl]) {
     if (Array.from(value).length > 300) {
-      throw invalidProfile('support and legal URLs are limited to 300 characters');
+      throw invalidProfile('支持与法律条款 URL 不能超过 300 个字符');
     }
   }
   if (clean.loginStoryLines.length === 0 || clean.loginStoryLines.length > 12) {
-    throw invalidProfile('login_story_lines must contain between 1 and 12 lines');
+    throw invalidProfile('login_story_lines 必须包含 1 到 12 行');
   }
   const lines: string[] = [];
   for (const line of clean.loginStoryLines) {
     const trimmed = line.trim();
     if (trimmed === '') continue;
     if (Array.from(trimmed).length > 120) {
-      throw invalidProfile('each login story line is limited to 120 characters');
+      throw invalidProfile('每条登录故事行不能超过 120 个字符');
     }
     lines.push(trimmed);
   }
   if (lines.length === 0) {
-    throw invalidProfile('login_story_lines must contain a non-empty line');
+    throw invalidProfile('login_story_lines 必须包含非空行');
   }
   clean.loginStoryLines = lines;
 
   if (clean.supportEmail !== '' && !EMAIL_PATTERN.test(clean.supportEmail)) {
-    throw invalidProfile('support_email is invalid');
+    throw invalidProfile('support_email 无效');
   }
   validatePublicUrl(clean.supportUrl);
   validatePublicUrl(clean.privacyUrl);

@@ -160,7 +160,7 @@ export function scalarSlice(text: string, start: number, end: number): string {
 export function assertGraphemeBoundary(text: string, offset: number): void {
   const count = scalarCount(text);
   if (offset < 0 || offset > count) {
-    throw new OfficeError('textPreconditionFailed', 'Text range is outside the target.', {
+    throw new OfficeError('textPreconditionFailed', '文本范围超出目标。', {
       offset,
       count
     });
@@ -175,7 +175,7 @@ export function assertGraphemeBoundary(text: string, offset: number): void {
       return;
     }
     if (consumed > offset) {
-      throw new OfficeError('textPreconditionFailed', 'Text range splits a grapheme cluster.', {
+      throw new OfficeError('textPreconditionFailed', '文本范围分割了一个 grapheme 簇。', {
         offset
       });
     }
@@ -724,7 +724,7 @@ export function projectSlide(
   });
   const ids = elements.map((element) => element.sourceId);
   if (new Set(ids).size !== ids.length || ids.some((id) => !/^\d+$/.test(id)))
-    throw new OfficeError('packageRejected', 'Duplicate or missing native shape IDs.');
+    throw new OfficeError('packageRejected', '原生形状 ID 重复或缺失。');
   return {
     slideId: stableId(host, 'slide', partName),
     partName,
@@ -789,7 +789,7 @@ export function findElement(
       return { slide, element };
     }
   }
-  throw new OfficeError('targetMissing', `Element ${elementId} was not found.`);
+  throw new OfficeError('targetMissing', `未找到元素 ${elementId}。`);
 }
 
 export function layoutOverflow(element: ElementModel): {

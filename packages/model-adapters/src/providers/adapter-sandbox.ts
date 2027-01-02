@@ -10,7 +10,7 @@ const MAX_WORKERS = 4;
 let workers = 0;
 
 function invalid() {
-  return new ProviderHttpError('provider_invalid_response', 400, 'Model adapter failed');
+  return new ProviderHttpError('provider_invalid_response', 400, '模型适配器失败');
 }
 
 function timeout() {
@@ -18,20 +18,12 @@ function timeout() {
 }
 
 function unavailable() {
-  return new ProviderHttpError(
-    'provider_adapter_unavailable',
-    503,
-    'Model adapter sandbox unavailable'
-  );
+  return new ProviderHttpError('provider_adapter_unavailable', 503, '模型适配器沙箱不可用');
 }
 
 function startWorker(source: string) {
   if (workers >= MAX_WORKERS)
-    throw new ProviderHttpError(
-      'provider_adapter_busy',
-      503,
-      'Model adapter concurrency limit reached'
-    );
+    throw new ProviderHttpError('provider_adapter_busy', 503, '模型适配器并发数达到上限');
   if (!source || source.length > 65536 || utf8ByteLength(source) > 65536 || source.includes('\0'))
     throw invalid();
   if (typeof process !== 'undefined' && process.versions?.node) {
@@ -65,7 +57,7 @@ export function createModelAdapterSandbox(source: string, signal?: AbortSignal) 
   function aborted() {
     return signal?.reason instanceof Error && signal.reason.name === 'TimeoutError'
       ? timeout()
-      : new ProviderHttpError('provider_cancelled', 0, 'Model adapter cancelled');
+      : new ProviderHttpError('provider_cancelled', 0, '模型适配器已取消');
   }
 
   function cancel() {
@@ -111,16 +103,8 @@ export function createModelAdapterSandbox(source: string, signal?: AbortSignal) 
       if (!json?.startsWith('{')) throw invalid();
       if (json.length > MODEL_ADAPTER_MAX_BYTES || utf8ByteLength(json) > MODEL_ADAPTER_MAX_BYTES)
         throw phases[0] === 'request'
-          ? new ProviderHttpError(
-              'provider_request_too_large',
-              413,
-              'Model adapter input exceeds size limit'
-            )
-          : new ProviderHttpError(
-              'provider_response_too_large',
-              502,
-              'Model adapter response exceeds size limit'
-            );
+          ? new ProviderHttpError('provider_request_too_large', 413, '模型适配器输入超过大小上限')
+          : new ProviderHttpError('provider_response_too_large', 502, '模型适配器响应超过大小上限');
     }
     if (!worker) {
       worker = startWorker(source);

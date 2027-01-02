@@ -85,14 +85,14 @@ it('inserts an empty styled row and removes it, preserving the underlying table 
     elementId: table.elementId,
     row: 0
   }));
-  expect(() => applyCommands(source, deleteToEmpty, testHost)).toThrow('retain one row');
+  expect(() => applyCommands(source, deleteToEmpty, testHost)).toThrow('至少保留一行');
   expect(() =>
     applyCommands(
       source,
       [{ type: 'insertTableRow', elementId: table.elementId, row: 99 }],
       testHost
     )
-  ).toThrow('outside');
+  ).toThrow('表格行超出所检查的表格');
   expect(() =>
     applyCommands(
       source,

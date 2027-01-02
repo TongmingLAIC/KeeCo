@@ -79,7 +79,7 @@ const esc = (text: string) =>
 
 function requirePart(parts: PartMap, name: string): Uint8Array {
   const bytes = parts.get(name);
-  if (!bytes) throw new OfficeError('packageInvalid', 'Missing part ' + name);
+  if (!bytes) throw new OfficeError('packageInvalid', '缺少部件 ' + name);
   return bytes;
 }
 export function relsPath(part: string): string {
@@ -94,8 +94,7 @@ export function resolveTarget(source: string, target: string): string {
   for (const item of path.split('/')) {
     if (!item || item === '.') continue;
     if (item === '..') {
-      if (!components.length)
-        throw new OfficeError('packageRejected', 'Relationship escapes package.');
+      if (!components.length) throw new OfficeError('packageRejected', '关系越出包范围。');
       components.pop();
     } else components.push(item);
   }
@@ -212,7 +211,7 @@ function contentType(parts: PartMap, name: string, type: string): void {
   );
   if (found) {
     if (attr(found, 'ContentType') !== type)
-      throw new OfficeError('packageInvalid', 'Content type conflict.');
+      throw new OfficeError('packageInvalid', '内容类型冲突。');
     return;
   }
   appendRoot(
@@ -238,7 +237,7 @@ function copyContentType(parts: PartMap, source: string, target: string): void {
 }
 function slide(model: DocumentModel, id: string): SlideModel {
   const value = model.slides.find((item) => item.slideId === id);
-  if (!value) throw new OfficeError('targetMissing', 'Slide not found.');
+  if (!value) throw new OfficeError('targetMissing', '未找到幻灯片。');
   return value;
 }
 function slideList(parts: PartMap): XmlElement {
@@ -247,8 +246,7 @@ function slideList(parts: PartMap): XmlElement {
     NS.presentation,
     'sldIdLst'
   )[0];
-  if (!list)
-    throw new OfficeError('unsupportedFeature', 'Presentation has no editable slide list.');
+  if (!list) throw new OfficeError('unsupportedFeature', '演示文稿没有可编辑的幻灯片列表。');
   return list;
 }
 
@@ -303,8 +301,7 @@ export function applyInsertSlide(
     relationships(parts, source.partName).find(
       (item) => attr(item, 'Type') === relType + 'slideLayout'
     );
-  if (!source || !layout)
-    throw new OfficeError('unsupportedFeature', 'A native slide layout is required.');
+  if (!source || !layout) throw new OfficeError('unsupportedFeature', '需要原生幻灯片布局。');
   // A blank page without a named layout inherits only this layout
   // relationship; its placeholder geometry stays the fixed blank-slide template.
   const named = command.layout ? layoutGeometry(parts, command.layout) : undefined;
@@ -418,7 +415,7 @@ function rewriteSlideOrder(parts: PartMap, slides: SlideModel[]): void {
   const next = slides
     .map((item) => {
       const tag = tags.find((tag) => attr(tag, 'id') === item.presentationSlideId);
-      if (!tag) throw new OfficeError('packageInvalid', 'Slide order has no native entry.');
+      if (!tag) throw new OfficeError('packageInvalid', '幻灯片顺序没有原生条目。');
       return utf8Decode(data.slice(tag.start, tag.end));
     })
     .join('');
@@ -434,7 +431,7 @@ export function applyMoveSlide(
 ): PartMap {
   const target = slide(model, command.slideId);
   if (command.afterSlideId === command.slideId)
-    throw new OfficeError('operationInvalid', 'Cannot move a slide after itself.');
+    throw new OfficeError('operationInvalid', '不能将幻灯片移动到自身之后。');
   if (command.afterSlideId) slide(model, command.afterSlideId);
   const order = model.slides.filter((item) => item.slideId !== target.slideId);
   const index = command.afterSlideId
@@ -449,8 +446,7 @@ export function applyDeleteSlide(
   model: DocumentModel,
   command: DeleteSlideCommand
 ): PartMap {
-  if (model.slides.length <= 1)
-    throw new OfficeError('operationInvalid', 'Keep at least one slide.');
+  if (model.slides.length <= 1) throw new OfficeError('operationInvalid', '至少保留一张幻灯片。');
   const target = slide(model, command.slideId);
   rewriteSlideOrder(
     parts,
@@ -482,10 +478,7 @@ export function applyDeleteSlide(
     }
   }
   if (hasIncoming(parts, target.partName))
-    throw new OfficeError(
-      'unsupportedFeature',
-      'Other slides or custom parts still reference this slide.'
-    );
+    throw new OfficeError('unsupportedFeature', '其他幻灯片或自定义部件仍引用该幻灯片。');
   removeNodes(
     parts,
     typesName,
@@ -527,7 +520,7 @@ export function notesBody(parts: PartMap, name: string): XmlElement {
     (item) => elementsByNs(item, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'body')
   );
   const body = shape && directChildren(shape, NS.presentation, 'txBody')[0];
-  if (!body) throw new OfficeError('unsupportedFeature', 'Notes has no editable body placeholder.');
+  if (!body) throw new OfficeError('unsupportedFeature', '备注没有可编辑的正文占位符。');
   return body;
 }
 function replaceParagraphs(
@@ -617,7 +610,7 @@ export function applySetSlideBackground(
   const data = requirePart(parts, target.partName);
   const root = parseXml(data);
   const cSld = directChildren(root, NS.presentation, 'cSld')[0];
-  if (!cSld) throw new OfficeError('unsupportedFeature', 'Slide has no cSld container.');
+  if (!cSld) throw new OfficeError('unsupportedFeature', '幻灯片没有 cSld 容器。');
   const existing = directChildren(cSld, NS.presentation, 'bg')[0];
   if (command.color === 'inherit') {
     if (!existing) return parts;
@@ -677,7 +670,7 @@ export function applySetSlideFooter(
   const data = requirePart(parts, target.partName);
   const root = parseXml(data);
   const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
-  if (!tree) throw new OfficeError('packageInvalid', 'Shape tree is missing.');
+  if (!tree) throw new OfficeError('packageInvalid', '缺少形状树。');
   const existing = footerShape(tree);
   if (!command.text.trim()) {
     if (!existing) return parts;
@@ -755,7 +748,7 @@ export function applySetSlideNumber(
   const data = requirePart(parts, target.partName);
   const root = parseXml(data);
   const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
-  if (!tree) throw new OfficeError('packageInvalid', 'Shape tree is missing.');
+  if (!tree) throw new OfficeError('packageInvalid', '缺少形状树。');
   const existing = slideNumberShape(tree);
   if (!command.show) {
     if (!existing) return parts;
@@ -886,7 +879,7 @@ export function applySetElementHyperlink(
   const { element } = findElement(model, command.elementId);
   const node = nativeElement(parts, element);
   const cNvPr = elementsByNs(node, NS.presentation, 'cNvPr')[0];
-  if (!cNvPr) throw new OfficeError('unsupportedFeature', 'This element has no cNvPr to link.');
+  if (!cNvPr) throw new OfficeError('unsupportedFeature', '该元素没有可链接的 cNvPr。');
   const bytes = requirePart(parts, element.partName);
   const existing = directChildren(cNvPr, NS.drawing, 'hlinkClick')[0];
   if (command.url === '') {
@@ -995,8 +988,7 @@ export function applyBrandMark(parts: PartMap, bytes: Uint8Array): void {
     bytes[1] === 216 &&
     bytes.at(-2) === 255 &&
     bytes.at(-1) === 217;
-  if (!png && !jpeg)
-    throw new OfficeError('unsupportedFeature', 'Only native PNG/JPEG images are accepted.');
+  if (!png && !jpeg) throw new OfficeError('unsupportedFeature', '只接受原生 PNG/JPEG 图像。');
   const media = nextPart(parts, 'ppt/media/image', png ? '.png' : '.jpeg');
   parts.set(media, bytes);
   contentType(parts, media, png ? 'image/png' : 'image/jpeg');
@@ -1023,7 +1015,7 @@ export function applyBrandMark(parts: PartMap, bytes: Uint8Array): void {
     removeNodes(parts, name, existing);
     const root = parseXml(requirePart(parts, name));
     const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
-    if (!tree) throw new OfficeError('packageInvalid', 'Slide master has no shape tree.');
+    if (!tree) throw new OfficeError('packageInvalid', '幻灯片母版没有形状树。');
     const rid = addRelationship(parts, name, media, 'image');
     const id =
       Math.max(
@@ -1056,7 +1048,7 @@ export function applyBrandMark(parts: PartMap, bytes: Uint8Array): void {
     );
     placed += 1;
   }
-  if (placed === 0) throw new OfficeError('packageInvalid', 'Presentation has no slide master.');
+  if (placed === 0) throw new OfficeError('packageInvalid', '演示文稿没有幻灯片母版。');
 }
 
 export function applyInsertImage(
@@ -1066,8 +1058,7 @@ export function applyInsertImage(
   host: KernelHost
 ): PartMap {
   const target = slide(model, command.slideId);
-  if (!host.asset)
-    throw new OfficeError('permissionDenied', 'Host has not authorized the image asset.');
+  if (!host.asset) throw new OfficeError('permissionDenied', '宿主尚未授权图像资源。');
   const bytes = host.asset(command.assetId);
   const png =
     bytes.length >= 24 &&
@@ -1078,14 +1069,13 @@ export function applyInsertImage(
     bytes[1] === 216 &&
     bytes.at(-2) === 255 &&
     bytes.at(-1) === 217;
-  if (!png && !jpeg)
-    throw new OfficeError('unsupportedFeature', 'Only native PNG/JPEG images are accepted.');
+  if (!png && !jpeg) throw new OfficeError('unsupportedFeature', '只接受原生 PNG/JPEG 图像。');
   const media = nextPart(parts, 'ppt/media/image', png ? '.png' : '.jpeg');
   parts.set(media, bytes);
   const rid = addRelationship(parts, target.partName, media, 'image');
   const root = parseXml(requirePart(parts, target.partName));
   const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
-  if (!tree) throw new OfficeError('packageInvalid', 'Slide has no shape tree.');
+  if (!tree) throw new OfficeError('packageInvalid', '幻灯片没有形状树。');
   const id =
     Math.max(
       1,
@@ -1298,7 +1288,7 @@ function chartPartForElement(parts: PartMap, element: ElementModel): string {
     relationships(parts, element.partName).find(
       (item) => attr(item, 'Id') === rid && (attr(item, 'Type') ?? '').endsWith('/chart')
     );
-  if (!relation) throw new OfficeError('targetMissing', 'Selected object is not a native chart.');
+  if (!relation) throw new OfficeError('targetMissing', '所选对象不是原生图表。');
   return resolveTarget(element.partName, attr(relation, 'Target') ?? '');
 }
 
@@ -1372,7 +1362,7 @@ export function applyInsertChart(
   const bytes = requirePart(parts, target.partName);
   const root = parseXml(bytes);
   const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
-  if (!tree) throw new OfficeError('packageInvalid', 'Slide has no shape tree.');
+  if (!tree) throw new OfficeError('packageInvalid', '幻灯片没有形状树。');
   const id =
     Math.max(
       1,
@@ -1475,8 +1465,7 @@ export function nativeElement(parts: PartMap, element: ElementModel): XmlElement
         attr(property, 'name') === element.name
       );
     });
-  if (candidates.length !== 1)
-    throw new OfficeError('targetMissing', 'Element identity is missing or ambiguous.');
+  if (candidates.length !== 1) throw new OfficeError('targetMissing', '元素标识缺失或不明确。');
   return candidates[0]!;
 }
 export function applySetTransform(
@@ -1490,8 +1479,7 @@ export function applySetTransform(
     elementsByNs(shape, NS.drawing, 'xfrm')[0] ?? elementsByNs(shape, NS.presentation, 'xfrm')[0];
   const off = xfrm && directChildren(xfrm, NS.drawing, 'off')[0],
     ext = xfrm && directChildren(xfrm, NS.drawing, 'ext')[0];
-  if (!off || !ext)
-    throw new OfficeError('unsupportedFeature', 'Element has no explicit transform.');
+  if (!off || !ext) throw new OfficeError('unsupportedFeature', '元素没有显式变换。');
   const pairs: Array<[XmlElement, string, number]> = [
     [off, 'x', command.xEmu],
     [off, 'y', command.yEmu],
@@ -1504,7 +1492,7 @@ export function applySetTransform(
     requirePart(parts, element.partName),
     pairs.map(([node, name, value]) => {
       const attribute = node.attrs.find((item) => item.localName === name);
-      if (!attribute) throw new OfficeError('unsupportedFeature', 'Incomplete transform.');
+      if (!attribute) throw new OfficeError('unsupportedFeature', '变换不完整。');
       return {
         start: attribute.valueStart,
         end: attribute.valueEnd,
@@ -1534,11 +1522,10 @@ export function applySetPictureLum(
   command: SetPictureLumCommand
 ): PartMap {
   const { element } = findElement(model, command.elementId);
-  if (element.kind !== 'picture')
-    throw new OfficeError('targetMissing', 'Only pictures accept a brightness adjustment.');
+  if (element.kind !== 'picture') throw new OfficeError('targetMissing', '只有图片接受亮度调整。');
   const node = nativeElement(parts, element);
   const blip = elementsByNs(node, NS.drawing, 'blip')[0];
-  if (!blip) throw new OfficeError('unsupportedFeature', 'Picture has no a:blip.');
+  if (!blip) throw new OfficeError('unsupportedFeature', '图片没有 a:blip。');
   const bytes = requirePart(parts, element.partName);
   const existing = directChildren(blip, NS.drawing, 'lum')[0];
   const brightness = Math.round(command.brightness * 1000);
@@ -1587,12 +1574,11 @@ export function applySetShapePreset(
   command: SetShapePresetCommand
 ): PartMap {
   const { element } = findElement(model, command.elementId);
-  if (element.kind !== 'shape')
-    throw new OfficeError('targetMissing', 'Only shapes accept a preset change.');
+  if (element.kind !== 'shape') throw new OfficeError('targetMissing', '只有形状接受预设更改。');
   const node = nativeElement(parts, element);
   const spPr = directChildren(node, NS.presentation, 'spPr')[0];
   const prstGeom = spPr && directChildren(spPr, NS.drawing, 'prstGeom')[0];
-  if (!prstGeom) throw new OfficeError('unsupportedFeature', 'Shape has no preset geometry.');
+  if (!prstGeom) throw new OfficeError('unsupportedFeature', '形状没有预设几何。');
   const bytes = requirePart(parts, element.partName);
   let patched = patchElementAttributes(bytes, prstGeom, { prst: command.preset });
   // Re-parse so the avLst offsets are relative to the patched bytes.
@@ -1619,10 +1605,10 @@ export function applySetPictureTransparency(
 ): PartMap {
   const { element } = findElement(model, command.elementId);
   if (element.kind !== 'picture')
-    throw new OfficeError('targetMissing', 'Only pictures accept a transparency change.');
+    throw new OfficeError('targetMissing', '只有图片接受透明度调整。');
   const node = nativeElement(parts, element);
   const blip = elementsByNs(node, NS.drawing, 'blip')[0];
-  if (!blip) throw new OfficeError('unsupportedFeature', 'Picture has no a:blip.');
+  if (!blip) throw new OfficeError('unsupportedFeature', '图片没有 a:blip。');
   const bytes = requirePart(parts, element.partName);
   const existing = directChildren(blip, NS.drawing, 'alphaModFix')[0];
   if (command.transparency === 0) {
@@ -1674,11 +1660,10 @@ export function applySetPictureGrayscale(
   command: SetPictureGrayscaleCommand
 ): PartMap {
   const { element } = findElement(model, command.elementId);
-  if (element.kind !== 'picture')
-    throw new OfficeError('targetMissing', 'Only pictures accept a grayscale change.');
+  if (element.kind !== 'picture') throw new OfficeError('targetMissing', '只有图片接受灰度调整。');
   const node = nativeElement(parts, element);
   const blip = elementsByNs(node, NS.drawing, 'blip')[0];
-  if (!blip) throw new OfficeError('unsupportedFeature', 'Picture has no a:blip.');
+  if (!blip) throw new OfficeError('unsupportedFeature', '图片没有 a:blip。');
   const bytes = requirePart(parts, element.partName);
   const existing = directChildren(blip, NS.drawing, 'grayscl')[0];
   if (!command.grayscale) {
@@ -1740,11 +1725,10 @@ export function applySetPictureCrop(
   command: SetPictureCropCommand
 ): PartMap {
   const { element } = findElement(model, command.elementId);
-  if (element.kind !== 'picture')
-    throw new OfficeError('targetMissing', 'Only pictures can be cropped.');
+  if (element.kind !== 'picture') throw new OfficeError('targetMissing', '只有图片可以裁剪。');
   const node = nativeElement(parts, element);
   const blipFill = elementsByNs(node, NS.presentation, 'blipFill')[0];
-  if (!blipFill) throw new OfficeError('unsupportedFeature', 'Picture has no blipFill.');
+  if (!blipFill) throw new OfficeError('unsupportedFeature', '图片没有 blipFill。');
   const { left, top, right, bottom } = command.crop;
   // OOXML stores crop as 1/100000 of a percent; srcRect trims the source edges.
   const units = (percent: number) => Math.round(percent * 1000);
@@ -1785,12 +1769,11 @@ export function applySetTextColumns(
 ): PartMap {
   const { element } = findElement(model, command.elementId);
   if (element.kind !== 'shape' || element.parentId)
-    throw new OfficeError('unsupportedFeature', 'Column layout requires an ungrouped shape.');
+    throw new OfficeError('unsupportedFeature', '分栏布局需要未分组的形状。');
   const node = nativeElement(parts, element);
   const body = elementsByNs(node, NS.presentation, 'txBody')[0];
   const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
-  if (!body || !bodyPr)
-    throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+  if (!body || !bodyPr) throw new OfficeError('unsupportedFeature', '该形状没有可编辑的正文。');
   const values: Record<string, string> = { numCol: String(command.count) };
   if (command.count > 1 && command.spacingEmu !== undefined)
     values.spcCol = String(command.spacingEmu);
@@ -1809,12 +1792,11 @@ export function applySetTextDirection(
 ): PartMap {
   const { element } = findElement(model, command.elementId);
   if (element.kind !== 'shape' || element.parentId)
-    throw new OfficeError('unsupportedFeature', 'Text direction requires an ungrouped shape.');
+    throw new OfficeError('unsupportedFeature', '文本方向需要未分组的形状。');
   const node = nativeElement(parts, element);
   const body = elementsByNs(node, NS.presentation, 'txBody')[0];
   const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
-  if (!body || !bodyPr)
-    throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+  if (!body || !bodyPr) throw new OfficeError('unsupportedFeature', '该形状没有可编辑的正文。');
   const bytes = requirePart(parts, element.partName);
   if (command.direction === 'horz') {
     parts.set(element.partName, removeAttributes(bytes, bodyPr, ['vert']));
@@ -1879,11 +1861,10 @@ export function tableCell(
   row: number,
   column: number
 ): XmlElement {
-  if (element.kind !== 'graphicFrame')
-    throw new OfficeError('targetMissing', 'Target is not a table.');
+  if (element.kind !== 'graphicFrame') throw new OfficeError('targetMissing', '目标不是表格。');
   const table = elementsByNs(nativeElement(parts, element), NS.drawing, 'tbl')[0];
   if (!table)
-    throw new OfficeError('targetMissing', 'Target is not a table.', {
+    throw new OfficeError('targetMissing', '目标不是表格。', {
       elementId: element.elementId
     });
   const lines = directChildren(table, NS.drawing, 'tr');
@@ -1892,7 +1873,7 @@ export function tableCell(
   if (!cell)
     throw new OfficeError(
       'targetMissing',
-      'Table cell is outside the existing table. Row and column are zero-based; setTableCell does not add rows or columns. Inspect this table before editing. To change its structure, replace the selected table with insertTable or regenerate only the selected page, as authorized by the user.',
+      '表格单元格超出已有表格。行和列从零开始；setTableCell 不会添加行或列。编辑前请先检查该表格。如需更改其结构，请在用户授权下用 insertTable 替换所选表格，或仅重新生成所选页面。',
       {
         elementId: element.elementId,
         row,
@@ -1909,7 +1890,7 @@ export function tableCell(
     ['hMerge', 'vMerge'].some((name) => ['1', 'true'].includes(attr(cell, name) ?? '')) ||
     ['gridSpan', 'rowSpan'].some((name) => Number(attr(cell, name) ?? '1') !== 1)
   ) {
-    throw new OfficeError('unsupportedFeature', 'Merged cells are preserve-only.');
+    throw new OfficeError('unsupportedFeature', '合并单元格仅可保留。');
   }
   return cell;
 }
@@ -1922,12 +1903,11 @@ export function applySetTableColumnWidth(
   command: SetTableColumnWidthCommand
 ): PartMap {
   const { element } = findElement(model, command.elementId);
-  if (element.kind !== 'graphicFrame')
-    throw new OfficeError('targetMissing', 'Target is not a table.');
+  if (element.kind !== 'graphicFrame') throw new OfficeError('targetMissing', '目标不是表格。');
   const table = elementsByNs(nativeElement(parts, element), NS.drawing, 'tbl')[0];
   const grid = table && directChildren(table, NS.drawing, 'tblGrid')[0];
   if (!table || !grid)
-    throw new OfficeError('targetMissing', 'Target is not a table.', {
+    throw new OfficeError('targetMissing', '目标不是表格。', {
       elementId: element.elementId
     });
   const columns = directChildren(grid, NS.drawing, 'gridCol');
@@ -1935,7 +1915,7 @@ export function applySetTableColumnWidth(
   if (!target)
     throw new OfficeError(
       'targetMissing',
-      'Table column is outside the existing table. Column is zero-based; inspect this table before editing.',
+      '表格列超出已有表格。列从零开始；编辑前请先检查该表格。',
       { elementId: element.elementId, column: command.column, columnCount: columns.length }
     );
   const bytes = requirePart(parts, element.partName);
@@ -1973,12 +1953,11 @@ export function applySetTableRowHeight(
   command: SetTableRowHeightCommand
 ): PartMap {
   const { element } = findElement(model, command.elementId);
-  if (element.kind !== 'graphicFrame')
-    throw new OfficeError('targetMissing', 'Target is not a table.');
+  if (element.kind !== 'graphicFrame') throw new OfficeError('targetMissing', '目标不是表格。');
   const frame = nativeElement(parts, element);
   const table = elementsByNs(frame, NS.drawing, 'tbl')[0];
   if (!table)
-    throw new OfficeError('targetMissing', 'Target is not a table.', {
+    throw new OfficeError('targetMissing', '目标不是表格。', {
       elementId: element.elementId
     });
   const rows = directChildren(table, NS.drawing, 'tr');
@@ -1986,7 +1965,7 @@ export function applySetTableRowHeight(
   if (!row)
     throw new OfficeError(
       'targetMissing',
-      'Table row is outside the existing table. Row is zero-based; inspect this table before editing.',
+      '表格行超出已有表格。行从零开始；编辑前请先检查该表格。',
       { elementId: element.elementId, row: command.row, rowCount: rows.length }
     );
   const previous = Number(attr(row, 'h'));
@@ -2002,7 +1981,7 @@ export function applySetTableRowHeight(
     frameHeight <= 0 ||
     frameHeight > 2147483647
   )
-    throw new OfficeError('unsupportedFeature', 'Invalid table row or frame height.');
+    throw new OfficeError('unsupportedFeature', '表格行或框架高度无效。');
   const bytes = requirePart(parts, element.partName);
   const height = (node: XmlElement, value: string) => {
     const attrValue = node.attrs.find(
@@ -2024,7 +2003,7 @@ export function applySetTableRowHeight(
       end: frameCy.valueEnd,
       bytes: utf8Encode(String(frameHeight))
     });
-  if (!patches.length) throw new OfficeError('unsupportedFeature', 'Missing native row height.');
+  if (!patches.length) throw new OfficeError('unsupportedFeature', '缺少原生行高。');
   patches.sort((a, b) => b.start - a.start);
   parts.set(element.partName, applyBytePatches(bytes, patches));
   return parts;
@@ -2038,7 +2017,7 @@ export function applySetTableCell(
   const { element } = findElement(model, command.elementId);
   const cell = tableCell(parts, element, command.row, command.column);
   const body = directChildren(cell, NS.drawing, 'txBody')[0];
-  if (!body) throw new OfficeError('unsupportedFeature', 'Table cell has no text body.');
+  if (!body) throw new OfficeError('unsupportedFeature', '表格单元格没有正文。');
   const pars = directChildren(body, NS.drawing, 'p');
   if (!pars.length) {
     replaceParagraphs(parts, element.partName, body, command.text);
@@ -2213,11 +2192,10 @@ export function applySetTableStyle(
   command: SetTableStyleCommand
 ): PartMap {
   const { element } = findElement(model, command.elementId);
-  if (element.kind !== 'graphicFrame')
-    throw new OfficeError('targetMissing', 'Target is not a table.');
+  if (element.kind !== 'graphicFrame') throw new OfficeError('targetMissing', '目标不是表格。');
   const table = elementsByNs(nativeElement(parts, element), NS.drawing, 'tbl')[0];
   if (!table)
-    throw new OfficeError('targetMissing', 'Target is not a table.', {
+    throw new OfficeError('targetMissing', '目标不是表格。', {
       elementId: element.elementId
     });
   const bytes = requirePart(parts, element.partName);
@@ -2347,7 +2325,7 @@ export function applyInsertTable(
   const bytes = requirePart(parts, target.partName);
   const root = parseXml(bytes);
   const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
-  if (!tree) throw new OfficeError('packageInvalid', 'Slide has no shape tree.');
+  if (!tree) throw new OfficeError('packageInvalid', '幻灯片没有形状树。');
   const id =
     Math.max(
       1,

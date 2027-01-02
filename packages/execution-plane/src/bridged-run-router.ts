@@ -211,7 +211,7 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
         // The routing read names a row that is gone — an integrity problem,
         // but refusing or throwing here would pretend a verdict over nothing;
         // report and wait for the durable row.
-        note(runId, 'unrouted', 'run row missing at routing');
+        note(runId, 'unrouted', '路由时缺少运行记录');
         return 'unrouted';
       }
       const sealed = run.composition?.publicationId ?? null;
@@ -242,7 +242,7 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
         (run.binding && !options.orchestrator.canServeBinding(run.binding)) ||
         options.canServe?.(run) === false
       ) {
-        note(runId, 'unrouted', 'waiting for a host with the required session capabilities');
+        note(runId, 'unrouted', '等待具备所需会话能力的宿主');
         return 'unrouted';
       }
       const mapping =
@@ -255,7 +255,7 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
         bridgeSealed &&
         (!mapping || mapping.tenantId !== run.tenantId || mapping.publicationId !== publicationId)
       ) {
-        note(runId, 'unrouted', 'no matching runtime session on this publication');
+        note(runId, 'unrouted', '此发布版本上没有匹配的运行时会话');
         return 'unrouted';
       }
       const ownership: AgentRunStartInput['ownership'] = {
@@ -272,19 +272,15 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
       };
       const agentOptions = run.binding ? await options.agentOptionsOf(run.binding) : null;
       if (agentOptions === undefined) {
-        note(runId, 'unrouted', 'model authority not ready');
+        note(runId, 'unrouted', '模型授权尚未就绪');
         return 'unrouted';
       }
       if (!agentOptions) {
         if (sealed !== null || bridgeSealed) {
-          await refuse(
-            run,
-            ownership,
-            `run ${runId} has no resolvable sealed model binding (R09.2)`
-          );
+          await refuse(run, ownership, `运行 ${runId} 没有可解析的封存模型绑定（R09.2）`);
           return 'unrouted';
         }
-        note(runId, 'legacy', 'no sealed identity and no resolvable binding');
+        note(runId, 'legacy', '没有封存身份且无法解析绑定');
         return 'legacy';
       }
       // R09.5: pinned skills (or an agent recipe) join the bridge as the SAME
@@ -306,12 +302,12 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
         if (!options.instructions || !run.binding) {
           if (run.status === 'pending')
             await refuse(run, ownership, '技能指令授权服务暂不可用，已拒绝执行。');
-          else note(runId, 'unrouted', 'skill instruction authority unavailable');
+          else note(runId, 'unrouted', '技能指令授权不可用');
           return 'unrouted';
         }
         const resolved = await options.instructions.instructionsFor(run.binding, { runId });
         if (!resolved.ok) {
-          const message = `Skill instruction refusal (${resolved.reason}): ${resolved.message}`;
+          const message = `技能指令拒绝（${resolved.reason}）：${resolved.message}`;
           // An installed Skill's admission check also reports transient store errors as
           // skill_revoked. Missing bytes can mean an unavailable read, even on retry.
           const invalid =
@@ -396,7 +392,7 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
         // F02.1 typed refusals: the atomic claim already decided ownership
         // durably — branch on the reason, never on message text.
         if (error instanceof ExecutionCapacityExceededError) {
-          note(runId, 'unrouted', 'bridge capacity exhausted; retried on the next pump cycle');
+          note(runId, 'unrouted', '桥接容量已满，将在下一轮泵送时重试');
           return 'unrouted';
         }
         if (error instanceof QueuedRunClaimError) {
@@ -406,7 +402,7 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
             note(
               runId,
               'bridge',
-              `held by live fence ${error.detail.currentFence ?? '(unknown)'} on another holder; that loop settles it`
+              `由另一持有者的活跃栅栏 ${error.detail.currentFence ?? '（未知）'} 持有，由其循环结算`
             );
             return 'bridge';
           }
@@ -418,8 +414,8 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
               runId,
               bridgeSealed ? 'unrouted' : 'legacy',
               bridgeSealed
-                ? 'bridge-sealed run found advancing on the legacy loop; waiting for convergence'
-                : 'advancing without a session mapping; the legacy loop owns it'
+                ? '发现桥接封存的运行正在旧循环上推进，等待收敛'
+                : '在无会话映射的情况下推进，由旧循环负责'
             );
             return bridgeSealed ? 'unrouted' : 'legacy';
           }
@@ -427,13 +423,13 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
             note(
               runId,
               'unrouted',
-              `sealed to ${error.detail.sealedPublicationId ?? '(unknown)'}; a ${error.detail.publicationId} generation cannot claim it; awaiting a matching execution owner`
+              `封存至 ${error.detail.sealedPublicationId ?? '（未知）'}；${error.detail.publicationId} 代次无法认领，等待匹配的执行所有者`
             );
             return 'unrouted';
           }
           if (error.detail.reason === 'binding-changed') return 'unrouted';
           if (error.detail.reason === 'terminal') {
-            note(runId, 'unrouted', 'reached a terminal state before bridge routing');
+            note(runId, 'unrouted', '在桥接路由前已进入终态');
             return 'unrouted';
           }
           throw error; // 'not-found': a ledger integrity problem, never a routing decision.
@@ -449,16 +445,12 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
         if (run.input.prompt !== '') {
           const delivered = await options.orchestrator.deliver(runId, 'initial', run.input.prompt);
           if (delivered) {
-            note(runId, 'bridge', 'claimed onto the bridge loop; initial input delivered');
+            note(runId, 'bridge', '已在桥接循环上认领，初始输入已投递');
           } else {
-            note(
-              runId,
-              'bridge',
-              'initial input persisted but not delivered (writer lease lost); the next holder reconciles it'
-            );
+            note(runId, 'bridge', '初始输入已持久化但未投递（写入租约丢失），由下一位持有者协调');
           }
         } else {
-          note(runId, 'bridge', 'claimed onto the bridge loop; no accepted prompt to deliver');
+          note(runId, 'bridge', '已在桥接循环上认领，没有已接受的提示可投递');
         }
         return 'bridge';
       }
@@ -468,7 +460,7 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
       note(
         runId,
         sealed !== null || bridgeSealed ? 'unrouted' : 'legacy',
-        'the active generation went away mid-routing; a bridge-sealed run waits, a legacy run returns to the legacy loop'
+        '活跃代次在路由过程中消失；桥接封存的运行会等待，旧式运行返回旧循环'
       );
       return sealed !== null || bridgeSealed ? 'unrouted' : 'legacy';
     },

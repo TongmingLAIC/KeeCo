@@ -63,7 +63,7 @@ const result = (value: unknown) => (isObject(value) ? value : { value });
 const callOf = (run: RunRecord, dispatch: KernelToolDispatch | undefined) => ({
   key: `${run.id}:${dispatch?.callId ?? newEntityId()}`,
   requestResource: async (): Promise<never> => {
-    throw new KernelRefusal('denied', 'This tool declares no such permission.');
+    throw new KernelRefusal('denied', '此工具未声明该权限。');
   }
 });
 
@@ -121,7 +121,7 @@ export class KernelTools implements KernelPort<'tools'> {
         const source = await prove();
         const { calls } = await this.installations.enter(plugin);
         const handler = this.serving.get(tool.id);
-        if (!handler) throw new KernelRefusal('unavailable', `${tool.id} has no handler`);
+        if (!handler) throw new KernelRefusal('unavailable', `${tool.id} 没有处理程序`);
         const value = await calls.run(
           { ...source, permission: tool.id, ...(signal ? { signal } : {}) },
           (call) => handler(input, call),
@@ -149,10 +149,7 @@ export class KernelTools implements KernelPort<'tools'> {
         if (account) return account;
         const declared = declaredTool(entry.fiber, id);
         if (declared.permissions.length)
-          throw new KernelRefusal(
-            'unavailable',
-            `${id}: this host cannot grant the permissions the tool declares`
-          );
+          throw new KernelRefusal('unavailable', `${id}：此宿主无法授予该工具声明的权限`);
         const output = z.fromJSONSchema(declared.output as never);
         const releases = new Set<() => void>();
         const tool: KernelTool & { lifecycle: { active: boolean } } = {
@@ -172,8 +169,7 @@ export class KernelTools implements KernelPort<'tools'> {
           },
           run: async (input, run, signal, dispatch) => {
             const principal = await this.principalOf(run.id);
-            if (!principal)
-              throw new KernelRefusal('denied', 'The run no longer has a valid principal.');
+            if (!principal) throw new KernelRefusal('denied', '该运行已没有有效主体。');
             const value = await calls.run(
               { principal, origin: 'agent', ...(signal ? { signal } : {}) },
               (call) => handler(input, call),

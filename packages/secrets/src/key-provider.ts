@@ -83,7 +83,7 @@ function requireMaterial(material: MasterKeyMaterial): MasterKeyMaterial {
   if (!(material.key instanceof Uint8Array) || material.key.byteLength !== KEY_SIZE)
     throw new SecretsError(
       'secret_invalid_master_key',
-      `Host master key '${material.keyId}' must be exactly ${KEY_SIZE} bytes`
+      `宿主主密钥 '${material.keyId}' 必须恰好为 ${KEY_SIZE} 字节`
     );
   return material;
 }
@@ -158,7 +158,7 @@ export class SecretsAccess {
           : state === 'missing'
             ? 'secret_key_missing'
             : 'secret_key_unsupported';
-      throw new SecretsError(code, `Host master key provider '${this.label}' is ${state}`);
+      throw new SecretsError(code, `宿主主密钥提供方 '${this.label}' 状态为 ${state}`);
     }
     const active = requireMaterial(await this.provider.current());
     const keyDigest = toHex(this.crypto.sha256(active.key));
@@ -250,22 +250,22 @@ export class SecretsAccess {
     if (state === 'unsupported')
       throw new SecretsError(
         'secret_key_unsupported',
-        `Host master key provider '${this.label}' cannot store keys on this host`
+        `宿主主密钥提供方 '${this.label}' 无法在此宿主上存储密钥`
       );
     if (state === 'locked')
       throw new SecretsError(
         'secret_key_locked',
-        `Host master key provider '${this.label}' is locked; unlock before provisioning`
+        `宿主主密钥提供方 '${this.label}' 已锁定；请先解锁再配置`
       );
     if (state === 'available')
       throw new SecretsError(
         'secret_invalid_master_key',
-        `Host master key provider '${this.label}' already has a key`
+        `宿主主密钥提供方 '${this.label}' 已有密钥`
       );
     if (!this.provider.rotate)
       throw new SecretsError(
         'secret_key_unsupported',
-        `Host master key provider '${this.label}' does not support provisioning`
+        `宿主主密钥提供方 '${this.label}' 不支持配置`
       );
     const key = this.crypto.randomBytes(KEY_SIZE);
     const material: MasterKeyMaterial = { keyId: keyIdOf(this.crypto, key), key };

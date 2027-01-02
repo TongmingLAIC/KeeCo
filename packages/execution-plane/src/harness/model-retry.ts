@@ -88,7 +88,7 @@ class ExecutionLimit {
     this.pause();
     this.expiresAt = performance.now() + ms;
     this.timer = setTimeout(
-      () => this.controller.abort(new DOMException('Model execution timed out', 'TimeoutError')),
+      () => this.controller.abort(new DOMException('模型执行已超时', 'TimeoutError')),
       ms
     );
     (this.timer as { unref?: () => void }).unref?.();

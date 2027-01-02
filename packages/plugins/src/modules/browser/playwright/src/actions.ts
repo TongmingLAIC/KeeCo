@@ -62,11 +62,7 @@ export async function locateElement(
     });
   if (candidates.length === 0)
     return {
-      error: interactionError(
-        'target_changed',
-        'element descriptor has no usable locator; reobserve',
-        false
-      )
+      error: interactionError('target_changed', '元素描述符没有可用的定位器；请重新观察', false)
     };
   let sawAmbiguous = false;
   const tried: string[] = [];
@@ -93,7 +89,7 @@ export async function resolveForAction(
     return {
       error: interactionError(
         'target_changed',
-        `descriptor matches multiple elements (${located.tried.join(',')}); reobserve`,
+        `描述符匹配到多个元素（${located.tried.join(',')}）；请重新观察`,
         false
       )
     };
@@ -101,18 +97,14 @@ export async function resolveForAction(
     return {
       error: interactionError(
         'target_changed',
-        `element no longer matches its descriptor (${located.tried.join(',')}); reobserve`,
+        `元素不再匹配其描述符（${located.tried.join(',')}）；请重新观察`,
         false
       )
     };
   const visible = await located.locator.isVisible().catch(() => false);
   if (!visible)
     return {
-      error: interactionError(
-        'target_changed',
-        'element is not visible; reobserve after the page settles',
-        false
-      )
+      error: interactionError('target_changed', '元素不可见；请在页面稳定后重新观察', false)
     };
   return { locator: located.locator, page: resolution.surface.page };
 }
@@ -169,7 +161,7 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
       registry.revision !== action.target.revision
     )
       return {
-        error: interactionError('observation_stale', 'focused page changed; reobserve', false),
+        error: interactionError('observation_stale', '焦点页面已变化；请重新观察', false),
         effectHappened: false
       };
     try {
@@ -205,7 +197,7 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
   const { locator, page } = resolved;
   if (page !== registry.page || input.signal.aborted)
     return {
-      error: interactionError('target_changed', 'page switched before input', false),
+      error: interactionError('target_changed', '输入前页面已切换', false),
       effectHappened: false
     };
   const base = {
@@ -357,18 +349,14 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
       default: {
         action satisfies never;
         return {
-          error: interactionError('capability_unavailable', 'unsupported action', false),
+          error: interactionError('capability_unavailable', '不支持的操作', false),
           effectHappened: false
         };
       }
     }
   } catch (error) {
     return {
-      error: interactionError(
-        'target_changed',
-        `action failed after dispatch: ${bounded(error)}`,
-        false
-      ),
+      error: interactionError('target_changed', `操作派发后失败：${bounded(error)}`, false),
       // The input may have reached the page before the failure surfaced.
       effectHappened: true,
       ...(isAbortError(error) ? { aborted: true } : {})
@@ -389,7 +377,7 @@ async function executeCoordinateAction(input: ActInput): Promise<ActOutcome> {
     !(action.kind === 'scroll' && action.at)
   )
     return {
-      error: interactionError('capability_unavailable', 'not a coordinate action', false),
+      error: interactionError('capability_unavailable', '不是坐标操作', false),
       effectHappened: false
     };
   // The screencast belongs to the resource's page. A DOM snapshot can be
@@ -397,7 +385,7 @@ async function executeCoordinateAction(input: ActInput): Promise<ActOutcome> {
   const page = registry.page;
   if (page.isClosed())
     return {
-      error: interactionError('target_changed', 'no live surface for coordinate input', false),
+      error: interactionError('target_changed', '坐标输入没有可用的实时界面', false),
       effectHappened: false
     };
   const quotedTransform =
@@ -407,7 +395,7 @@ async function executeCoordinateAction(input: ActInput): Promise<ActOutcome> {
     return {
       error: interactionError(
         'observation_stale',
-        'viewport/transform changed since the frame capture; reobserve',
+        '自帧捕获以来视口或变换已变化；请重新观察',
         false
       ),
       effectHappened: false
@@ -449,11 +437,7 @@ async function executeCoordinateAction(input: ActInput): Promise<ActOutcome> {
     };
   } catch (error) {
     return {
-      error: interactionError(
-        'target_changed',
-        `coordinate action failed: ${bounded(error)}`,
-        false
-      ),
+      error: interactionError('target_changed', `坐标操作失败：${bounded(error)}`, false),
       effectHappened: true
     };
   }

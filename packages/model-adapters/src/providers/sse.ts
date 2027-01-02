@@ -96,7 +96,7 @@ async function* readSse<T>(
         throw new ProviderHttpError(
           'provider_response_too_large',
           response.status,
-          'model provider response exceeded size limit'
+          '模型提供方响应超过大小上限'
         );
       }
       const decoded = decoder.decode(value, { stream: true });
@@ -126,11 +126,7 @@ async function* readSse<T>(
   } catch (error) {
     if (error instanceof ProviderHttpError) throw error;
     if (caller?.aborted) throw classifyAbort(caller, timeoutMs);
-    throw new ProviderHttpError(
-      'provider_stream_interrupted',
-      502,
-      'model provider stream interrupted'
-    );
+    throw new ProviderHttpError('provider_stream_interrupted', 502, '模型提供方流已中断');
   } finally {
     caller?.removeEventListener('abort', cancel);
     // A downstream converter can reject a frame or the caller can close early.

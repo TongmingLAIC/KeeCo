@@ -100,7 +100,7 @@ async function pairCommand(args: string[], config: AppConfig): Promise<void> {
       .then((body: unknown) => (body as { error?: { code?: string } })?.error?.code ?? '')
       .catch(() => '');
     throw new Error(
-      `Pairing refused (HTTP ${response.status}${detail ? `, ${detail}` : ''}); the code is single-use — request a fresh one`
+      `配对被拒绝（HTTP ${response.status}${detail ? `，${detail}` : ''}）；该码仅可使用一次——请申请新的配对码`
     );
   }
   const body = (await response.json()) as { claims?: unknown; secret?: unknown };
@@ -213,7 +213,7 @@ async function serveCommand(config: AppConfig): Promise<void> {
   const stop = (signal: string): void => {
     if (stopping) return;
     stopping = true;
-    console.error(`${signal} received; closing node link`);
+    console.error(`收到 ${signal}；正在关闭节点链接`);
     client.close(); // graceful 1000; the CP unregisters and quarantines reassignment
     // Give the close handshake a short window, then finish teardown.
     setTimeout(() => {
@@ -232,7 +232,7 @@ async function serveCommand(config: AppConfig): Promise<void> {
       // A refused credential or wrong authority domain is terminal — retrying
       // cannot fix either; exit so the operator re-pairs instead of a hot loop.
       if (refusal.kind === 'credential_refused' || refusal.kind === 'authority_domain') {
-        console.error(`node link refused (${refusal.kind}: ${refusal.detail}); exiting`);
+        console.error(`节点链接被拒绝（${refusal.kind}：${refusal.detail}）；即将退出`);
         process.exitCode = 1;
         break;
       }
@@ -254,7 +254,7 @@ async function serveCommand(config: AppConfig): Promise<void> {
         if (pushTimer !== null) clearInterval(pushTimer);
       }
       if (stopping) break;
-      console.error(`node link dropped; retrying in ${backoffMs}ms`);
+      console.error(`节点链接已断开；将在 ${backoffMs}ms 后重试`);
     }
     await new Promise((resolve) => setTimeout(resolve, backoffMs));
     backoffMs = Math.min(backoffMs * 2, nodeConfig.reconnectMaxMs);

@@ -17,7 +17,7 @@ function meetingFailureMessage(
     return '会议整理已达到本次任务的时长或调用上限。原始转写已保存，可重试整理。';
   if (failure.code === 'recovery_unavailable' || failure.code === 'history_unavailable')
     return '会议整理任务未能恢复。原始转写与已有纪要保留，可重试整理。';
-  const providerStatus = /^model provider HTTP (\d{3})$/i.exec(failure.message)?.[1];
+  const providerStatus = /^(?:model provider|模型提供方) HTTP (\d{3})$/i.exec(failure.message)?.[1];
   const code = `${failure.code} ${failure.message}`;
   if (
     providerStatus === '401' ||

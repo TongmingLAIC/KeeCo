@@ -1030,12 +1030,11 @@ export class LocalPeerDelegation {
       const send = async (tenantId: string, action: string, value: unknown): Promise<unknown> => {
         const actor = await this.options.actor();
         if (this.closed || !actor || actor.tenantId !== tenantId)
-          throw new DelegationTransportError(403, 'permission_denied', 'Local account unavailable');
+          throw new DelegationTransportError(403, 'permission_denied', '本地账号不可用');
         const pair = (await this.options.peer.trust.pairsForOwner(actor.ownerId)).find(
           (p) => p.peerDeviceId === match[1] && p.state === 'paired'
         );
-        if (!pair)
-          throw new DelegationTransportError(403, 'permission_denied', 'Peer pairing unavailable');
+        if (!pair) throw new DelegationTransportError(403, 'permission_denied', '对端配对不可用');
         try {
           let credential = this.credentials.get(target);
           if (!credential || Date.parse(credential.expiresAt) <= Date.now() + 1000) {

@@ -179,7 +179,7 @@ function continuationRef(base: string, start: number, used: Set<string>): string
   }
   throw new OfficeError(
     'operationInvalid',
-    'insertSlide clientRef values could not stay unique while splitting a long bullets list.'
+    '拆分过长要点列表时，insertSlide 的 clientRef 值无法保持唯一。'
   );
 }
 

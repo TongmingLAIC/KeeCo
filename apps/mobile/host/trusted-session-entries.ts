@@ -194,10 +194,7 @@ export async function openTrustedSessionStores(
   // plaintext still never crosses the ABI — only masked/boolean views do.
   const openSecretOrRefuse = (ref: string, aad?: Uint8Array): string => {
     if (typeof facilities.openSecret !== 'function') {
-      throw new SecretsError(
-        'secret_crypto_missing',
-        'this build provides no native secret opening facility'
-      );
+      throw new SecretsError('secret_crypto_missing', '此构建未提供原生密钥打开设施');
     }
     let opened: string | null;
     try {
@@ -218,10 +215,7 @@ export async function openTrustedSessionStores(
     if (opened === null) {
       // null means ONLY "ref names nothing stored"; a provider that HAS a
       // credentialRef pointing there is broken, never credential-less.
-      throw new SecretsError(
-        'secret_decrypt_failed',
-        'the stored credential reference does not resolve to a stored secret'
-      );
+      throw new SecretsError('secret_decrypt_failed', '存储的凭据引用未指向已存储的密钥');
     }
     return opened;
   };
@@ -230,7 +224,7 @@ export async function openTrustedSessionStores(
       if (typeof facilities.sealSecret !== 'function') {
         throw new TrustedEntryFailure(
           'trusted_entry_failed',
-          'this build provides no native secret sealing facility; refusing the api key rather than persisting plaintext'
+          '此构建未提供原生密钥封装设施；拒绝保存 API 密钥而非持久化明文'
         );
       }
       return facilities.sealSecret(plaintext, aad);
@@ -360,13 +354,13 @@ export function buildTrustedSessionEntries(
     if (localOwner === null) {
       throw new TrustedEntryFailure(
         'trusted_entry_failed',
-        'no live local owner session; bootstrap first'
+        '没有活跃的本地所有者会话，请先完成引导'
       );
     }
     if (localOwner.scope === null) {
       throw new TrustedEntryFailure(
         'trusted_entry_failed',
-        'the local owner has no user scope; the conversation slice requires one'
+        '本地所有者没有用户范围；会话切片需要用户范围'
       );
     }
     return localOwner;
@@ -387,7 +381,7 @@ export function buildTrustedSessionEntries(
 
   const sessionList = sessionEntry(async (ctx, payload) => {
     const parsed = mobileSessionListSchema.safeParse(payload ?? {});
-    if (!parsed.success) failInvalid('Invalid session.list query');
+    if (!parsed.success) failInvalid('无效的 session.list 查询');
     const page = await sessionListRoute.handler(
       {
         ...ctx,
@@ -407,7 +401,7 @@ export function buildTrustedSessionEntries(
 
   const sessionCreate = sessionEntry(async (ctx, payload) => {
     const parsed = mobileSessionCreateSchema.safeParse(payload ?? {});
-    if (!parsed.success) failInvalid('Invalid session.create request');
+    if (!parsed.success) failInvalid('无效的 session.create 请求');
     const record = await createManagedSession(ctx, parsed.data);
     const { id, ...row } = sessionSummary(record);
     return { sessionId: id, ...row, ownerId: record.ownerId };
@@ -415,7 +409,7 @@ export function buildTrustedSessionEntries(
 
   const sessionEdit = sessionEntry(async (ctx, payload) => {
     const parsed = mobileSessionEditSchema.safeParse(payload);
-    if (!parsed.success) failInvalid('Invalid session.edit request');
+    if (!parsed.success) failInvalid('无效的 session.edit 请求');
     const input = { params: { sessionId: parsed.data.sessionId }, query: {} };
     if (parsed.data.action === 'delete')
       return sessionDeleteRoute.handler(ctx, {
@@ -428,11 +422,11 @@ export function buildTrustedSessionEntries(
 
   const sessionHistory = sessionEntry(async (ctx, payload) => {
     const parsed = mobileSessionHistorySchema.safeParse(payload);
-    if (!parsed.success) failInvalid('Invalid session.history request');
+    if (!parsed.success) failInvalid('无效的 session.history 请求');
     const { sessionId, limit } = parsed.data;
     return ctx.withPermission('sessions.read', async () => {
       const owned = await sessionAccess(ctx, sessionId);
-      if (!owned.ok) failEntry('session not found for this local owner');
+      if (!owned.ok) failEntry('此本地所有者未找到会话');
       const { sessions, hydrateItems } = stores();
       await new SessionItemProjection({ store: sessions }).advance(owned.scope, sessionId);
       const page = await new SessionEventReader({ store: sessions }).items(
@@ -444,7 +438,7 @@ export function buildTrustedSessionEntries(
       );
       const items = await hydrateItems(owned.scope, page.items);
       const current = await sessionAccess(ctx, sessionId);
-      if (!current.ok || !sameSessionAccess(owned, current)) failEntry('session access changed');
+      if (!current.ok || !sameSessionAccess(owned, current)) failEntry('会话访问权限已变化');
       const { id, ...row } = sessionSummary(owned.record);
       return { sessionId: id, ...row, items };
     });
@@ -453,7 +447,7 @@ export function buildTrustedSessionEntries(
   const sessionFeedback = (operation: keyof typeof mobileSessionFeedbackPayloads) =>
     sessionEntry(async (ctx, payload) => {
       const parsed = mobileSessionFeedbackPayloads[operation].safeParse(payload);
-      if (!parsed.success) failInvalid('Invalid reply feedback request');
+      if (!parsed.success) failInvalid('无效的回复反馈请求');
       const {
         sessionId,
         itemId,

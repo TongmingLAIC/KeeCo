@@ -84,26 +84,26 @@ describe('Word table default cell margin', () => {
     // No edges means validation rejects the command outright.
     expect(() =>
       engine.apply(fixture(), [{ type: 'setTableDefaultCellMargin', blockId: 'p2' }])
-    ).toThrow(/Word table default cell margin needs blockId/);
+    ).toThrow(/Word 表格默认单元格边距需要 blockId/);
   });
 
   test('refuses a paragraph that is not inside a table', () => {
     const engine = new DocxFormatEngine();
     expect(() =>
       engine.apply(fixture(), [{ type: 'setTableDefaultCellMargin', blockId: 'p1', topPt: 2 }])
-    ).toThrow(/inside a Word table/);
+    ).toThrow(/位于 Word 表格内的段落/);
   });
 
   test('validates the command shape', () => {
     const engine = new DocxFormatEngine();
     expect(() =>
       engine.apply(fixture(), [{ type: 'setTableDefaultCellMargin', blockId: 'p2', topPt: 300 }])
-    ).toThrow(/Word table default cell margin needs blockId/);
+    ).toThrow(/Word 表格默认单元格边距需要 blockId/);
     expect(() =>
       engine.apply(fixture(), [
         { type: 'setTableDefaultCellMargin', blockId: 'p2', topPt: 2, extra: 1 }
       ])
-    ).toThrow(/Word table default cell margin needs blockId/);
+    ).toThrow(/Word 表格默认单元格边距需要 blockId/);
   });
 
   test('lists the command in capabilities', () => {

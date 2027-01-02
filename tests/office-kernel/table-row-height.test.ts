@@ -41,7 +41,7 @@ it('rejects a row outside the table and a non-positive height', () => {
       [{ type: 'setTableRowHeight', elementId: table.elementId, row: 99, heightEmu: 100_000 }],
       testHost
     )
-  ).toThrow('outside');
+  ).toThrow('超出');
   expect(() =>
     applyCommands(
       source,

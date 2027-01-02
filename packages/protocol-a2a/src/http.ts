@@ -112,7 +112,7 @@ export function createA2AHttpHandler(
     const agentKey = segments[1];
     const leaf = segments[2];
     if (segments.length !== 3 || segments[0] !== 'a2a' || !agentKey || !leaf) {
-      sendJson(res, 404, errorEnvelope(null, -32601, 'unknown A2A route'));
+      sendJson(res, 404, errorEnvelope(null, -32601, '未知的 A2A 路由'));
       return;
     }
     if (req.method !== 'GET' && req.method !== 'POST') {
@@ -145,7 +145,7 @@ export function createA2AHttpHandler(
 
     if (req.method === 'GET') {
       if (leaf !== 'card.json') {
-        sendJson(res, 404, errorEnvelope(null, -32601, 'unknown A2A route'));
+        sendJson(res, 404, errorEnvelope(null, -32601, '未知的 A2A 路由'));
         return;
       }
       if (!principal && !allowAnonymousCard) {
@@ -179,7 +179,7 @@ export function createA2AHttpHandler(
     }
 
     if (leaf !== 'jsonrpc') {
-      sendJson(res, 404, errorEnvelope(null, -32601, 'unknown A2A route'));
+      sendJson(res, 404, errorEnvelope(null, -32601, '未知的 A2A 路由'));
       return;
     }
     if (!principal) {

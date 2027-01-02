@@ -71,7 +71,7 @@ export function createTrustedResultTransfers(input: {
     const queued = waiting.get(callId);
     if (queued) {
       waiting.delete(callId);
-      queued.reject(new TrustedEntryFailure('trusted_cancelled', 'result transfer read cancelled'));
+      queued.reject(new TrustedEntryFailure('trusted_cancelled', '结果传输读取已取消'));
     }
     executing.delete(callId);
     cancelled.delete(callId);
@@ -89,7 +89,7 @@ export function createTrustedResultTransfers(input: {
     // Leave room inside the core's 64 pending calls for release/control calls.
     if (waiting.size >= 32)
       return Promise.reject(
-        new TrustedEntryFailure('trusted_call_overflow', 'result transfer read queue is full')
+        new TrustedEntryFailure('trusted_call_overflow', '结果传输读取队列已满')
       );
     return new Promise<void>((resolve, reject) => waiting.set(callId, { resolve, reject }));
   };
@@ -231,7 +231,7 @@ export function createTrustedResultTransfers(input: {
   entries.set('result.read', async (raw) => {
     const parsed = mobileTransferPayloads['result.read'].safeParse(raw);
     if (!parsed.success)
-      throw new TrustedEntryFailure('trusted_payload_invalid', 'invalid result transfer request');
+      throw new TrustedEntryFailure('trusted_payload_invalid', '无效的结果传输请求');
     const request = parsed.data;
     const record = records.get(request.transferId);
     if (closed || !record || record.sourceCallId !== request.sourceCallId)
@@ -275,7 +275,7 @@ export function createTrustedResultTransfers(input: {
   entries.set('result.release', async (raw) => {
     const parsed = mobileTransferPayloads['result.release'].safeParse(raw);
     if (!parsed.success)
-      throw new TrustedEntryFailure('trusted_payload_invalid', 'invalid result transfer release');
+      throw new TrustedEntryFailure('trusted_payload_invalid', '无效的结果传输释放');
     const record = records.get(parsed.data.transferId);
     if (record && record.sourceCallId !== parsed.data.sourceCallId) fail('result_transfer_missing');
     remove(parsed.data.transferId);

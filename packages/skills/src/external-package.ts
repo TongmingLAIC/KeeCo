@@ -76,7 +76,7 @@ export async function readExternalSkillDocument(
     rejectStop = reject;
   });
   const stop = (code: 'skill_read_canceled' | 'skill_read_timeout') => {
-    const error = new SkillError(code, 'External skill read stopped');
+    const error = new SkillError(code, '外部技能读取已停止');
     controller.abort(error);
     rejectStop(error);
   };

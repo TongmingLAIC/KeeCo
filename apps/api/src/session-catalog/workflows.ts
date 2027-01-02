@@ -168,10 +168,7 @@ async function workflowItem(
             runtime.releaseId !== selected.releaseId ||
             runtime.runtimeRevisionDigest !== selected.runtimeRevisionDigest
           )
-            throw new AgentPlatformError(
-              'agent_binding_drift',
-              'Installed workflow runtime changed'
-            );
+            throw new AgentPlatformError('agent_binding_drift', '已安装的工作流运行时已变化');
           if (interfaces) io = workflowInterface(interfaces, source.owner, installation);
         }
         status = 'ready';

@@ -32,7 +32,7 @@ async function main() {
         config.database,
         config.runtime.deploymentMode === 'single-process-trial',
         () => {
-          console.error('Runtime admission connection lost; terminating this execution owner');
+          console.error('运行时准入连接丢失，正在终止此执行所有者');
           process.exit(1);
         },
         config.runtime.authority
@@ -57,7 +57,7 @@ async function main() {
     if (stopping) return;
     stopping = true;
     const force = setTimeout(() => {
-      console.error('Shutdown timed out');
+      console.error('关闭超时');
       process.exit(1);
     }, 10000);
     force.unref();
@@ -70,7 +70,7 @@ async function main() {
       clearInterval(heartbeat);
       if (process.connected) process.disconnect();
     } catch {
-      console.error('Shutdown failed');
+      console.error('关闭失败');
       process.exitCode = 1;
     } finally {
       // A rejected close is not a cleanup receipt. Keep the final process

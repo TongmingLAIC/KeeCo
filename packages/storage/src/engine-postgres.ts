@@ -449,7 +449,7 @@ function refuseInside(holder: object): void {
   if (enclosing.getStore()?.some((scope) => scope.open && scope.holder === holder))
     throw new StorageEngineError(
       'engine_transaction_reentered',
-      'Inside a transaction, use its tx instead of the engine'
+      '事务内请使用其 tx，而不是 engine'
     );
 }
 
@@ -593,10 +593,7 @@ export function postgresEngine(pool: Pool, options: { detached?: boolean } = {})
       refuseInside(holder);
       refuseInside(pool);
       if (pgExecutor(pool) !== pool || pgHasOpenTransaction(pool))
-        throw new StorageEngineError(
-          'engine_transaction_reentered',
-          'A snapshot requires a new transaction'
-        );
+        throw new StorageEngineError('engine_transaction_reentered', '快照需要新的事务');
       return detachedTransaction(
         pool,
         (owned) => enclosed([holder, pool, owned], () => transactionScope(connection(owned), work)),
@@ -950,7 +947,7 @@ export function postgresTransactionEngine(client: PoolClient): StorageEngine {
       Promise.reject(
         new StorageEngineError(
           'engine_commit_check_unavailable',
-          'The caller commits this transaction; install the check where it commits'
+          '调用方提交此事务；请在提交处安装检查'
         )
       ),
     coordinate(key, work) {

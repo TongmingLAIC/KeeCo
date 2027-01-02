@@ -63,7 +63,7 @@ export class ProviderOutputLimitError extends ProviderHttpError {
 /** A structured, pre-stream parameter refusal (code 1210). Do not retain its request ID. */
 export class ProviderParameterRefusalError extends ProviderHttpError {
   constructor() {
-    super('provider_http_error', 400, 'model provider HTTP 400 (1210)');
+    super('provider_http_error', 400, '模型提供方 HTTP 400 (1210)');
   }
 }
 

@@ -26,7 +26,7 @@ export function generationTools(
             principal.scope.tenantId !== authority!['tenantId'] ||
             principal.scope.userId !== authority!['subjectId']
           )
-            throw new KernelRefusal('denied', 'The run no longer has a valid principal.');
+            throw new KernelRefusal('denied', '该运行已没有有效主体。');
           return calls.run(
             { principal, origin: 'agent', signal: execution.signal },
             (call) => handler(input, call),
@@ -34,7 +34,7 @@ export function generationTools(
               key: `${authority!['runId']}:${execution.callId}`,
               requestResource: async (index: number) => {
                 if (!execution.requestResource)
-                  throw new KernelRefusal('denied', 'This tool declares no such permission.');
+                  throw new KernelRefusal('denied', '此工具未声明该权限。');
                 return execution.requestResource(index);
               }
             }

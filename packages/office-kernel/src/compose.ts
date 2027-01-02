@@ -152,7 +152,7 @@ export function composeDeck(
   ) {
     throw new OfficeError(
       'operationInvalid',
-      'DeckPlan requires a title and a non-empty slides array with valid plan fields.'
+      'DeckPlan 需要 title 和包含有效计划字段的非空 slides 数组。'
     );
   }
   assertOfficeControlBudget(plan);
@@ -164,20 +164,17 @@ export function composeDeck(
   if (requestedNewStyle && plan.designMode !== 'newTheme') {
     throw new OfficeError(
       'operationInvalid',
-      'A generated theme/layout requires the explicit designMode=newTheme boundary. Existing and uploaded presentations otherwise preserve their real template by default.'
+      '生成的主题/布局需要显式指定 designMode=newTheme 边界。否则现有和上传的演示文稿默认保留其真实模板。'
     );
   }
   if (preserveTemplate && requestedNewStyle) {
     throw new OfficeError(
       'operationInvalid',
-      "preserveTemplate cannot apply a new theme or generated layout. Use the uploaded template's source slides, or set designMode=newTheme only when the user explicitly requests a new style."
+      'preserveTemplate 不能应用新主题或生成的版式。请使用上传模板的原始幻灯片，或仅在用户明确要求新风格时设置 designMode=newTheme。'
     );
   }
   if (plan.reuseTemplateSlides && (!preserveTemplate || plan.replaceExisting))
-    throw new OfficeError(
-      'operationInvalid',
-      'Reusing template slides requires preserveTemplate without replacement.'
-    );
+    throw new OfficeError('operationInvalid', '复用模板幻灯片需要 preserveTemplate 且不进行替换。');
   const commands: DocumentCommand[] = [];
   // Generated shapes reference scheme colors. Install the requested theme in
   // the package too, including when create() used the default Office theme.
@@ -219,7 +216,7 @@ export function composeDeck(
         (value) => value !== undefined && (typeof value !== 'string' || !value)
       )
     ) {
-      throw new OfficeError('operationInvalid', 'Invalid slide plan fields.');
+      throw new OfficeError('operationInvalid', '幻灯片计划字段无效。');
     }
     if (
       spec.slots !== undefined &&
@@ -231,15 +228,12 @@ export function composeDeck(
           (key) => !['slots', 'clientRef', 'title', 'templateSlideId', 'notes'].includes(key)
         ))
     )
-      throw new OfficeError(
-        'operationInvalid',
-        'slots requires one preserved outline page without element-level content.'
-      );
+      throw new OfficeError('operationInvalid', 'slots 需要一个不含元素级内容的保留大纲页。');
     if (
       spec.bullets !== undefined &&
       (!Array.isArray(spec.bullets) || spec.bullets.some((line) => typeof line !== 'string'))
     )
-      throw new OfficeError('operationInvalid', 'Slide bullets must be text.');
+      throw new OfficeError('operationInvalid', '幻灯片要点必须是文本。');
     if (
       plan.designMode === 'newTheme' &&
       (plan.theme === 'briefing' ||
@@ -302,7 +296,7 @@ export function composeDeck(
       ) {
         throw new OfficeError(
           'operationInvalid',
-          'New-theme case-study, columns and comparison require two labeled blocks; steps, branch, decision, architecture, pipeline and cycle require three. Swimlane takes two to six ordered actions across two to four owners. Supply heading and body for each, without bullets.'
+          '新主题的 case-study、columns 和 comparison 需要两个带标签的块；steps、branch、decision、architecture、pipeline 和 cycle 需要三个。Swimlane 需要两到四个负责人上的两到六个有序动作。每个块请提供 heading 和 body，不要使用 bullets。'
         );
       }
     }
@@ -325,7 +319,7 @@ export function composeDeck(
     )
       throw new OfficeError(
         'operationInvalid',
-        'textBodies requires unique inspected body targets on a reused template page; do not combine it with bullets/bodyElementId.'
+        'textBodies 需要在复用的模板页上使用唯一且已检查的正文目标；不要与 bullets/bodyElementId 组合使用。'
       );
     if (
       spec.images !== undefined &&
@@ -336,7 +330,7 @@ export function composeDeck(
     )
       throw new OfficeError(
         'operationInvalid',
-        'Use images with a frame for each picture, or a single image placeholder.'
+        '每张图片请使用带 frame 的 images，或使用单个图片占位符。'
       );
     const pictures = spec.images ?? (spec.image === undefined ? [] : [spec.image]);
     for (const image of pictures) {
@@ -348,15 +342,12 @@ export function composeDeck(
         (image.picture !== undefined && (!image.frame || !isPicturePlacement(image.picture))) ||
         Object.keys(image).some((key) => !['assetId', 'name', 'frame', 'picture'].includes(key))
       )
-        throw new OfficeError(
-          'operationInvalid',
-          'Slide image must name an authorized asset and valid placement.'
-        );
+        throw new OfficeError('operationInvalid', '幻灯片图片必须指定已授权的资源和有效位置。');
     }
     if (spec.chart !== undefined && !validChart(spec.chart))
       throw new OfficeError(
         'operationInvalid',
-        'Slide chart must name a chart type, categories and series of equal length.'
+        '幻灯片图表必须指定图表类型、categories 以及等长的 series。'
       );
     if (
       spec.table !== undefined &&
@@ -366,10 +357,7 @@ export function composeDeck(
         spec.table.rows < 1 ||
         spec.table.columns < 1)
     )
-      throw new OfficeError(
-        'operationInvalid',
-        'Slide table must give a positive row and column count.'
-      );
+      throw new OfficeError('operationInvalid', '幻灯片表格必须给出正数的行数和列数。');
     for (const media of [...pictures, spec.chart, spec.table]) {
       if (media?.frame === undefined) continue;
       if (
@@ -391,7 +379,7 @@ export function composeDeck(
       if (!sourceSlideId || !existingSlideIds.includes(sourceSlideId))
         throw new OfficeError(
           'operationInvalid',
-          'Template composition requires a valid inspected templateSlideId for every slide.'
+          '模板组合需要为每张幻灯片提供有效的已检查 templateSlideId。'
         );
       if (spec.slots !== undefined && fillTemplateSlots) {
         commands.push(...fillTemplateSlots(sourceSlideId, spec));
@@ -403,7 +391,7 @@ export function composeDeck(
         if (!spec.titleElementId || (spec.bullets !== undefined && !spec.bodyElementId))
           throw new OfficeError(
             'operationInvalid',
-            'Inspect the template page and supply its real titleElementId/bodyElementId before filling it.'
+            '填充模板页前请先检查该页并提供其真实的 titleElementId/bodyElementId。'
           );
         commands.push(bodyCommand(spec.titleElementId, [spec.title], true));
         if (spec.bullets !== undefined)

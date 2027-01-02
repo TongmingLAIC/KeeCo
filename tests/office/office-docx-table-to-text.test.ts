@@ -63,7 +63,7 @@ describe('Word table to text', () => {
         `<w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p w14:paraId="00000002"><w:r><w:t>A</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
     );
     expect(() => engine.apply(merged, [{ type: 'convertTableToText', blockId: 'p2' }])).toThrow(
-      /merged cells/
+      /合并单元格/
     );
   });
 
@@ -74,7 +74,7 @@ describe('Word table to text', () => {
         `<w:tr><w:tc><w:p w14:paraId="00000002"><w:r><w:t>A</w:t></w:r></w:p><w:p w14:paraId="00000003"><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
     );
     expect(() => engine.apply(multi, [{ type: 'convertTableToText', blockId: 'p2' }])).toThrow(
-      /exactly one plain paragraph/
+      /恰好包含一个纯段落/
     );
   });
 
@@ -85,7 +85,7 @@ describe('Word table to text', () => {
         `<w:tr><w:tc><w:p w14:paraId="00000002"><w:r><w:t>A</w:t><w:drawing><wp:inline xmlns:wp="urn:test"/></w:drawing></w:r></w:p></w:tc></w:tr></w:tbl>`
     );
     expect(() => engine.apply(embedded, [{ type: 'convertTableToText', blockId: 'p2' }])).toThrow(
-      /exactly one plain paragraph/
+      /恰好包含一个纯段落/
     );
   });
 
@@ -93,18 +93,18 @@ describe('Word table to text', () => {
     const engine = new DocxFormatEngine();
     expect(() =>
       engine.apply(plainTable(), [{ type: 'convertTableToText', blockId: 'p1' }])
-    ).toThrow(/inside a Word table/);
+    ).toThrow(/位于 Word 表格内的段落/);
   });
 
   test('validates the command shape', () => {
     const engine = new DocxFormatEngine();
     expect(() => engine.apply(plainTable(), [{ type: 'convertTableToText' }])).toThrow(
-      /table-to-text needs blockId/
+      /表格转文本需要 blockId/
     );
     expect(() =>
       engine.apply(plainTable(), [
         { type: 'convertTableToText', blockId: 'p2', separator: 'semicolon' }
       ])
-    ).toThrow(/table-to-text needs blockId/);
+    ).toThrow(/表格转文本需要 blockId/);
   });
 });

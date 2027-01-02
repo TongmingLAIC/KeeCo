@@ -117,7 +117,7 @@ export class SlotCore<T> {
           }
         }
       this.publish();
-      if (errors.length) throw new AggregateError(errors, 'Slot cleanup failed');
+      if (errors.length) throw new AggregateError(errors, '插槽清理失败');
     };
     this.declarations.set(handle.name, { handle, ...(parent ? { parent } : {}), dispose });
     try {
@@ -222,7 +222,7 @@ export class SlotCore<T> {
         }
       }
     this.publish();
-    if (errors.length) throw new AggregateError(errors, 'Slot child cleanup failed');
+    if (errors.length) throw new AggregateError(errors, '插槽子项清理失败');
   }
   select(
     handle: SlotHandle,

@@ -182,7 +182,7 @@ export class UsageOutboxFlusher<Event = UsageEventInput> {
           // Dead-letter: keep the row but park it far in the future; the
           // pending count stays honest and an operator can inspect it.
           this.onError?.(
-            `usage outbox entry ${entry.id} parked after ${attempts} attempts (${sanitizeError(error)})`
+            `用量发件箱条目 ${entry.id} 在 ${attempts} 次尝试后被搁置（${sanitizeError(error)}）`
           );
         }
         const delay = Math.min(this.baseDelayMs * 2 ** Math.min(attempts, 10), this.maxDelayMs);
@@ -199,7 +199,7 @@ export class UsageOutboxFlusher<Event = UsageEventInput> {
             entry.leaseToken
           );
         } catch {
-          this.onError?.(`usage outbox failed to record retry for ${entry.id}`);
+          this.onError?.(`用量发件箱未能记录 ${entry.id} 的重试`);
         }
       }
     }
@@ -215,7 +215,7 @@ export class UsageOutboxFlusher<Event = UsageEventInput> {
       if (this.running) return;
       this.running = true;
       this.flushOnce()
-        .catch(() => this.onError?.('usage outbox flush pass failed'))
+        .catch(() => this.onError?.('用量发件箱刷新失败'))
         .finally(() => {
           this.running = false;
         });

@@ -271,7 +271,7 @@ describe('rebuild conformance (ported legacy kernel suite)', () => {
         testHost
       )
     );
-    expect(String(error)).toMatch(/not editable/);
+    expect(String(error)).toMatch(/不是可编辑的富文本/);
   });
 
   test('two images get distinct native IDs and media, with quoted names escaped', () => {

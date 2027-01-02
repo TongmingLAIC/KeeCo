@@ -76,24 +76,24 @@ describe('Word table width', () => {
     const engine = new DocxFormatEngine();
     expect(() =>
       engine.apply(fixture(), [{ type: 'setTableWidth', blockId: 'p1', widthPt: 200 }])
-    ).toThrow(/inside a Word table/);
+    ).toThrow(/位于 Word 表格内的段落/);
   });
 
   test('validates the command shape', () => {
     const engine = new DocxFormatEngine();
     expect(() => engine.apply(fixture(), [{ type: 'setTableWidth', blockId: 'p2' }])).toThrow(
-      /Word table width needs blockId/
+      /Word 表格宽度需要 blockId/
     );
     // Two width sources at once is ambiguous.
     expect(() =>
       engine.apply(fixture(), [{ type: 'setTableWidth', blockId: 'p2', widthPt: 200, percent: 50 }])
-    ).toThrow(/Word table width needs blockId/);
+    ).toThrow(/Word 表格宽度需要 blockId/);
     expect(() =>
       engine.apply(fixture(), [{ type: 'setTableWidth', blockId: 'p2', percent: 0 }])
-    ).toThrow(/Word table width needs blockId/);
+    ).toThrow(/Word 表格宽度需要 blockId/);
     expect(() =>
       engine.apply(fixture(), [{ type: 'setTableWidth', blockId: 'p2', mode: 'stretch' }])
-    ).toThrow(/Word table width needs blockId/);
+    ).toThrow(/Word 表格宽度需要 blockId/);
   });
 
   test('lists the command in capabilities', () => {

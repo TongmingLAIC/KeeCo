@@ -103,7 +103,7 @@ class ContributionLease {
     this.failed = true;
     this.remove();
     this.retire?.();
-    console.error('Session extension retired after a failure', error);
+    console.error('会话扩展在失败后已停用', error);
   };
   publish(value: SessionUIContribution) {
     if (this.active && !this.signal?.aborted) this.store?.set(this, value);

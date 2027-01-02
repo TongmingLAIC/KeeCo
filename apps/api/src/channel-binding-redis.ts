@@ -81,10 +81,7 @@ export class RedisChannelBindingCodeStore implements ChannelBindingCodeStore {
 
   private guard(): void {
     if (!this.connection.isReady())
-      throw new RedisError(
-        'redis_closed',
-        'Redis connection is not ready (closed or reconnecting)'
-      );
+      throw new RedisError('redis_closed', 'Redis 连接尚未就绪（已关闭或正在重连）');
   }
 
   private codeKey(provider: ChannelBindingProvider, code: string): string {

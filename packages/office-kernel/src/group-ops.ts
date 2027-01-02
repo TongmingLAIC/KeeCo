@@ -53,8 +53,7 @@ function setAttribute(
   value: number
 ): { start: number; end: number; bytes: Uint8Array } {
   const a = node?.attrs.find((item) => item.localName === name && !item.ns);
-  if (!a)
-    throw new OfficeError('unsupportedFeature', 'Missing native transform attribute: ' + name);
+  if (!a) throw new OfficeError('unsupportedFeature', '缺少原生变换属性：' + name);
   return { start: a.valueStart, end: a.valueEnd, bytes: utf8Encode(String(Math.round(value))) };
 }
 
@@ -76,12 +75,12 @@ export function applyGroupElements(
   command: GroupElementsCommand
 ): void {
   const slide = model.slides.find((item) => item.slideId === command.slideId);
-  if (!slide) throw new OfficeError('targetMissing', `Slide ${command.slideId} is missing.`);
+  if (!slide) throw new OfficeError('targetMissing', `缺少幻灯片 ${command.slideId}。`);
   const bytes = parts.get(slide.partName);
-  if (!bytes) throw new OfficeError('targetMissing', `Part ${slide.partName} is missing.`);
+  if (!bytes) throw new OfficeError('targetMissing', `缺少部件 ${slide.partName}。`);
   const root = parseXml(bytes);
   const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
-  if (!tree) throw new OfficeError('packageInvalid', 'Shape tree is missing.');
+  if (!tree) throw new OfficeError('packageInvalid', '缺少形状树。');
   const siblings = STACKABLE.flatMap((kind) => directChildren(tree, NS.presentation, kind)).sort(
     (left, right) => left.start - right.start
   );
@@ -89,13 +88,10 @@ export function applyGroupElements(
   for (const elementId of command.elementIds) {
     const { element } = findElement(model, elementId);
     if (element.parentId)
-      throw new OfficeError(
-        'unsupportedFeature',
-        'Only ungrouped shapes, pictures, tables and charts can be grouped.'
-      );
+      throw new OfficeError('unsupportedFeature', '只有未分组的形状、图片、表格和图表可以分组。');
     const node = nativeElement(parts, element);
     if (!siblings.some((sibling) => sibling.start === node.start))
-      throw new OfficeError('operationInvalid', 'Every grouped element must share one slide.');
+      throw new OfficeError('operationInvalid', '每个被分组的元素必须位于同一张幻灯片。');
     selected.push(node);
   }
   selected.sort((left, right) => left.start - right.start);
@@ -110,7 +106,7 @@ export function applyGroupElements(
   const ids = elementsByNs(root, NS.presentation, 'cNvPr').map((item) => Number(attr(item, 'id')));
   const fresh = Math.max(0, ...ids.filter((id) => Number.isFinite(id))) + 1;
   if (!Number.isSafeInteger(fresh) || fresh > 0xffffffff)
-    throw new OfficeError('packageInvalid', 'Cannot allocate a native group ID.');
+    throw new OfficeError('packageInvalid', '无法分配原生分组 ID。');
   const name = escapeXmlText(command.name ?? `组合 ${fresh}`).replaceAll('"', '&quot;');
   const markup =
     `<${p}:grpSp><${p}:nvGrpSpPr><${p}:cNvPr id="${fresh}" name="${name}"/>` +
@@ -140,11 +136,10 @@ export function applyUngroupElement(
   command: UngroupElementCommand
 ): void {
   const { element } = findElement(model, command.elementId);
-  if (element.kind !== 'group')
-    throw new OfficeError('operationInvalid', 'Only a group can be ungrouped.');
+  if (element.kind !== 'group') throw new OfficeError('operationInvalid', '只有分组可以取消分组。');
   const node = nativeElement(parts, element);
   const bytes = parts.get(element.partName);
-  if (!bytes) throw new OfficeError('targetMissing', `Part ${element.partName} is missing.`);
+  if (!bytes) throw new OfficeError('targetMissing', `缺少部件 ${element.partName}。`);
   const xfrm =
     elementsByNs(node, NS.drawing, 'xfrm')[0] ?? elementsByNs(node, NS.presentation, 'xfrm')[0];
   const off = xfrm ? directChildren(xfrm, NS.drawing, 'off')[0] : undefined;
@@ -164,13 +159,10 @@ export function applyUngroupElement(
   const lifted: Uint8Array[] = [];
   for (const child of STACKABLE.flatMap((kind) => directChildren(node, NS.presentation, kind))) {
     if (child.localName === 'grpSp')
-      throw new OfficeError(
-        'unsupportedFeature',
-        'A group that contains another group cannot be ungrouped.'
-      );
+      throw new OfficeError('unsupportedFeature', '包含其他分组的分组无法取消分组。');
     const frame = frameOf(child);
     if (!frame.off || !frame.ext)
-      throw new OfficeError('unsupportedFeature', 'A grouped child needs an explicit transform.');
+      throw new OfficeError('unsupportedFeature', '分组子元素需要显式变换。');
     const patches = [
       setAttribute(frame.off, 'x', offX + (frame.x - chOffX) * scaleX),
       setAttribute(frame.off, 'y', offY + (frame.y - chOffY) * scaleY),
@@ -188,8 +180,7 @@ export function applyUngroupElement(
       )
     );
   }
-  if (lifted.length === 0)
-    throw new OfficeError('operationInvalid', 'The group has no children to lift.');
+  if (lifted.length === 0) throw new OfficeError('operationInvalid', '分组没有可提取的子元素。');
   const replacement = new Uint8Array(lifted.reduce((sum, part) => sum + part.length, 0));
   let cursor = 0;
   for (const part of lifted) {

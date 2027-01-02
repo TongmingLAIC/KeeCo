@@ -96,8 +96,7 @@ function mapMe(me: MeResponse): AuthUser {
 }
 
 function requireCurrent(generation: number) {
-  if (generation !== getSessionGeneration())
-    throw new DOMException('Session changed', 'AbortError');
+  if (generation !== getSessionGeneration()) throw new DOMException('会话已变更', 'AbortError');
 }
 
 const identity = { queryKey: queryKeys.auth.me, exact: true };
@@ -186,7 +185,7 @@ export function useAuthSession() {
   const meQuery = useQuery({
     queryKey: queryKeys.auth.me,
     queryFn: async ({ signal }) => {
-      if (isSessionAttemptPending()) throw new DOMException('Login in progress', 'AbortError');
+      if (isSessionAttemptPending()) throw new DOMException('登录进行中', 'AbortError');
       const generation = getSessionGeneration();
       // Deployment posture is authoritative; managed login failure never
       // triggers local identity fallback. Bootstrap is automatic only here.

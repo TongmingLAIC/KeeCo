@@ -352,7 +352,7 @@ function paragraphIdWatermark(root: XmlElement, part: Uint8Array) {
 function reserveParagraphIds(part: Uint8Array) {
   const root = parseXml(part);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const prior = paragraphIdWatermark(root, part);
   let floor = prior?.value ?? 0;
   for (const paragraph of paragraphsUnder(body)) {
@@ -1291,7 +1291,7 @@ function builtInStyle(name: string, prefix: string): string {
     TOC9: 24
   };
   const size = sizes[name];
-  if (!size) throw new OfficeError('operationInvalid', `Word style ${name} is not defined.`);
+  if (!size) throw new OfficeError('operationInvalid', `Word 样式 ${name} 未定义。`);
   const element = (local: string): string => xmlName(prefix, local);
   const heading = /^Heading[1-6]$/.test(name);
   const outline = heading
@@ -1346,7 +1346,7 @@ function ensureDocxStyles(content: Uint8Array, requested: string[]): Uint8Array 
     relationsPart = archive.part('word/_rels/document.xml.rels');
     const relations = parseXml(relationsPart);
     if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships')
-      throw new OfficeError('packageInvalid', 'Word relationships are invalid.');
+      throw new OfficeError('packageInvalid', 'Word 关系无效。');
     for (const relation of directChildren(relations, PACKAGE_REL, 'Relationship')) {
       if (attr(relation, 'Type') !== STYLES_REL) continue;
       const target = attr(relation, 'Target') ?? '';
@@ -1356,13 +1356,13 @@ function ensureDocxStyles(content: Uint8Array, requested: string[]): Uint8Array 
         target === '' ||
         /[\\:?#]/.test(target)
       )
-        throw new OfficeError('packageInvalid', 'Word styles relationship is unsafe.');
+        throw new OfficeError('packageInvalid', 'Word 样式关系不安全。');
       relationFound = true;
       partName = target.startsWith('/')
         ? posix.normalize(target.slice(1))
         : posix.normalize(posix.join('word', target));
       if (partName === '..' || partName.startsWith('../') || !archive.has(partName))
-        throw new OfficeError('packageInvalid', 'Word styles part is missing or unsafe.');
+        throw new OfficeError('packageInvalid', 'Word 样式部件缺失或不安全。');
     }
   }
   let stylesPart: Uint8Array;
@@ -1370,10 +1370,10 @@ function ensureDocxStyles(content: Uint8Array, requested: string[]): Uint8Array 
     stylesPart = archive.part(partName);
     let root = parseXml(stylesPart);
     if (root.ns !== WORD || root.localName !== 'styles')
-      throw new OfficeError('packageInvalid', 'Word styles root is invalid.');
+      throw new OfficeError('packageInvalid', 'Word 样式根元素无效。');
     const namespace = root.attrs.find((item) => item.rawName === 'xmlns:w');
     if (namespace && namespace.value !== WORD)
-      throw new OfficeError('packageInvalid', 'Word style namespace is invalid.');
+      throw new OfficeError('packageInvalid', 'Word 样式命名空间无效。');
     if (!namespace) {
       const offset = insertionOffset(stylesPart, root);
       stylesPart = applyBytePatches(stylesPart, [
@@ -1428,11 +1428,11 @@ function ensureDocxStyles(content: Uint8Array, requested: string[]): Uint8Array 
     stylesPart = new TextEncoder().encode(`<w:styles xmlns:w="${WORD}">${definitions}</w:styles>`);
   }
   if (!archive.has('[Content_Types].xml'))
-    throw new OfficeError('packageInvalid', 'Word content types part is missing.');
+    throw new OfficeError('packageInvalid', '缺少 Word 内容类型部件。');
   let typesPart = archive.part('[Content_Types].xml');
   const types = parseXml(typesPart);
   if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
-    throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
+    throw new OfficeError('packageInvalid', 'Word 内容类型根元素无效。');
   const hasOverride = directChildren(types, CONTENT_TYPES, 'Override').some(
     (override) => attr(override, 'PartName') === `/${partName}`
   );
@@ -1479,7 +1479,7 @@ const DOCX_THEME_PART = 'word/theme/theme1.xml';
 function themeBody(themeDocument: string): { cover: string; section: string } {
   const sections = [...themeDocument.matchAll(/<w:sectPr[\s\S]*?<\/w:sectPr>/g)];
   const last = sections.at(-1);
-  if (!last) throw new OfficeError('packageInvalid', 'Word theme is missing page setup.');
+  if (!last) throw new OfficeError('packageInvalid', 'Word 主题缺少页面设置。');
   if (sections.length === 1) return { cover: '', section: last[0] };
   const bodyStart = themeDocument.indexOf('<w:body');
   const bodyOpenEnd = themeDocument.indexOf('>', bodyStart) + 1;
@@ -1501,7 +1501,7 @@ function applyShippedDocxTheme(blank: Uint8Array, themeBytes: Uint8Array): Uint8
     );
   }
   if (!/<w:sectPr[\s\S]*?<\/w:sectPr>/.test(body))
-    throw new OfficeError('packageInvalid', 'Word document is missing page setup.');
+    throw new OfficeError('packageInvalid', 'Word 文档缺少页面设置。');
   if (cover) {
     const title = body.match(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/)?.[1] ?? '';
     const coverBody = cover.replace(
@@ -2418,19 +2418,19 @@ const RUN_STYLE_FIELDS = [
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
-  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), underlineColor (#RRGGBB, or none for the automatic colour), strike, doubleStrike (true for a double line-through, clears strike), highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), characterBorder (true boxes the run, false clears the box), emphasisMark (true underlines the run with 着重号, false removes it), outline/shadow/emboss/imprint (Word character effects: hollow, shadowed, raised, engraved), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent), positionPt (raised positive / lowered negative baseline offset in points, 0 clears it), hidden (true marks the text as hidden/not displayed, false shows it), kerningPt (kerning threshold in points, 0 disables); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
+  'DOCX setRunStyle 直接在命令上接受 type、blockId 和格式字段。整段标题或段落请省略 start 和 count：{"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} 会格式化所有字符（包括标点）；不要手动计算整段长度。部分选择时请提供 start、count 以及从该确切范围复制的 expectedText。偏移量按 Unicode 标量计数；图片的文本宽度为零。expectedText 会在任何修改前被检查。格式字段：bold、italic、underline（true 表示单线，false 表示无，或 single/double/thick/dotted/dashed/dotDash/dotDotDash/wave 之一）、underlineColor（#RRGGBB，或 none 表示自动颜色）、strike、doubleStrike（true 表示双删除线并清除 strike）、highlight（OOXML 命名颜色或 none）、verticalAlign（baseline/superscript/subscript）、textColor（#RRGGBB，或 none 恢复继承的颜色）、shading（#RRGGBB 字符背景填充，或 none 清除）、characterBorder（true 为 run 加框，false 清除框）、emphasisMark（true 用着重号给 run 加下划线，false 移除）、outline/shadow/emboss/imprint（Word 字符效果：空心、阴影、阳文、阴文）、fontSizePt、fontLatin、fontEa、charSpacingPt、characterScale（1-600 百分比）、positionPt（正数提升 / 负数降低的基线偏移，单位为磅，0 清除）、hidden（true 将文本标记为隐藏/不显示，false 显示）、kerningPt（字距调整阈值，单位为磅，0 禁用）；或 clearFormatting:true 恢复继承的字符格式。不要使用 match、segmentIndex、end、startCharacter、style 或 runIndex。要格式化图片后的文本，请将图片前文本的长度加到局部文本偏移量上。';
 
 const PARAGRAPH_STYLE_GUIDANCE =
-  'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border), border=box frames all four edges, and border=none clears the bottom border. For whole-heading character formatting use setRunStyle without start/count.';
+  'DOCX setParagraphStyle 将字段直接放在命令上，绝不要放在 format/style 对象内：{"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}。lineSpacingPercent=150 表示 1.5 倍行距；间距单位为磅。style 是已有的段落样式名称。border=horizontal 添加 Word 水平线（下边框），border=box 为四边加框，border=none 清除下边框。整段标题的字符格式请使用不带 start/count 的 setRunStyle。';
 
 const RUBY_GUIDANCE =
-  'DOCX setRuby applies a phonetic guide (ruby) over a text range: {"type":"setRuby","blockId":"p2","start":0,"count":2,"expectedText":"文字","rubyText":"wén zì"}. The range must fall inside one run of an editable paragraph; applying a guide makes that paragraph read-only. Use "rubyText":null to remove the guide and restore editing. Offsets count Unicode scalars.';
+  'DOCX setRuby 在文本范围上应用拼音指南（ruby）：{"type":"setRuby","blockId":"p2","start":0,"count":2,"expectedText":"文字","rubyText":"wén zì"}。该范围必须位于可编辑段落的单个 run 内；应用指南后该段落变为只读。使用 "rubyText":null 移除指南并恢复编辑。偏移量按 Unicode 标量计数。';
 
 const COLUMN_BREAK_GUIDANCE =
-  'DOCX insertColumnBreak adds a column break so following text starts in the next text column: {"type":"insertColumnBreak","afterBlockId":"p2"}. Omit afterBlockId to append before the trailing section. It only changes the layout when the section has more than one column (see setPageLayout columns). The break is a dedicated paragraph, so the text around it stays editable.';
+  'DOCX insertColumnBreak 添加分栏符，使后续文本从下一个文本列开始：{"type":"insertColumnBreak","afterBlockId":"p2"}。省略 afterBlockId 则在末尾节之前追加。仅当节包含多于一列时才会改变布局（参见 setPageLayout columns）。该分栏符是一个专用段落，因此其周围的文本仍可编辑。';
 
 const SECTION_BREAK_GUIDANCE =
-  'DOCX insertSectionBreak ends the current section after blockId; the following paragraph starts the new section: {"type":"insertSectionBreak","blockId":"p2","expectedText":"full paragraph text","breakType":"continuous"}. A section break is a paragraph-level property, so it cannot fall mid-paragraph. breakType is nextPage (the default, starts on a new page), continuous (same page), evenPage or oddPage. expectedText is the full current paragraph text and is checked before any change. The paragraph must be a body paragraph (not inside a table, content control or text box) and must not already end a section. Page layout commands (setPageLayout, including columns) apply to the last section; use a section break to give an earlier part of the document its own layout.';
+  'DOCX insertSectionBreak 在 blockId 之后结束当前节；后续段落开始新的节：{"type":"insertSectionBreak","blockId":"p2","expectedText":"full paragraph text","breakType":"continuous"}。分节符是段落级属性，因此不能落在段落中间。breakType 为 nextPage（默认，从新页开始）、continuous（同一页）、evenPage 或 oddPage。expectedText 是当前段落的完整文本，会在任何修改前检查。该段落必须是正文段落（不在表格、内容控件或文本框内），且不能已经结束一个节。页面布局命令（setPageLayout，包括 columns）作用于最后一个节；请使用分节符为文档前部赋予独立布局。';
 
 function validRunStyleFields(command: Record<string, unknown>): boolean {
   if (command['clearFormatting'] !== undefined)
@@ -2531,11 +2531,11 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
 function textCommands(raw: unknown): WordCommand[] {
   assertOfficeControlBudget(raw);
   if (!Array.isArray(raw) || raw.length < 1)
-    throw new OfficeError('operationInvalid', 'Word commands must be a bounded array.');
+    throw new OfficeError('operationInvalid', 'Word 命令必须是有界的数组。');
   const parsed: WordCommand[] = [];
   for (const item of raw) {
     if (typeof item !== 'object' || item === null || Array.isArray(item))
-      throw new OfficeError('operationInvalid', 'Word command is invalid.');
+      throw new OfficeError('operationInvalid', 'Word 命令无效。');
     const command = item as Record<string, unknown>;
     if (command['type'] === 'replaceAllText') {
       const blockIds = command['blockIds'];
@@ -2556,7 +2556,7 @@ function textCommands(raw: unknown): WordCommand[] {
             blockIds.some((id) => typeof id !== 'string' || !/^p[1-9]\d{0,9}$/.test(id)) ||
             new Set(blockIds).size !== blockIds.length))
       )
-        throw new OfficeError('operationInvalid', 'Word bulk replacement has invalid fields.');
+        throw new OfficeError('operationInvalid', 'Word 批量替换的字段无效。');
       parsed.push(command as unknown as BulkCommand);
       continue;
     }
@@ -2589,7 +2589,7 @@ function textCommands(raw: unknown): WordCommand[] {
             command['leftChars'] < 0 ||
             command['leftChars'] > 16))
       )
-        throw new OfficeError('operationInvalid', 'Word paragraph insertion is invalid.');
+        throw new OfficeError('operationInvalid', 'Word 段落插入无效。');
       parsed.push(command as unknown as InsertParagraphCommand);
       continue;
     }
@@ -2615,7 +2615,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word todo command needs blockId and present (boolean), with optional checked (boolean).'
+          'Word 待办命令需要 blockId 和 present（布尔值），以及可选的 checked（布尔值）。'
         );
       parsed.push(command as unknown as SetTodoCommand);
       continue;
@@ -2627,10 +2627,7 @@ function textCommands(raw: unknown): WordCommand[] {
         typeof color !== 'string' ||
         !/^(#[0-9a-fA-F]{6}|none)$/.test(color)
       )
-        throw new OfficeError(
-          'operationInvalid',
-          'Word document background needs color as #RRGGBB or none.'
-        );
+        throw new OfficeError('operationInvalid', 'Word 文档背景需要 color 为 #RRGGBB 或 none。');
       parsed.push(command as unknown as SetDocumentBackgroundCommand);
       continue;
     }
@@ -2699,7 +2696,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom), hideMark, fitText, widthPt (1–1584 points), noWrap (boolean), cellMarginPt (0-288), textDirection (lrTb/tbRl/btLr), border (box/none) and/or horizontalAlign (left/center/right).'
+          'Word 单元格样式需要 blockId，以及 background（#RRGGBB 或 none）、verticalAlign（top/center/bottom）、hideMark、fitText、widthPt（1–1584 磅）、noWrap（布尔值）、cellMarginPt（0-288）、textDirection（lrTb/tbRl/btLr）、border（box/none）和/或 horizontalAlign（left/center/right）。'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -2713,7 +2710,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table shading needs blockId and a background (#RRGGBB or none).'
+          'Word 表格底纹需要 blockId 和 background（#RRGGBB 或 none）。'
         );
       parsed.push(command as unknown as SetTableShadingCommand);
       continue;
@@ -2726,7 +2723,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table autofit needs blockId and a boolean autofit.'
+          'Word 表格自动调整需要 blockId 和布尔值 autofit。'
         );
       parsed.push(command as unknown as SetTableAutofitCommand);
       continue;
@@ -2749,7 +2746,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table layout needs blockId plus align (left/center/right) and/or indentPt (0-3168).'
+          'Word 表格布局需要 blockId，以及 align（left/center/right）和/或 indentPt（0-3168）。'
         );
       parsed.push(command as unknown as SetTableLayoutCommand);
       continue;
@@ -2773,7 +2770,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table column width needs blockId, column (0-1000) and widthPt (1-3168).'
+          'Word 表格列宽需要 blockId、column（0-1000）和 widthPt（1-3168）。'
         );
       parsed.push(command as unknown as SetTableColumnWidthCommand);
       continue;
@@ -2805,7 +2802,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table row style needs blockId plus repeatHeader/cantSplit (booleans) and/or rowHeightPt (0-1584, with an optional heightRule auto/atLeast/exact).'
+          'Word 表格行样式需要 blockId，以及 repeatHeader/cantSplit（布尔值）和/或 rowHeightPt（0-1584，可选 heightRule auto/atLeast/exact）。'
         );
       parsed.push(command as unknown as SetTableRowStyleCommand);
       continue;
@@ -2836,9 +2833,9 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          `Word table ${axis} edit needs blockId plus ${
-            insert ? `${indexKey} (0–1000, optional)` : `${axis} (0–1000)`
-          }.`
+          `Word 表格 ${axis} 编辑需要 blockId 以及 ${
+            insert ? `${indexKey}（0–1000，可选）` : `${axis}（0–1000）`
+          }。`
         );
       parsed.push(command as unknown as WordCommand);
       continue;
@@ -2851,7 +2848,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table split needs blockId (a paragraph in the row that starts the second table).'
+          'Word 表格拆分需要 blockId（第二张表格起始行中的段落）。'
         );
       parsed.push(command as unknown as SplitTableCommand);
       continue;
@@ -2868,7 +2865,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table style needs blockId and styleId (a declared table style id, or an empty string to clear it).'
+          'Word 表格样式需要 blockId 和 styleId（已声明的表格样式 id，或空字符串以清除）。'
         );
       parsed.push(command as unknown as SetTableStyleCommand);
       continue;
@@ -2884,7 +2881,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table borders need blockId and border (box/outer/none), with an optional #RRGGBB color when border is box or outer.'
+          'Word 表格边框需要 blockId 和 border（box/outer/none），当 border 为 box 或 outer 时可附带 #RRGGBB 颜色。'
         );
       parsed.push(command as unknown as SetTableBordersCommand);
       continue;
@@ -2917,7 +2914,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table width needs blockId and exactly one of widthPt (1-3168), percent (1-100) or mode (auto/full).'
+          'Word 表格宽度需要 blockId，以及 widthPt（1-3168）、percent（1-100）或 mode（auto/full）中的恰好一个。'
         );
       parsed.push(command as unknown as SetTableWidthCommand);
       continue;
@@ -2937,7 +2934,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table default cell margin needs blockId plus at least one of topPt/leftPt/bottomPt/rightPt (0-288 points).'
+          'Word 表格默认单元格边距需要 blockId，以及 topPt/leftPt/bottomPt/rightPt 中至少一个（0-288 磅）。'
         );
       parsed.push(command as unknown as SetTableDefaultCellMarginCommand);
       continue;
@@ -2951,7 +2948,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table-to-text needs blockId and an optional separator (tab/comma/paragraph).'
+          'Word 表格转文本需要 blockId 和可选的 separator（tab/comma/paragraph）。'
         );
       parsed.push(command as unknown as ConvertTableToTextCommand);
       continue;
@@ -2963,7 +2960,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table column distribution needs blockId (a paragraph inside the table).'
+          'Word 表格列宽分配需要 blockId（表格内的一个段落）。'
         );
       parsed.push(command as unknown as DistributeTableColumnsCommand);
       continue;
@@ -2989,7 +2986,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word shape command needs a DRAWING_KINDS preset and width/height 1–1440 points.'
+          'Word 形状命令需要 DRAWING_KINDS 预设，以及 1–1440 磅的 width/height。'
         );
       parsed.push(command as unknown as InsertShapeCommand);
       continue;
@@ -3016,7 +3013,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word text box command needs width/height 1–1440 points and text of 1–1024 characters.'
+          'Word 文本框命令需要 1–1440 磅的 width/height，以及 1–1024 个字符的文本。'
         );
       parsed.push(command as unknown as InsertTextBoxCommand);
       continue;
@@ -3031,20 +3028,17 @@ function textCommands(raw: unknown): WordCommand[] {
           !validParagraphId(command['afterBlockId'])) ||
         (command['position'] !== undefined && command['position'] !== 'start')
       )
-        throw new OfficeError('operationInvalid', 'Word table of contents command is invalid.');
+        throw new OfficeError('operationInvalid', 'Word 目录命令无效。');
       if (command['maxLevel'] !== undefined && !validTocLevel(command['maxLevel']))
-        throw new OfficeError('operationInvalid', 'Word table of contents level is invalid.');
+        throw new OfficeError('operationInvalid', 'Word 目录级别无效。');
       parsed.push(command as unknown as InsertTableOfContentsCommand);
       continue;
     }
     if (command['type'] === 'updateTableOfContents') {
       if (Object.keys(command).some((key) => key !== 'type' && key !== 'maxLevel'))
-        throw new OfficeError(
-          'operationInvalid',
-          'Word update table of contents only accepts maxLevel.'
-        );
+        throw new OfficeError('operationInvalid', 'Word 更新目录只接受 maxLevel。');
       if (command['maxLevel'] !== undefined && !validTocLevel(command['maxLevel']))
-        throw new OfficeError('operationInvalid', 'Word table of contents level is invalid.');
+        throw new OfficeError('operationInvalid', 'Word 目录级别无效。');
       parsed.push(command as unknown as UpdateTableOfContentsCommand);
       continue;
     }
@@ -3080,7 +3074,7 @@ function textCommands(raw: unknown): WordCommand[] {
         ) ||
         new Set(ranges.map((range) => range.blockId)).size !== ranges.length
       )
-        throw new OfficeError('operationInvalid', 'Word paragraph selection is invalid.');
+        throw new OfficeError('operationInvalid', 'Word 段落选择无效。');
       parsed.push(command as unknown as ParagraphRangeCommand);
       continue;
     }
@@ -3089,7 +3083,7 @@ function textCommands(raw: unknown): WordCommand[] {
         Object.keys(command).some((key) => !['type', 'blockId'].includes(key)) ||
         !validParagraphId(command['blockId'])
       )
-        throw new OfficeError('operationInvalid', 'Word paragraph deletion is invalid.');
+        throw new OfficeError('operationInvalid', 'Word 段落删除无效。');
       parsed.push(command as unknown as DeleteParagraphCommand);
       continue;
     }
@@ -3102,15 +3096,12 @@ function textCommands(raw: unknown): WordCommand[] {
           command['afterBlockId'] !== '' &&
           !validParagraphId(command['afterBlockId']))
       )
-        throw new OfficeError('operationInvalid', 'Word table size or anchor is invalid.');
+        throw new OfficeError('operationInvalid', 'Word 表格尺寸或锚点无效。');
       const rows = command['rows'];
       const columns = command['columns'];
       if (Array.isArray(rows)) {
         if ('columns' in command)
-          throw new OfficeError(
-            'operationInvalid',
-            'Omit columns when supplying Word table cells.'
-          );
+          throw new OfficeError('operationInvalid', '提供 Word 表格单元格时请省略 columns。');
         validateWordTableRows(rows);
       } else {
         if (
@@ -3123,7 +3114,7 @@ function textCommands(raw: unknown): WordCommand[] {
         )
           throw new OfficeError(
             'operationInvalid',
-            'Word table needs string rows or positive integer rows and columns.'
+            'Word 表格需要字符串行，或正整数 rows 和 columns。'
           );
         assertDocumentResources(rows * columns * 256, 'Word 表格创建');
       }
@@ -3137,7 +3128,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table deletion needs blockId (a paragraph inside the table).'
+          'Word 表格删除需要 blockId（表格内的一个段落）。'
         );
       parsed.push(command as unknown as DeleteTableCommand);
       continue;
@@ -3159,7 +3150,7 @@ function textCommands(raw: unknown): WordCommand[] {
         [...command['text']].length > 1024 ||
         !validWordText(command['text'])
       )
-        throw new OfficeError('operationInvalid', 'Word caption command is invalid.');
+        throw new OfficeError('operationInvalid', 'Word 题注命令无效。');
       parsed.push(command as unknown as InsertCaptionCommand);
       continue;
     }
@@ -3194,7 +3185,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word splitParagraph requires blockId, start/count scalar range and the full expectedText; optional pageBreakBefore and nextStyle apply to the new paragraph.'
+          'Word splitParagraph 需要 blockId、start/count 标量范围和完整的 expectedText；可选的 pageBreakBefore 和 nextStyle 应用于新段落。'
         );
       parsed.push(command as unknown as SplitParagraphCommand);
       continue;
@@ -3230,7 +3221,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word hyperlink requires an exact scalar range, expectedText and an http(s), mailto or bookmark URL; null removes the link.'
+          'Word 超链接需要精确的标量范围、expectedText，以及 http(s)、mailto 或书签 URL；null 会移除链接。'
         );
       parsed.push(command as unknown as WordLinkCommand);
       continue;
@@ -3252,7 +3243,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word bookmark requires blockId, a scalar start/count range matching expectedText, and a valid bookmark name.'
+          'Word 书签需要 blockId、与 expectedText 匹配的标量 start/count 范围，以及有效的书签名。'
         );
       parsed.push(command as unknown as SetBookmarkCommand);
       continue;
@@ -3265,7 +3256,7 @@ function textCommands(raw: unknown): WordCommand[] {
         layout === null ||
         Array.isArray(layout)
       )
-        throw new OfficeError('operationInvalid', 'Word page layout is invalid.');
+        throw new OfficeError('operationInvalid', 'Word 页面布局无效。');
       const fields = layout as Record<string, unknown>;
       if (
         Object.keys(fields).some(
@@ -3371,7 +3362,7 @@ function textCommands(raw: unknown): WordCommand[] {
         (fields['pageVerticalAlign'] !== undefined &&
           !['top', 'center', 'both', 'bottom'].includes(fields['pageVerticalAlign'] as string))
       )
-        throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
+        throw new OfficeError('operationInvalid', 'Word 页面布局值无效。');
       parsed.push(command as unknown as PageLayoutCommand);
       continue;
     }
@@ -3380,10 +3371,7 @@ function textCommands(raw: unknown): WordCommand[] {
         Object.keys(command).some((key) => !['type', 'target'].includes(key)) ||
         (command['target'] !== 'footer' && command['target'] !== 'header')
       )
-        throw new OfficeError(
-          'operationInvalid',
-          'Word page number requires target "header" or "footer".'
-        );
+        throw new OfficeError('operationInvalid', 'Word 页码需要 target 为 "header" 或 "footer"。');
       parsed.push(command as unknown as PageStoryCommand);
       continue;
     }
@@ -3397,7 +3385,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word header/footer text requires target "header" or "footer" and 1-1024 characters.'
+          'Word 页眉/页脚文本需要 target 为 "header" 或 "footer"，且为 1-1024 个字符。'
         );
       parsed.push(command as unknown as PageStoryCommand);
       continue;
@@ -3416,7 +3404,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word page field requires a paragraph blockId, its full expectedText and an optional non-negative caret offset.'
+          'Word 页码域需要段落 blockId、完整的 expectedText 以及可选的非负插入点偏移量。'
         );
       parsed.push(command as unknown as PageStoryCommand);
       continue;
@@ -3434,7 +3422,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word note requires blockId, an optional non-negative offset and 1-1024 characters of text.'
+          'Word 批注需要 blockId、可选的非负 offset，以及 1-1024 个字符的文本。'
         );
       parsed.push(command as unknown as InsertNoteCommand);
       continue;
@@ -3668,7 +3656,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'complexScript'
           ].some((field) => command[field] !== undefined)
         )
-          throw new OfficeError('operationInvalid', 'Word paragraph formatting is invalid.');
+          throw new OfficeError('operationInvalid', 'Word 段落格式无效。');
         if (
           RUN_STYLE_FIELDS.some((field) => command[field] !== undefined) &&
           !validRunStyleFields(command)
@@ -3714,7 +3702,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word list command needs blockId and format (bullet, decimal, lowerLetter, chineseCounting, … or none), with optional level 0–8 and restart.'
+          'Word 列表命令需要 blockId 和 format（bullet、decimal、lowerLetter、chineseCounting 等或 none），可选 level 0–8 和 restart。'
         );
       parsed.push(command as unknown as SetParagraphListCommand);
       continue;
@@ -3755,12 +3743,12 @@ function textCommands(raw: unknown): WordCommand[] {
         typeof command['text'] !== 'string' ||
         !validWordText(command['text'])
       )
-        throw new OfficeError('operationInvalid', 'Word text segment command is invalid.');
+        throw new OfficeError('operationInvalid', 'Word 文本片段命令无效。');
       parsed.push(command as unknown as SegmentTextCommand);
       continue;
     }
     if (command['type'] !== 'setTextBody' && command['type'] !== 'replaceTextRange')
-      throw new OfficeError('operationUnsupported', 'Word command is not implemented yet.');
+      throw new OfficeError('operationUnsupported', 'Word 命令尚未实现。');
     const allowed =
       command['type'] === 'setTextBody'
         ? ['type', 'blockId', 'text']
@@ -3772,7 +3760,7 @@ function textCommands(raw: unknown): WordCommand[] {
       typeof command['text'] !== 'string' ||
       !validWordText(command['text'])
     )
-      throw new OfficeError('operationInvalid', 'Word text command has invalid fields.');
+      throw new OfficeError('operationInvalid', 'Word 文本命令的字段无效。');
     if (
       command['type'] === 'replaceTextRange' &&
       (!Number.isInteger(command['start']) ||
@@ -3780,7 +3768,7 @@ function textCommands(raw: unknown): WordCommand[] {
         (command['start'] as number) < 0 ||
         (command['count'] as number) < 0)
     )
-      throw new OfficeError('operationInvalid', 'Word text range is invalid.');
+      throw new OfficeError('operationInvalid', 'Word 文本范围无效。');
     parsed.push(command as unknown as TextCommand);
   }
   return parsed;
@@ -3845,14 +3833,14 @@ export function rebaseWordCommands(base: Uint8Array, head: Uint8Array, raw: unkn
 function bulkReplace(documentPart: Uint8Array, command: BulkCommand): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const selected = command.blockIds?.length ? new Set(command.blockIds) : undefined;
   if (selected) {
     const known = new Set(ids.values());
     for (const blockId of selected)
       if (!known.has(blockId))
-        throw new OfficeError('targetMissing', `Word paragraph ${blockId} is missing.`);
+        throw new OfficeError('targetMissing', `缺少 Word 段落 ${blockId}。`);
   }
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   let matches = 0;
@@ -3880,7 +3868,7 @@ function bulkReplace(documentPart: Uint8Array, command: BulkCommand): Uint8Array
           [...command.find].length
         )
       )
-        throw new OfficeError('unsupportedFeature', 'Word match is not safely editable.');
+        throw new OfficeError('unsupportedFeature', 'Word 匹配内容无法安全编辑。');
       matches += 1;
 
       updated += source.slice(cursor, start) + command.replacement;
@@ -3907,7 +3895,7 @@ function bulkReplace(documentPart: Uint8Array, command: BulkCommand): Uint8Array
     }
   }
   if (matches !== command.expectedMatches)
-    throw new OfficeError('textPreconditionFailed', 'Word match count changed.', {
+    throw new OfficeError('textPreconditionFailed', 'Word 匹配数量已变化。', {
       expectedMatches: command.expectedMatches,
       actualMatches: matches
     });
@@ -3921,16 +3909,16 @@ function insertionOffset(part: Uint8Array, element: XmlElement): number {
 function ensureParagraphIDs(documentPart: Uint8Array): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const namespace = root.attrs.find((item) => item.rawName === 'xmlns:w14');
   const wordNamespace = root.attrs.find((item) => item.rawName === 'xmlns:w');
   if (namespace && namespace.value !== WORD14)
-    throw new OfficeError('packageInvalid', 'Word w14 prefix is bound to another namespace.');
+    throw new OfficeError('packageInvalid', 'Word w14 前缀已绑定到其他命名空间。');
   if (wordNamespace && wordNamespace.value !== WORD)
-    throw new OfficeError('packageInvalid', 'Word w prefix is bound to another namespace.');
+    throw new OfficeError('packageInvalid', 'Word w 前缀已绑定到其他命名空间。');
   if (!namespace || !wordNamespace) {
     const offset = insertionOffset(documentPart, root);
     patches.push({
@@ -3975,7 +3963,7 @@ function paragraphIdAllocator(
     if (candidate > 0xffffffff) candidate = 1;
     while (used.has(candidate)) candidate += 1;
     if (candidate > 0xffffffff)
-      throw new OfficeError('operationInvalid', 'Word paragraph IDs are exhausted.');
+      throw new OfficeError('operationInvalid', 'Word 段落标识符已用尽。');
     const allocated = candidate;
     used.add(allocated);
     candidate += 1;
@@ -4057,18 +4045,15 @@ function insertAt(
 function applyColumnBreak(documentPart: Uint8Array, command: InsertColumnBreakCommand): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
   const afterBlockId = command.afterBlockId ?? '';
   const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
   if (afterBlockId && !anchor)
-    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+    throw new OfficeError('targetMissing', `缺少 Word 段落 ${afterBlockId}。`);
   if (anchor && parentOf(body, anchor) !== body)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Word column breaks must be inserted in the body, not inside a table.'
-    );
+    throw new OfficeError('operationUnsupported', 'Word 分栏符必须插入到正文中，不能位于表格内。');
   const name = (local: string): string => xmlName(body.prefix, local);
   const id = paragraphIdAllocator(ids)();
   const markup =
@@ -4084,7 +4069,7 @@ function nextDrawingId(root: XmlElement): number {
       highest = Math.max(highest, Number(attr(node, 'id')) || 0);
   });
   if (!Number.isSafeInteger(highest) || highest >= 4294967295)
-    throw new OfficeError('operationUnsupported', 'Word drawing identifiers are exhausted.');
+    throw new OfficeError('operationUnsupported', 'Word 绘图标识符已用尽。');
   return highest + 1;
 }
 
@@ -4095,15 +4080,15 @@ function nextDrawingId(root: XmlElement): number {
 function applyShape(documentPart: Uint8Array, command: InsertShapeCommand): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
   const afterBlockId = command.afterBlockId ?? '';
   const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
   if (afterBlockId && !anchor)
-    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+    throw new OfficeError('targetMissing', `缺少 Word 段落 ${afterBlockId}。`);
   if (anchor && parentOf(body, anchor) !== body)
-    throw new OfficeError('operationInvalid', 'Word shapes must be inserted in the body.');
+    throw new OfficeError('operationInvalid', 'Word 形状必须插入到正文中。');
   const name = (local: string): string => xmlName(body.prefix, local);
   const cx = Math.round(command.widthPt * 12700);
   const cy = Math.round(command.heightPt * 12700);
@@ -4136,15 +4121,15 @@ function applyShape(documentPart: Uint8Array, command: InsertShapeCommand): Uint
 function applyTextBox(documentPart: Uint8Array, command: InsertTextBoxCommand): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
   const afterBlockId = command.afterBlockId ?? '';
   const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
   if (afterBlockId && !anchor)
-    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+    throw new OfficeError('targetMissing', `缺少 Word 段落 ${afterBlockId}。`);
   if (anchor && parentOf(body, anchor) !== body)
-    throw new OfficeError('operationInvalid', 'Word text boxes must be inserted in the body.');
+    throw new OfficeError('operationInvalid', 'Word 文本框必须插入到正文中。');
   const name = (local: string): string => xmlName(body.prefix, local);
   const cx = Math.round(command.widthPt * 12700);
   const cy = Math.round(command.heightPt * 12700);
@@ -4352,32 +4337,22 @@ function applyTableOfContents(
 ): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
   const afterBlockId = command.afterBlockId ?? '';
   if (afterBlockId && !named.has(afterBlockId))
-    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+    throw new OfficeError('targetMissing', `缺少 Word 段落 ${afterBlockId}。`);
   const { headings: allHeadings, existingRun } = tocState(archive, root, body, ids);
   const headings = tocHeadingsWithinLevel(allHeadings, command.maxLevel);
   if (!allHeadings.length)
-    throw new OfficeError(
-      'operationInvalid',
-      'The document has no headings; set paragraphs to a heading style before inserting a table of contents.'
-    );
-  if (!headings.length)
-    throw new OfficeError(
-      'operationInvalid',
-      'No headings are within the selected table of contents levels.'
-    );
+    throw new OfficeError('operationInvalid', '文档没有标题；插入目录前请先将段落设置为标题样式。');
+  if (!headings.length) throw new OfficeError('operationInvalid', '所选目录级别内没有标题。');
   // A second insertion would append a whole second TOC: the entries carry no
   // marker of their own, so nothing downstream can tell the two apart. Refuse
   // instead of silently stacking duplicates the user cannot remove as a unit.
   if (existingRun.length)
-    throw new OfficeError(
-      'operationInvalid',
-      'The document already has a table of contents; update it instead of inserting another.'
-    );
+    throw new OfficeError('operationInvalid', '文档已有目录；请更新它而不是再插入一个。');
   const { document, names } = tocBookmarkNames(root, documentPart, headings);
   // Re-read the body once bookmarks shifted byte offsets, then insert the entries.
   const updatedRoot = parseXml(document);
@@ -4414,25 +4389,15 @@ function applyUpdateTableOfContents(
 ): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const { headings: allHeadings, existingRun } = tocState(archive, root, body, ids);
   if (!allHeadings.length)
-    throw new OfficeError(
-      'operationInvalid',
-      'The document has no headings; set paragraphs to a heading style before updating the table of contents.'
-    );
+    throw new OfficeError('operationInvalid', '文档没有标题；更新目录前请先将段落设置为标题样式。');
   const headings = tocHeadingsWithinLevel(allHeadings, command.maxLevel);
-  if (!headings.length)
-    throw new OfficeError(
-      'operationInvalid',
-      'No headings are within the selected table of contents levels.'
-    );
+  if (!headings.length) throw new OfficeError('operationInvalid', '所选目录级别内没有标题。');
   if (!existingRun.length)
-    throw new OfficeError(
-      'operationInvalid',
-      'The document has no table of contents to update; insert one first.'
-    );
+    throw new OfficeError('operationInvalid', '文档没有可更新的目录；请先插入一个目录。');
   const { document, names } = tocBookmarkNames(root, documentPart, headings);
   // Bookmark markers shift the entry offsets, so re-read before replacing them.
   const updatedRoot = parseXml(document);
@@ -4440,11 +4405,7 @@ function applyUpdateTableOfContents(
   const updatedIds = paragraphIDs(updatedRoot, updatedBody, document);
   const updated = tocState(archive, updatedRoot, updatedBody, updatedIds);
   const run = updated.existingRun;
-  if (!run.length)
-    throw new OfficeError(
-      'operationInvalid',
-      'The table of contents entries could not be located after updating heading bookmarks.'
-    );
+  if (!run.length) throw new OfficeError('operationInvalid', '更新标题书签后无法定位目录条目。');
   const entries = tocEntriesMarkup(
     tocHeadingsWithinLevel(updated.headings, command.maxLevel),
     names,
@@ -4469,7 +4430,7 @@ function replaceParagraphRange(
 ): Uint8Array {
   const root = parseXml(bytes);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, bytes);
   const children = body.children.filter((node): node is XmlElement => node.kind === 'element');
   const startIndex = children.findIndex((node) => ids.get(node) === command.ranges[0]!.blockId);
@@ -4495,7 +4456,7 @@ function replaceParagraphRange(
   )
     throw new OfficeError(
       'operationUnsupported',
-      'Cross-paragraph replacement requires consecutive text paragraphs without tables, pictures, fields, bookmarks or section breaks.'
+      '跨段落替换需要连续的文本段落，且不包含表格、图片、域、书签或分节符。'
     );
   selected.forEach((paragraph, index) => {
     const range = command.ranges[index]!;
@@ -4507,10 +4468,7 @@ function replaceParagraphRange(
       (index > 0 && range.start !== 0) ||
       (index < selected.length - 1 && range.end !== length)
     )
-      throw new OfficeError(
-        'operationInvalid',
-        'Word paragraph selection no longer matches the current text.'
-      );
+      throw new OfficeError('operationInvalid', 'Word 段落选择不再匹配当前文本。');
   });
   const first = command.ranges[0]!,
     last = command.ranges.at(-1)!;
@@ -4617,19 +4575,15 @@ function replaceParagraphRange(
 function splitParagraph(documentPart: Uint8Array, command: SplitParagraphCommand): Uint8Array {
   const root = parseXml(documentPart),
     body = child(root, 'body')!;
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const paragraph = [...ids.entries()].find(([, id]) => id === command.blockId)?.[0];
-  if (!paragraph)
-    throw new OfficeError('targetMissing', `Word paragraph ${command.blockId} is missing.`);
+  if (!paragraph) throw new OfficeError('targetMissing', `缺少 Word 段落 ${command.blockId}。`);
   const value = wordText(paragraph),
     chars = [...value],
     end = command.start + command.count;
   if (value !== command.expectedText || end > chars.length)
-    throw new OfficeError(
-      'textPreconditionFailed',
-      'Word split selection no longer matches its paragraph.'
-    );
+    throw new OfficeError('textPreconditionFailed', 'Word 拆分选择不再匹配其段落。');
   if (
     !editableParagraph(paragraph) ||
     paragraphRegions(paragraph).length > 1 ||
@@ -4643,7 +4597,7 @@ function splitParagraph(documentPart: Uint8Array, command: SplitParagraphCommand
   )
     throw new OfficeError(
       'operationUnsupported',
-      'Word splitting requires editable text; page breaks are not supported inside table cells. Pictures and protected fields must remain intact.'
+      'Word 拆分需要可编辑文本；表格单元格内不支持分页符。图片和受保护的域必须保持完整。'
     );
   const boundaries = new Set([
     0,
@@ -4653,7 +4607,7 @@ function splitParagraph(documentPart: Uint8Array, command: SplitParagraphCommand
     )
   ]);
   if (![command.start, end].every((at) => boundaries.has(chars.slice(0, at).join('').length)))
-    throw new OfficeError('operationUnsupported', 'Word paragraph split would divide a grapheme.');
+    throw new OfficeError('operationUnsupported', 'Word 段落拆分将分割一个 grapheme。');
   const encode = (text: string) => new TextEncoder().encode(text);
   const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
   const raw = (node: XmlElement) => decode(documentPart.subarray(node.start, node.end));
@@ -4697,10 +4651,7 @@ function splitParagraph(documentPart: Uint8Array, command: SplitParagraphCommand
     if (offset <= command.start) return [raw(node), ''];
     if (from >= end) return ['', raw(node)];
     if (!rangeRunCanSplit(node))
-      throw new OfficeError(
-        'operationUnsupported',
-        'Word run cannot be split without losing native content.'
-      );
+      throw new OfficeError('operationUnsupported', 'Word run 无法在不丢失原生内容的情况下拆分。');
     const runProps = child(node, 'rPr');
     const fragment = (text: string) =>
       text
@@ -4863,7 +4814,7 @@ function applyDeleteParagraph(documentPart: Uint8Array, blockId: string): Uint8A
     parent.localName === 'tc' &&
     directChildren(parent, WORD, 'p').length <= 1
   )
-    throw new OfficeError('operationInvalid', 'Word table cell must retain a paragraph.');
+    throw new OfficeError('operationInvalid', 'Word 表格单元格必须保留一个段落。');
   return applyBytePatches(documentPart, [
     { start: paragraph.start, end: paragraph.end, bytes: new Uint8Array() }
   ]);
@@ -4879,7 +4830,7 @@ function applyInsertions(
 ): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const afterBlockId = commands[0]!.afterBlockId ?? '';
   const previous = lastAfter.get(afterBlockId);
@@ -4892,8 +4843,7 @@ function applyInsertions(
           (table) => table.start < target.start && table.end > target.end
         )
       : target;
-  if (targetId && !anchor)
-    throw new OfficeError('targetMissing', `Word paragraph ${targetId} is missing.`);
+  if (targetId && !anchor) throw new OfficeError('targetMissing', `缺少 Word 段落 ${targetId}。`);
   const parent = anchor ? parentOf(body, anchor)! : body;
   const following =
     anchor &&
@@ -4928,8 +4878,7 @@ function applyInsertions(
         markup.push(insertedParagraph('', '', nextId(), prefix));
       continue;
     }
-    if (parent !== body)
-      throw new OfficeError('operationInvalid', 'Word tables must be inserted in the body.');
+    if (parent !== body) throw new OfficeError('operationInvalid', 'Word 表格必须插入到正文中。');
     design ??= wordDraftDesign(archive);
     const geometry = pageLayout(body);
     const available =
@@ -4969,15 +4918,15 @@ function applyInsertions(
 function applyCaption(documentPart: Uint8Array, command: InsertCaptionCommand): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
   const afterBlockId = command.afterBlockId ?? '';
   const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
   if (afterBlockId && !anchor)
-    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+    throw new OfficeError('targetMissing', `缺少 Word 段落 ${afterBlockId}。`);
   if (anchor && parentOf(body, anchor) !== body)
-    throw new OfficeError('operationInvalid', 'Word captions must be inserted in the body.');
+    throw new OfficeError('operationInvalid', 'Word 题注必须插入到正文中。');
   const prefix = body.prefix;
   const label = command.label.trim();
   // Count only paragraphs that are actually captions of this label: the text
@@ -5020,7 +4969,7 @@ function pageAttributePatches(
 function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const original = pageLayout(body);
   const layout = command.pageLayout;
   let width =
@@ -5056,7 +5005,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     right: Math.round(margins.right * 20)
   };
   if (mTwips.left + mTwips.right >= wTwips - 720 || mTwips.top + mTwips.bottom >= hTwips - 720)
-    throw new OfficeError('operationInvalid', 'Word page margins leave too little content area.');
+    throw new OfficeError('operationInvalid', 'Word 页边距留下的内容区域过小。');
   const sizeValues = {
     w: String(wTwips),
     h: String(hTwips),
@@ -5166,8 +5115,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     documentPart[section.openEnd - 2] !== 47
   ) {
     const existing = directChildren(section, WORD, 'pgNumType');
-    if (existing.length > 1)
-      throw new OfficeError('packageInvalid', 'Word section has multiple page number types.');
+    if (existing.length > 1) throw new OfficeError('packageInvalid', 'Word 节包含多个页码类型。');
     const current = existing[0];
     if (current) {
       // Preserve the attribute the command did not set (format or start).
@@ -5185,8 +5133,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   }
   if (layout.pageBorder !== undefined && documentPart[section.openEnd - 2] !== 47) {
     const borders = directChildren(section, WORD, 'pgBorders');
-    if (borders.length > 1)
-      throw new OfficeError('packageInvalid', 'Word section has multiple page borders.');
+    if (borders.length > 1) throw new OfficeError('packageInvalid', 'Word 节包含多个页面边框。');
     const current = borders[0];
     if (layout.pageBorder === 'none') {
       if (current) patches.push({ start: current.start, end: current.end, bytes: encode('') });
@@ -5268,8 +5215,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   }
   if (layout.lineNumbers !== undefined && documentPart[section.openEnd - 2] !== 47) {
     const existing = directChildren(section, WORD, 'lnNumType');
-    if (existing.length > 1)
-      throw new OfficeError('packageInvalid', 'Word section has multiple line numbering settings.');
+    if (existing.length > 1) throw new OfficeError('packageInvalid', 'Word 节包含多个行号设置。');
     const current = existing[0];
     if (layout.lineNumbers === false) {
       if (current) patches.push({ start: current.start, end: current.end, bytes: encode('') });
@@ -5284,7 +5230,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   if (layout.pageVerticalAlign !== undefined && documentPart[section.openEnd - 2] !== 47) {
     const existing = directChildren(section, WORD, 'vAlign');
     if (existing.length > 1)
-      throw new OfficeError('packageInvalid', 'Word section has multiple vertical alignments.');
+      throw new OfficeError('packageInvalid', 'Word 节包含多个垂直对齐方式。');
     const current = existing[0];
     if (layout.pageVerticalAlign === 'top') {
       // `top` is the default; drop the element so the section stays clean.
@@ -5314,24 +5260,18 @@ function applySectionBreak(
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
   if (wordText(paragraph) !== command.expectedText)
-    throw new OfficeError(
-      'textPreconditionFailed',
-      'Word section break selection no longer matches its paragraph.'
-    );
+    throw new OfficeError('textPreconditionFailed', 'Word 分节符选择不再匹配其段落。');
   // A `sectPr` inside a paragraph is only meaningful for a body-level
   // paragraph. A table cell, content control or text box cannot carry one, so
   // reject those rather than writing a section Word cannot read.
   if (parentOf(body, paragraph) !== body)
     throw new OfficeError(
       'operationUnsupported',
-      'Word section breaks must be applied to a body paragraph, not inside a table, content control or text box.'
+      'Word 分节符必须应用于正文段落，不能位于表格、内容控件或文本框内。'
     );
   const props = child(paragraph, 'pPr');
   if (props && child(props, 'sectPr'))
-    throw new OfficeError(
-      'operationUnsupported',
-      'Word paragraph already ends a section; choose a later paragraph.'
-    );
+    throw new OfficeError('operationUnsupported', 'Word 段落已结束一个节；请选择后面的段落。');
   const prefix = body.prefix;
   const name = (local: string): string => xmlName(prefix, local);
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
@@ -5490,16 +5430,15 @@ function applyPageField(
   const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
   const { paragraph } = paragraphById(documentPart, command.blockId);
   if (!editableParagraph(paragraph))
-    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+    throw new OfficeError('unsupportedFeature', '段落包含域、链接或嵌入对象。');
   const chars = [...wordText(paragraph)];
   if (chars.join('') !== command.expectedText)
     throw new OfficeError(
       'operationInvalid',
-      'Word page field position no longer matches expectedText. Inspect the exact paragraph first.'
+      'Word 页码域位置不再与 expectedText 匹配。请先检查确切的段落。'
     );
   const at = command.at ?? chars.length;
-  if (at > chars.length)
-    throw new OfficeError('operationInvalid', 'Word page field position exceeds its paragraph.');
+  if (at > chars.length) throw new OfficeError('operationInvalid', 'Word 页码域位置超出其段落。');
   let offset = 0;
   for (const node of paragraph.children) {
     if (node.kind !== 'element' || node.ns !== WORD || node.localName !== 'r') continue;
@@ -5508,10 +5447,7 @@ function applyPageField(
     offset = from + runChars.length;
     if (at < from || at > offset) continue;
     if (!rangeRunCanSplit(node))
-      throw new OfficeError(
-        'operationUnsupported',
-        'The page field position splits a picture or unsupported run content.'
-      );
+      throw new OfficeError('operationUnsupported', '页码域位置拆分了图片或不支持的 run 内容。');
     const open = decode(documentPart.subarray(node.start, node.openEnd));
     const close = decode(documentPart.subarray(node.closeStart, node.end));
     const props = directChildren(node, WORD, 'rPr')[0];
@@ -5610,16 +5546,16 @@ function removeDefaultPageNumber(
 ) {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const reference = finalDefaultStoryReference(body, target);
   const parts: Record<string, Uint8Array> = {};
   if (!reference) return { document: documentPart, parts };
   const part = relatedWordPart(archive, attr(reference, 'id', WORD_REL) ?? '');
-  if (!part) throw new OfficeError('packageInvalid', 'Word header/footer relationship is missing.');
+  if (!part) throw new OfficeError('packageInvalid', '缺少 Word 页眉/页脚关系。');
   const content = archive.part(part);
   const story = parseXml(content);
   if (story.ns !== WORD || story.localName !== (target === 'header' ? 'hdr' : 'ftr'))
-    throw new OfficeError('packageInvalid', 'Word header/footer root is invalid.');
+    throw new OfficeError('packageInvalid', 'Word 页眉/页脚根元素无效。');
   let nodes = pageFieldNodes(story);
   const removed = new Set(nodes);
   const hasOtherContent = (node: XmlElement): boolean => {
@@ -5682,7 +5618,7 @@ function applyStoryParagraph(
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const prefix = body.prefix;
   const name = (local: string): string => xmlName(prefix, local);
   // Attribute qualifier: a document using the default Word namespace has an
@@ -5693,12 +5629,11 @@ function applyStoryParagraph(
   const existing = finalDefaultStoryReference(body, target);
   if (existing) {
     const part = relatedWordPart(archive, attr(existing, 'id', WORD_REL) ?? '');
-    if (!part)
-      throw new OfficeError('packageInvalid', 'Word header/footer relationship is missing.');
+    if (!part) throw new OfficeError('packageInvalid', '缺少 Word 页眉/页脚关系。');
     const content = archive.part(part);
     const story = parseXml(content);
     if (story.ns !== WORD || story.localName !== (target === 'header' ? 'hdr' : 'ftr'))
-      throw new OfficeError('packageInvalid', 'Word header/footer root is invalid.');
+      throw new OfficeError('packageInvalid', 'Word 页眉/页脚根元素无效。');
     if (insert.alreadyPresent(part)) return { document: documentPart, parts: {} };
     return {
       document: documentPart,
@@ -5767,7 +5702,7 @@ function applyStoryParagraph(
   // Register the part in [Content_Types].xml and the document relationships.
   const types = parseXml(archive.part('[Content_Types].xml'));
   if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
-    throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
+    throw new OfficeError('packageInvalid', 'Word 内容类型根元素无效。');
   const hasOverride = directChildren(types, CONTENT_TYPES, 'Override').some(
     (override) => attr(override, 'PartName') === `/${partName}`
   );
@@ -5842,7 +5777,7 @@ function applyInsertNote(
   const kind = command.type === 'insertFootnote' ? 'footnote' : 'endnote';
   const { paragraph } = paragraphById(documentPart, command.blockId);
   if (!editableParagraph(paragraph))
-    throw new OfficeError('unsupportedFeature', 'Paragraph has protected fields or objects.');
+    throw new OfficeError('unsupportedFeature', '段落包含受保护的域或对象。');
   const partName = notePartName(kind);
   // Read or initialize the note part.
   const existing = archive.has(partName) ? new TextDecoder().decode(archive.part(partName)) : '';
@@ -5886,7 +5821,7 @@ function applyInsertNote(
   if (!existing) {
     const types = parseXml(archive.part('[Content_Types].xml'));
     if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
-      throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
+      throw new OfficeError('packageInvalid', 'Word 内容类型根元素无效。');
     const contentType = kind === 'footnote' ? FOOTNOTE_CONTENT_TYPE : ENDNOTE_CONTENT_TYPE;
     const hasOverride = directChildren(types, CONTENT_TYPES, 'Override').some(
       (override) => attr(override, 'PartName') === `/${partName}`
@@ -6593,10 +6528,10 @@ function paragraphById(
 ): { root: XmlElement; paragraph: XmlElement; body: XmlElement } {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const paragraph = [...ids.entries()].find(([, id]) => id === blockId)?.[0];
-  if (!paragraph) throw new OfficeError('targetMissing', `Word paragraph ${blockId} is missing.`);
+  if (!paragraph) throw new OfficeError('targetMissing', `缺少 Word 段落 ${blockId}。`);
   return { root, paragraph, body };
 }
 
@@ -6657,7 +6592,7 @@ function applyWholeRunStyle(
 ): Uint8Array {
   const { root, paragraph } = paragraphById(documentPart, blockId);
   if (!editableParagraph(paragraph))
-    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+    throw new OfficeError('unsupportedFeature', '段落包含域、链接或嵌入对象。');
   const properties = runStyleProperties(fields);
   const runs = wordParagraphRuns(paragraph);
   if (fields.clearFormatting) {
@@ -6721,10 +6656,7 @@ function applyRuby(documentPart: Uint8Array, command: SetRubyCommand): Uint8Arra
   if (command.rubyText === null) return applyRemoveRuby(documentPart, command);
   const { root, paragraph } = paragraphById(documentPart, command.blockId);
   if (!editableParagraph(paragraph))
-    throw new OfficeError(
-      'operationUnsupported',
-      'Paragraph has fields, links, embedded objects or an existing phonetic guide.'
-    );
+    throw new OfficeError('operationUnsupported', '段落包含域、链接、嵌入对象或已有拼音指南。');
   const value = wordText(paragraph);
   const scalars = [...value];
   const start = command.start;
@@ -6735,10 +6667,9 @@ function applyRuby(documentPart: Uint8Array, command: SetRubyCommand): Uint8Arra
   )
     throw new OfficeError(
       'operationInvalid',
-      'Word phonetic range does not match expectedText. Inspect the exact range before applying.'
+      'Word 拼音范围与 expectedText 不匹配。应用前请检查确切范围。'
     );
-  if (end > scalars.length)
-    throw new OfficeError('operationInvalid', 'Word phonetic range exceeds its paragraph.');
+  if (end > scalars.length) throw new OfficeError('operationInvalid', 'Word 拼音范围超出其段落。');
   const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
   const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
   const attributes = resolveWordAttrPrefix(xmlAncestors(root, paragraph));
@@ -6762,7 +6693,7 @@ function applyRuby(documentPart: Uint8Array, command: SetRubyCommand): Uint8Arra
   if (!target)
     throw new OfficeError(
       'unsupportedFeature',
-      'Word phonetic guides must cover exactly one run; select a range inside a single text run.'
+      'Word 拼音指南必须恰好覆盖一个 run；请在单个文本 run 内选择范围。'
     );
   // Keep the run's own properties; rubyBase wraps the original run verbatim.
   const original = decode(documentPart.subarray(target.start, target.end));
@@ -6793,13 +6724,9 @@ function applyRemoveRuby(documentPart: Uint8Array, command: SetRubyCommand): Uin
   const guide = paragraphRuby(paragraph).find(
     ({ start, baseText }) => start === command.start && [...baseText].length === command.count
   );
-  if (!guide)
-    throw new OfficeError(
-      'targetMissing',
-      'Word phonetic guide does not cover the requested range.'
-    );
+  if (!guide) throw new OfficeError('targetMissing', 'Word 拼音指南未覆盖请求的范围。');
   if (command.expectedText !== undefined && guide.baseText !== command.expectedText)
-    throw new OfficeError('operationInvalid', 'Word phonetic range does not match expectedText.');
+    throw new OfficeError('operationInvalid', 'Word 拼音范围与 expectedText 不匹配。');
   const { node, parent, base } = guide;
   const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
   const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -6839,7 +6766,7 @@ function applyRemoveRuby(documentPart: Uint8Array, command: SetRubyCommand): Uin
 function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand): Uint8Array {
   const { root, paragraph } = paragraphById(documentPart, command.blockId);
   if (!editableParagraph(paragraph))
-    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+    throw new OfficeError('unsupportedFeature', '段落包含域、链接或嵌入对象。');
   const value = wordText(paragraph);
   const scalars = [...value];
   const start = command.start!;
@@ -6850,17 +6777,16 @@ function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand):
   )
     throw new OfficeError(
       'operationInvalid',
-      'Word formatting range does not match expectedText. Inspect the exact range; for a whole paragraph omit start, count and expectedText.'
+      'Word 格式设置范围与 expectedText 不匹配。请检查确切范围；整段设置时请省略 start、count 和 expectedText。'
     );
-  if (end > scalars.length)
-    throw new OfficeError('operationInvalid', 'Word run range exceeds its paragraph.');
+  if (end > scalars.length) throw new OfficeError('operationInvalid', 'Word run 范围超出其段落。');
   const codeUnitStart = scalars.slice(0, start).join('').length;
   const codeUnitEnd = scalars.slice(0, end).join('').length;
   const boundaries = new Set<number>([0, value.length]);
   for (const segment of new Intl.Segmenter('und', { granularity: 'grapheme' }).segment(value))
     boundaries.add(segment.index);
   if (!boundaries.has(codeUnitStart) || !boundaries.has(codeUnitEnd))
-    throw new OfficeError('unsupportedFeature', 'Word run range splits a grapheme.');
+    throw new OfficeError('unsupportedFeature', 'Word run 范围分割了一个 grapheme。');
   const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
   const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
   const properties = runStyleProperties(command);
@@ -6908,10 +6834,7 @@ function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand):
         : [];
     if (localPatches && localPatches.length === 0) continue;
     if (!rangeRunCanSplit(run))
-      throw new OfficeError(
-        'unsupportedFeature',
-        'Word run has content that cannot be split safely.'
-      );
+      throw new OfficeError('unsupportedFeature', 'Word run 包含无法安全拆分的内容。');
     const propsText = originalProps
       ? decode(documentPart.subarray(originalProps.start, originalProps.end))
       : '';
@@ -6948,7 +6871,7 @@ function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand):
       fragment(runScalars.slice(to).join(''), propsText);
     patches.push({ start: run.start, end: run.end, bytes: encode(replacement) });
   }
-  if (!matched) throw new OfficeError('operationInvalid', 'Word run range has no editable text.');
+  if (!matched) throw new OfficeError('operationInvalid', 'Word run 范围没有可编辑文本。');
   return patches.length ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
@@ -6970,7 +6893,7 @@ function applyParagraphList(
 ): { document: Uint8Array; parts: Record<string, Uint8Array> } {
   const { root, paragraph } = paragraphById(documentPart, command.blockId);
   if (!editableParagraph(paragraph))
-    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+    throw new OfficeError('unsupportedFeature', '段落包含域、链接或嵌入对象。');
   let document = documentPart;
   const parts: Record<string, Uint8Array> = {};
   let properties: WordProperty[];
@@ -7018,7 +6941,7 @@ function applyParagraphList(
 function applyTodo(documentPart: Uint8Array, command: SetTodoCommand): Uint8Array {
   const { paragraph } = paragraphById(documentPart, command.blockId);
   if (!editableParagraph(paragraph))
-    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+    throw new OfficeError('unsupportedFeature', '段落包含域、链接或嵌入对象。');
   const controls = directChildren(paragraph, WORD, 'sdt').filter(isCheckboxControl);
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   if (!command.present)
@@ -7081,7 +7004,7 @@ function applyParagraphFormatting(
 ): Uint8Array {
   const { root, paragraph } = paragraphById(documentPart, command.blockId);
   if (!editableParagraph(paragraph))
-    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+    throw new OfficeError('unsupportedFeature', '段落包含域、链接或嵌入对象。');
   const properties = paragraphStyleProperties(command);
   const patches = propertyContainerPatches(
     documentPart,
@@ -7127,10 +7050,9 @@ function applyDocumentBackground(
 ): Uint8Array {
   const root = parseXml(documentPart);
   if (root.ns !== WORD || root.localName !== 'document')
-    throw new OfficeError('packageInvalid', 'Word document root is invalid.');
+    throw new OfficeError('packageInvalid', 'Word 文档根元素无效。');
   const existing = directChildren(root, WORD, 'background');
-  if (existing.length > 1)
-    throw new OfficeError('packageInvalid', 'Word document has multiple backgrounds.');
+  if (existing.length > 1) throw new OfficeError('packageInvalid', 'Word 文档包含多个背景。');
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const current = existing[0];
   if (command.color === 'none') {
@@ -7158,7 +7080,7 @@ function applyDocumentBackground(
     root.attrs
       .find((item) => item.rawName.startsWith('xmlns:') && item.value === WORD)
       ?.rawName.slice(6);
-  if (!prefix) throw new OfficeError('packageInvalid', 'Word namespace prefix is missing.');
+  if (!prefix) throw new OfficeError('packageInvalid', '缺少 Word 命名空间前缀。');
   const body = child(root, 'body');
   const offset = body ? body.start : root.openEnd;
   const markup = `<${prefix}:background ${prefix}:color="${color}"/>`;
@@ -7174,7 +7096,7 @@ function applyTableCellStyle(
   if (!cell || cell.ns !== WORD || cell.localName !== 'tc')
     throw new OfficeError(
       'operationUnsupported',
-      'Table cell style requires a paragraph directly inside a Word table cell.'
+      '表格单元格样式需要一个直接位于 Word 表格单元格内的段落。'
     );
   const properties: WordProperty[] = [];
   if (command.background !== undefined) {
@@ -7293,10 +7215,7 @@ function applyTableShading(documentPart: Uint8Array, command: SetTableShadingCom
     }
   }
   if (!table)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Table shading requires a paragraph inside a Word table.'
-    );
+    throw new OfficeError('operationUnsupported', '表格底纹需要一个位于 Word 表格内的段落。');
   const properties: WordProperty[] =
     command.background === 'none'
       ? [{ localName: 'shd', remove: true }]
@@ -7327,10 +7246,7 @@ function applyTableAutofit(documentPart: Uint8Array, command: SetTableAutofitCom
     }
   }
   if (!table)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Table autofit requires a paragraph inside a Word table.'
-    );
+    throw new OfficeError('operationUnsupported', '表格自动调整需要一个位于 Word 表格内的段落。');
   const properties: WordProperty[] = [
     { localName: 'tblLayout', values: { type: command.autofit ? 'autofit' : 'fixed' } }
   ];
@@ -7362,17 +7278,11 @@ function applyDistributeTableColumns(
     }
   }
   if (!table)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Column distribution requires a paragraph inside a Word table.'
-    );
+    throw new OfficeError('operationUnsupported', '列宽分配需要一个位于 Word 表格内的段落。');
   const grid = child(table, 'tblGrid');
   const gridCols = grid ? directChildren(grid, WORD, 'gridCol') : [];
   if (gridCols.length === 0)
-    throw new OfficeError(
-      'operationUnsupported',
-      'The table has no column grid to distribute; set a table width first.'
-    );
+    throw new OfficeError('operationUnsupported', '表格没有可分配的列网格；请先设置表格宽度。');
   const widths = gridCols.map((col) => Number(attribute(col, 'w')));
   const valid = widths.every((width) => Number.isFinite(width) && width > 0);
   const props = child(table, 'tblPr');
@@ -7383,10 +7293,7 @@ function applyDistributeTableColumns(
       ? tblWidth
       : NaN;
   if (!Number.isFinite(total) || total <= 0)
-    throw new OfficeError(
-      'operationUnsupported',
-      'The table has no usable width to distribute across its columns.'
-    );
+    throw new OfficeError('operationUnsupported', '表格没有可用于分配到各列的有效宽度。');
   const count = gridCols.length;
   const even = Math.floor(total / count);
   const share = Array.from({ length: count }, () => even);
@@ -7443,10 +7350,7 @@ function applyTableLayout(documentPart: Uint8Array, command: SetTableLayoutComma
     }
   }
   if (!table)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Table layout requires a paragraph inside a Word table.'
-    );
+    throw new OfficeError('operationUnsupported', '表格布局需要一个位于 Word 表格内的段落。');
   const properties: WordProperty[] = [];
   if (command.align !== undefined)
     properties.push({ localName: 'jc', values: { val: command.align } });
@@ -7482,10 +7386,7 @@ function applyTableBorders(documentPart: Uint8Array, command: SetTableBordersCom
     }
   }
   if (!table)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Table borders require a paragraph inside a Word table.'
-    );
+    throw new OfficeError('operationUnsupported', '表格边框需要一个位于 Word 表格内的段落。');
   if (command.border === 'none') {
     const patches = propertyContainerPatches(
       documentPart,
@@ -7541,10 +7442,7 @@ function applyTableWidth(documentPart: Uint8Array, command: SetTableWidthCommand
     }
   }
   if (!table)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Table width requires a paragraph inside a Word table.'
-    );
+    throw new OfficeError('operationUnsupported', '表格宽度需要一个位于 Word 表格内的段落。');
   // OOXML stores a percentage as fiftieths of a percent (5000 = 100%).
   const values =
     command.widthPt !== undefined
@@ -7581,10 +7479,7 @@ function applyTableDefaultCellMargin(
     }
   }
   if (!table)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Table cell margin requires a paragraph inside a Word table.'
-    );
+    throw new OfficeError('operationUnsupported', '表格单元格边距需要一个位于 Word 表格内的段落。');
   const children: WordProperty[] = [];
   for (const [key, edge] of [
     ['topPt', 'top'],
@@ -7630,10 +7525,7 @@ function applyTableColumnWidth(
     }
   }
   if (!table)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Table column width requires a paragraph inside a Word table.'
-    );
+    throw new OfficeError('operationUnsupported', '表格列宽需要一个位于 Word 表格内的段落。');
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const twips = String(Math.round(command.widthPt * 20));
   const grid = child(table, 'tblGrid');
@@ -7646,7 +7538,7 @@ function applyTableColumnWidth(
       0
     );
     if (command.column >= columnCount)
-      throw new OfficeError('operationInvalid', 'Word table column is invalid.');
+      throw new OfficeError('operationInvalid', 'Word 表格列无效。');
     const prefix = table.prefix || 'w';
     const name = (local: string): string => xmlName(prefix, local);
     const cols = Array.from({ length: columnCount }, (_, index) =>
@@ -7659,7 +7551,7 @@ function applyTableColumnWidth(
   }
   const columns = directChildren(grid, WORD, 'gridCol');
   const column = columns[command.column];
-  if (!column) throw new OfficeError('operationInvalid', 'Word table column is invalid.');
+  if (!column) throw new OfficeError('operationInvalid', 'Word 表格列无效。');
   const width = column.attrs.find((item) => item.ns === WORD && item.localName === 'w');
   if (width)
     return applyBytePatches(documentPart, [
@@ -7686,10 +7578,7 @@ function applyDeleteTable(documentPart: Uint8Array, command: DeleteTableCommand)
     }
   }
   if (!table)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Table deletion requires a paragraph inside a Word table.'
-    );
+    throw new OfficeError('operationUnsupported', '删除表格需要一个位于 Word 表格内的段落。');
   // A table directly inside another cell must leave a paragraph behind, so only
   // delete it when the cell holds more than this one table.
   const parent = parentOf(root, table);
@@ -7703,7 +7592,7 @@ function applyDeleteTable(documentPart: Uint8Array, command: DeleteTableCommand)
     if (siblings.length <= 1)
       throw new OfficeError(
         'operationInvalid',
-        'Word cell must keep a paragraph; the nested table cannot be the only content.'
+        'Word 单元格必须保留一个段落；嵌套表格不能是唯一内容。'
       );
   }
   return applyBytePatches(documentPart, [
@@ -7745,7 +7634,7 @@ function applyTableRowStyle(
   )
     throw new OfficeError(
       'operationUnsupported',
-      'Table row style requires a paragraph directly inside a Word table cell.'
+      '表格行样式需要一个直接位于 Word 表格单元格内的段落。'
     );
   const properties: WordProperty[] = [];
   for (const [key, name] of [
@@ -7803,12 +7692,9 @@ function applyTableStructure(
     }
   }
   if (!table)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Table structure edits require a paragraph inside a Word table.'
-    );
+    throw new OfficeError('operationUnsupported', '编辑表格结构需要一个位于 Word 表格内的段落。');
   const grid = child(table, 'tblGrid');
-  if (!grid) throw new OfficeError('unsupportedFeature', 'Word table has no column grid.');
+  if (!grid) throw new OfficeError('unsupportedFeature', 'Word 表格没有列网格。');
   const gridCols = directChildren(grid, WORD, 'gridCol');
   const rows = directChildren(table, WORD, 'tr');
   const cellsOf = rows.map((row) => directChildren(row, WORD, 'tc'));
@@ -7826,7 +7712,7 @@ function applyTableStructure(
   )
     throw new OfficeError(
       'unsupportedFeature',
-      'Word table has merged or irregular cells; row/column edits need a regular grid.'
+      'Word 表格包含合并或不规则单元格；行/列编辑需要规则的网格。'
     );
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const prefix = table.prefix;
@@ -7839,7 +7725,7 @@ function applyTableStructure(
   const widthAt = (index: number): number =>
     widths[index] && Number.isFinite(widths[index]) ? widths[index]! : fallbackWidth;
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const allocate = paragraphIdAllocator(paragraphIDs(root, body, documentPart));
   const emptyCell = (width: number): string =>
     `<${name('tc')}><${name('tcPr')}><${name('tcW')} w:w="${width}" w:type="dxa"/></${name('tcPr')}>` +
@@ -7848,7 +7734,7 @@ function applyTableStructure(
   if (command.type === 'insertTableRow') {
     const at = command.atRow ?? rows.length;
     if (!Number.isInteger(at) || at < 0 || at > rows.length)
-      throw new OfficeError('operationInvalid', 'Word table row position is invalid.');
+      throw new OfficeError('operationInvalid', 'Word 表格行位置无效。');
     const markup =
       `<${name('tr')}>` +
       gridCols.map((_, column) => emptyCell(widthAt(column))).join('') +
@@ -7858,9 +7744,8 @@ function applyTableStructure(
   }
   if (command.type === 'deleteTableRow') {
     const row = rows[command.row];
-    if (!row) throw new OfficeError('operationInvalid', 'Word table row is invalid.');
-    if (rows.length <= 1)
-      throw new OfficeError('operationInvalid', 'Word table must retain a row.');
+    if (!row) throw new OfficeError('operationInvalid', 'Word 表格行无效。');
+    if (rows.length <= 1) throw new OfficeError('operationInvalid', 'Word 表格必须保留一行。');
     return applyBytePatches(documentPart, [
       { start: row.start, end: row.end, bytes: new Uint8Array() }
     ]);
@@ -7870,7 +7755,7 @@ function applyTableStructure(
   if (command.type === 'insertTableColumn') {
     const at = command.atColumn ?? gridCols.length;
     if (!Number.isInteger(at) || at < 0 || at > gridCols.length)
-      throw new OfficeError('operationInvalid', 'Word table column position is invalid.');
+      throw new OfficeError('operationInvalid', 'Word 表格列位置无效。');
     const gridOffset = at < gridCols.length ? gridCols[at]!.start : grid.closeStart;
     const patches = [
       {
@@ -7887,9 +7772,8 @@ function applyTableStructure(
     return applyBytePatches(documentPart, patches);
   }
   const column = gridCols[command.column];
-  if (!column) throw new OfficeError('operationInvalid', 'Word table column is invalid.');
-  if (gridCols.length <= 1)
-    throw new OfficeError('operationInvalid', 'Word table must retain a column.');
+  if (!column) throw new OfficeError('operationInvalid', 'Word 表格列无效。');
+  if (gridCols.length <= 1) throw new OfficeError('operationInvalid', 'Word 表格必须保留一列。');
   return applyBytePatches(documentPart, [
     { start: column.start, end: column.end, bytes: new Uint8Array() },
     ...rows.map((row, rowIndex) => {
@@ -7913,10 +7797,7 @@ function applySplitTable(documentPart: Uint8Array, command: SplitTableCommand): 
     }
   }
   if (!row)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Table split requires a paragraph inside a Word table row.'
-    );
+    throw new OfficeError('operationUnsupported', '拆分表格需要一个位于 Word 表格行内的段落。');
   let table: XmlElement | undefined;
   for (let node = parentOf(root, row); node; node = parentOf(root, node)) {
     if (node.ns === WORD && node.localName === 'tbl') {
@@ -7924,16 +7805,12 @@ function applySplitTable(documentPart: Uint8Array, command: SplitTableCommand): 
       break;
     }
   }
-  if (!table) throw new OfficeError('operationUnsupported', 'Table split requires a Word table.');
+  if (!table) throw new OfficeError('operationUnsupported', '拆分表格需要一个 Word 表格。');
   const rows = directChildren(table, WORD, 'tr');
   const index = rows.indexOf(row);
-  if (index < 0)
-    throw new OfficeError('operationInvalid', 'The split row does not belong to its table.');
+  if (index < 0) throw new OfficeError('operationInvalid', '要拆分的行不属于其表格。');
   if (index === 0)
-    throw new OfficeError(
-      'operationInvalid',
-      'The table cannot split before its first row; choose a later row.'
-    );
+    throw new OfficeError('operationInvalid', '表格不能在首行之前拆分；请选择后面的行。');
   const source = new TextDecoder('utf-8', { fatal: true }).decode(documentPart);
   const markup = (element: XmlElement): string => source.slice(element.start, element.end);
   const openTag = (element: XmlElement): string => source.slice(element.start, element.openEnd);
@@ -7972,10 +7849,7 @@ function applyTableStyle(
     }
   }
   if (!table)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Table style requires a paragraph inside a Word table.'
-    );
+    throw new OfficeError('operationUnsupported', '表格样式需要一个位于 Word 表格内的段落。');
   if (command.styleId !== '') {
     const part = stylePart(archive);
     const styles = part ? directChildren(parseXml(archive.part(part)), WORD, 'style') : [];
@@ -7984,10 +7858,7 @@ function applyTableStyle(
         attribute(style, 'type') === 'table' && attribute(style, 'styleId') === command.styleId
     );
     if (!declared)
-      throw new OfficeError(
-        'operationInvalid',
-        `Word table style ${command.styleId} is not declared in this document.`
-      );
+      throw new OfficeError('operationInvalid', `本文档未声明 Word 表格样式 ${command.styleId}。`);
   }
   const properties: WordProperty[] =
     command.styleId === ''
@@ -8015,12 +7886,11 @@ function applyConvertTableToText(
 ): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
   const paragraph = named.get(command.blockId);
-  if (!paragraph)
-    throw new OfficeError('targetMissing', `Word paragraph ${command.blockId} is missing.`);
+  if (!paragraph) throw new OfficeError('targetMissing', `缺少 Word 段落 ${command.blockId}。`);
   let table: XmlElement | undefined;
   for (let node = parentOf(root, paragraph); node; node = parentOf(root, node)) {
     if (node.ns === WORD && node.localName === 'tbl') {
@@ -8029,15 +7899,9 @@ function applyConvertTableToText(
     }
   }
   if (!table)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Table-to-text requires a paragraph inside a Word table.'
-    );
+    throw new OfficeError('operationUnsupported', '表格转文本需要一个位于 Word 表格内的段落。');
   if (parentOf(body, table) !== body)
-    throw new OfficeError(
-      'operationUnsupported',
-      'Only a body-level table can be converted to text.'
-    );
+    throw new OfficeError('operationUnsupported', '只有正文级别的表格才能转换为文本。');
   const separator = command.separator ?? 'tab';
   const separatorChar = separator === 'comma' ? ',' : '\t';
   const allocate = paragraphIdAllocator(ids);
@@ -8052,13 +7916,10 @@ function applyConvertTableToText(
       if (props && (child(props, 'gridSpan') || child(props, 'vMerge') || child(props, 'hMerge')))
         throw new OfficeError(
           'operationUnsupported',
-          'A table with merged cells cannot be converted to text without losing the merge.'
+          '包含合并单元格的表格无法在不丢失合并的情况下转换为文本。'
         );
       if (directChildren(cell, WORD, 'tbl').length)
-        throw new OfficeError(
-          'operationUnsupported',
-          'A table that contains a nested table cannot be converted to text.'
-        );
+        throw new OfficeError('operationUnsupported', '包含嵌套表格的表格无法转换为文本。');
       const cellParagraphs = directChildren(cell, WORD, 'p');
       // Only plain text survives; a cell with images, fields or several
       // paragraphs would be reduced unpredictably, so refuse it.
@@ -8084,7 +7945,7 @@ function applyConvertTableToText(
       )
         throw new OfficeError(
           'operationUnsupported',
-          'Each table cell must hold exactly one plain paragraph to convert to text.'
+          '每个表格单元格必须恰好包含一个纯段落才能转换为文本。'
         );
       rowTexts.push(wordText(cellParagraphs[0]!));
     }
@@ -8122,10 +7983,7 @@ function validateWordTableRows(rows: unknown[]): asserts rows is string[][] {
         row.some((value) => typeof value !== 'string' || !validWordText(value))
     )
   )
-    throw new OfficeError(
-      'operationInvalid',
-      'Word table rows must be a nonempty rectangular array of string cells.'
-    );
+    throw new OfficeError('operationInvalid', 'Word 表格行必须是非空的矩形字符串单元格数组。');
   assertDocumentResources(rows.length * columns * 256, 'Word 表格创建');
 }
 
@@ -8139,7 +7997,7 @@ interface WordComposePlan {
 
 function parseWordComposePlan(raw: unknown): WordComposePlan {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
-    throw new OfficeError('operationInvalid', 'Word compose plan is invalid.');
+    throw new OfficeError('operationInvalid', 'Word compose 计划无效。');
   const plan = raw as Record<string, unknown>;
   assertOfficeControlBudget(raw);
   if (
@@ -8154,10 +8012,7 @@ function parseWordComposePlan(raw: unknown): WordComposePlan {
     !Array.isArray(plan['blocks']) ||
     plan['blocks'].length < 1
   )
-    throw new OfficeError(
-      'operationInvalid',
-      'Word compose plan requires a bounded title and blocks.'
-    );
+    throw new OfficeError('operationInvalid', 'Word compose 计划需要长度受限的标题和块。');
   let pageLayout: PageLayoutCommand['pageLayout'] | undefined;
   if (plan['pageLayout'] !== undefined)
     pageLayout = (
@@ -8168,7 +8023,7 @@ function parseWordComposePlan(raw: unknown): WordComposePlan {
   const blocks: WordComposePlan['blocks'] = [];
   for (const rawBlock of plan['blocks']) {
     if (typeof rawBlock !== 'object' || rawBlock === null || Array.isArray(rawBlock))
-      throw new OfficeError('operationInvalid', 'Word compose block is invalid.');
+      throw new OfficeError('operationInvalid', 'Word compose 块无效。');
     const block = rawBlock as Record<string, unknown>;
     if (block['type'] === 'paragraph') {
       if (
@@ -8193,7 +8048,7 @@ function parseWordComposePlan(raw: unknown): WordComposePlan {
             block['fontSizePt'] > 400 ||
             !Number.isInteger(block['fontSizePt'] * 2)))
       )
-        throw new OfficeError('operationInvalid', 'Word compose paragraph is invalid.');
+        throw new OfficeError('operationInvalid', 'Word compose 段落无效。');
       const text = (block['text'] as string | undefined) ?? '';
       blocks.push({
         type: 'paragraph',
@@ -8212,11 +8067,11 @@ function parseWordComposePlan(raw: unknown): WordComposePlan {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word compose table accepts only type and rows: {type:"table",rows:[["Header A","Header B"],["Value A","Value B"]]}. Use nonempty rows with the same number of string cells; do not pass integer rows or a columns field.'
+          'Word compose 表格只接受 type 和 rows：{type:"table",rows:[["Header A","Header B"],["Value A","Value B"]]}。请使用非空且字符串单元格数量一致的行；不要传入整数 rows 或 columns 字段。'
         );
       validateWordTableRows(block['rows']);
       blocks.push({ type: 'table', rows: block['rows'] });
-    } else throw new OfficeError('operationInvalid', 'Word compose block type is unsupported.');
+    } else throw new OfficeError('operationInvalid', '不支持该 Word compose 块类型。');
   }
   return {
     kind: 'docx',
@@ -8472,10 +8327,7 @@ function paragraphTextPatches(
   updatedText: string
 ): Array<{ start: number; end: number; bytes: Uint8Array }> {
   if (!editableParagraph(paragraph))
-    throw new OfficeError(
-      'operationUnsupported',
-      'Paragraph has fields, links or embedded objects.'
-    );
+    throw new OfficeError('operationUnsupported', '段落包含域、链接或嵌入对象。');
   const before = [...wordText(paragraph)];
   const after = [...updatedText];
   let prefix = 0;
@@ -8506,15 +8358,12 @@ function paragraphRangePatches(
   text: string
 ) {
   if (!editableParagraph(paragraph))
-    throw new OfficeError(
-      'operationUnsupported',
-      'Paragraph has protected fields, links or objects.'
-    );
+    throw new OfficeError('operationUnsupported', '段落包含受保护的域、链接或对象。');
   const target = rangeRegion(paragraphRegions(paragraph), start, count);
   if (!target)
     throw new OfficeError(
       'operationUnsupported',
-      'Text replacement crosses a picture. Use setTextSegment for each textSegments entry, preserving the image boundaries.'
+      '文本替换跨越了图片。请对每个 textSegments 条目使用 setTextSegment，并保留图片边界。'
     );
   const original = [...target.text];
   return regionTextPatches(
@@ -8582,8 +8431,7 @@ function regionTextPatches(
       )
     });
   }
-  if (!inserted)
-    throw new OfficeError('operationInvalid', 'Word edit could not find its source span.');
+  if (!inserted) throw new OfficeError('operationInvalid', 'Word 编辑找不到其源范围。');
   return patches;
 }
 
@@ -8595,10 +8443,10 @@ function editParagraph(
 ): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
   const ids = paragraphIDs(root, body, documentPart);
   const paragraph = [...ids.entries()].find(([, id]) => id === blockId)?.[0];
-  if (!paragraph) throw new OfficeError('targetMissing', `Word paragraph ${blockId} is missing.`);
+  if (!paragraph) throw new OfficeError('targetMissing', `缺少 Word 段落 ${blockId}。`);
   // Empty self-closing paragraphs have no insertion slot inside their tag.
   if (documentPart[paragraph.openEnd - 2] === 47 && updatedText !== '') {
     const run = xmlName(paragraph.prefix, 'r');
@@ -10011,7 +9859,7 @@ export class DocxFormatEngine {
       });
     const root = parseXml(documentPart);
     const body = child(root, 'body');
-    if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+    if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
     const geometry = pageLayout(body);
     const availableTwips =
       ((geometry['widthPt'] as number) -
@@ -10079,12 +9927,12 @@ export class DocxFormatEngine {
 
   search(content: Uint8Array, find: string, blockId = ''): DocxResult {
     if (find === '' || !validWordText(find) || [...find].length > 256)
-      throw new OfficeError('operationInvalid', 'Word search text is invalid.');
+      throw new OfficeError('operationInvalid', 'Word 搜索文本无效。');
     const archive = new OoxmlPackage(content);
     const documentPart = archive.part('word/document.xml');
     const root = parseXml(documentPart);
     const body = child(root, 'body');
-    if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+    if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
     const ids = paragraphIDs(root, body, documentPart);
     const scopes = namespaceScopes(root);
     const selected = new Set<string>();
@@ -10095,8 +9943,7 @@ export class DocxFormatEngine {
           selected.add(block['blockId'] as string);
         if (block['table'] === blockId) selected.add(block['blockId'] as string);
       }
-      if (selected.size === 0)
-        throw new OfficeError('targetMissing', `Word block ${blockId} is missing.`);
+      if (selected.size === 0) throw new OfficeError('targetMissing', `缺少 Word 块 ${blockId}。`);
     }
     const locations: Array<Record<string, unknown>> = [];
     let matchCount = 0;
@@ -10205,7 +10052,7 @@ export class DocxFormatEngine {
       if (command.type === 'setHyperlink') {
         const { paragraph } = paragraphById(documentPart, command.blockId);
         if (!editableParagraph(paragraph))
-          throw new OfficeError('unsupportedFeature', 'Paragraph has protected fields or objects.');
+          throw new OfficeError('unsupportedFeature', '段落包含受保护的域或对象。');
         const updated = applyWordLink(
           archive,
           documentPart,
@@ -10222,7 +10069,7 @@ export class DocxFormatEngine {
       if (command.type === 'setBookmark') {
         const { root, paragraph } = paragraphById(documentPart, command.blockId);
         if (!editableParagraph(paragraph))
-          throw new OfficeError('unsupportedFeature', 'Paragraph has protected fields or objects.');
+          throw new OfficeError('unsupportedFeature', '段落包含受保护的域或对象。');
         // Word requires bookmark names and ids to be unique across the whole
         // document, not just within one paragraph; duplicates open as a corrupt
         // document. Reject a name already used by another paragraph (names
@@ -10243,10 +10090,7 @@ export class DocxFormatEngine {
           takenElsewhere = true;
         });
         if (takenElsewhere)
-          throw new OfficeError(
-            'operationInvalid',
-            `Bookmark "${command.name}" already exists in this document.`
-          );
+          throw new OfficeError('operationInvalid', `书签 "${command.name}" 已存在于该文档中。`);
         documentPart = applyWordBookmark(
           documentPart,
           paragraph,
@@ -10266,10 +10110,7 @@ export class DocxFormatEngine {
       ) {
         const { paragraph } = paragraphById(documentPart, command.blockId);
         if (!editableParagraph(paragraph) || directChildren(paragraph, WORD, 'hyperlink').length)
-          throw new OfficeError(
-            'unsupportedFeature',
-            'Paragraph has protected fields, links or objects.'
-          );
+          throw new OfficeError('unsupportedFeature', '段落包含受保护的域、链接或对象。');
         const updated = applyWordImageCommand(archive, documentPart, paragraph, command, assets);
         documentPart = updated.document;
         archive = new OoxmlPackage(archive.replaceParts(updated.parts));
@@ -10425,16 +10266,13 @@ export class DocxFormatEngine {
       if (command.type === 'setTextSegment') {
         const { paragraph } = paragraphById(documentPart, command.blockId);
         if (!editableParagraph(paragraph))
-          throw new OfficeError(
-            'operationUnsupported',
-            'Paragraph has protected fields, links or objects.'
-          );
+          throw new OfficeError('operationUnsupported', '段落包含受保护的域、链接或对象。');
         const regions = paragraphRegions(paragraph);
         const region = regions[command.segmentIndex];
         if (!region)
           throw new OfficeError(
             'targetMissing',
-            'Word text segment is missing. Inspect the current textSegments first.'
+            '缺少 Word 文本片段。请先检查当前的 textSegments。'
           );
         const text = regions
           .map((entry, index) =>
@@ -10479,18 +10317,17 @@ export class DocxFormatEngine {
       }
       const root = parseXml(documentPart);
       const body = child(root, 'body');
-      if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+      if (!body) throw new OfficeError('packageInvalid', 'Word 文档没有正文。');
       const ids = paragraphIDs(root, body, documentPart);
       const paragraph = [...ids.entries()].find(([, id]) => id === command.blockId)?.[0];
-      if (!paragraph)
-        throw new OfficeError('targetMissing', `Word paragraph ${command.blockId} is missing.`);
+      if (!paragraph) throw new OfficeError('targetMissing', `缺少 Word 段落 ${command.blockId}。`);
       const original = [...wordText(paragraph)];
       let updated = command.text;
       if (command.type === 'replaceTextRange') {
         const start = command.start!;
         const count = command.count!;
         if (start > original.length || start + count > original.length)
-          throw new OfficeError('operationInvalid', 'Word text range exceeds its paragraph.');
+          throw new OfficeError('operationInvalid', 'Word 文本范围超出其段落。');
         updated =
           original.slice(0, start).join('') + command.text + original.slice(start + count).join('');
       }
@@ -10551,9 +10388,9 @@ export class DocxFormatEngine {
           return code < 32 || code === 0xfffe || code === 0xffff;
         })
       )
-        throw new OfficeError('operationInvalid', 'Word title contains invalid XML text.');
+        throw new OfficeError('operationInvalid', 'Word 标题包含无效的 XML 文本。');
       const styles = officePlatform().style?.('docx', template);
-      if (!styles) throw new OfficeError('operationInvalid', 'Word style set is not installed.');
+      if (!styles) throw new OfficeError('operationInvalid', '未安装 Word 样式集。');
       const colors = themeVariantColors(template, variant);
       const source = OFFICE_THEMES[template];
       let styled = styles;
@@ -10576,9 +10413,9 @@ export class DocxFormatEngine {
       }
       return this.inspect(applyShippedDocxTheme(packDocx(name, 'blank'), styled));
     }
-    if (variant) throw new OfficeError('operationInvalid', 'Unknown Word template.');
+    if (variant) throw new OfficeError('operationInvalid', '未知的 Word 模板。');
     if (!['', 'blank', 'report', 'minutes'].includes(template))
-      throw new OfficeError('operationInvalid', 'Unknown Word template.');
+      throw new OfficeError('operationInvalid', '未知的 Word 模板。');
     const name = title.trim() || '未命名文档';
     if (
       [...name].some((symbol) => {
@@ -10586,7 +10423,7 @@ export class DocxFormatEngine {
         return code < 32 || code === 0xfffe || code === 0xffff;
       })
     )
-      throw new OfficeError('operationInvalid', 'Word title contains invalid XML text.');
+      throw new OfficeError('operationInvalid', 'Word 标题包含无效的 XML 文本。');
     const document = packDocx(name, template);
     return this.inspect(document);
   }
@@ -10599,9 +10436,9 @@ export class DocxFormatEngine {
         return code < 32 || code === 0xfffe || code === 0xffff;
       })
     )
-      throw new OfficeError('operationInvalid', 'Word title contains invalid XML text.');
+      throw new OfficeError('operationInvalid', 'Word 标题包含无效的 XML 文本。');
     if (!new OoxmlPackage(themeBytes).has('word/styles.xml'))
-      throw new OfficeError('packageInvalid', 'Word theme is missing styles.');
+      throw new OfficeError('packageInvalid', 'Word 主题缺少样式。');
     return this.inspect(applyShippedDocxTheme(packDocx(name, 'blank'), themeBytes));
   }
 
@@ -10616,7 +10453,7 @@ export class DocxFormatEngine {
       try {
         selected = JSON.parse(target);
       } catch {
-        throw new OfficeError('operationInvalid', 'Word image target is invalid.');
+        throw new OfficeError('operationInvalid', 'Word 图片目标无效。');
       }
       if (
         !selected ||
@@ -10626,15 +10463,12 @@ export class DocxFormatEngine {
         typeof selected['blockId'] !== 'string' ||
         typeof selected['imageId'] !== 'string'
       )
-        throw new OfficeError(
-          'operationInvalid',
-          'Choose a blockId and imageId returned by inspect.'
-        );
+        throw new OfficeError('operationInvalid', '请选择 inspect 返回的 blockId 和 imageId。');
       const archive = new OoxmlPackage(content);
       const part = archive.part('word/document.xml');
       const root = parseXml(part),
         body = child(root, 'body');
-      if (!body) throw new OfficeError('packageInvalid', 'Word document body is missing.');
+      if (!body) throw new OfficeError('packageInvalid', '缺少 Word 文档正文。');
       const ids = paragraphIDs(root, body, part);
       const paragraph = [...ids.entries()].find(([, id]) => id === selected['blockId'])?.[0];
       const reader = new WordImageReader(archive);
@@ -10644,10 +10478,7 @@ export class DocxFormatEngine {
           .inspect(paragraph, namespaceScopes(root))
           .some((image) => image.imageId === selected['imageId'] && image.previewable)
       )
-        throw new OfficeError(
-          'targetMissing',
-          'Embedded Word image is not in the selected paragraph.'
-        );
+        throw new OfficeError('targetMissing', '嵌入的 Word 图片不在所选段落中。');
       return {
         kind: 'docx-image',
         blockId: selected['blockId'],
@@ -10663,9 +10494,9 @@ export class DocxFormatEngine {
     const documentPart = archive.part('word/document.xml');
     const root = parseXml(documentPart);
     if (root.ns !== WORD || root.localName !== 'document')
-      throw new OfficeError('packageInvalid', 'Word document root is invalid.');
+      throw new OfficeError('packageInvalid', 'Word 文档根元素无效。');
     const body = child(root, 'body');
-    if (!body) throw new OfficeError('packageInvalid', 'Word document body is missing.');
+    if (!body) throw new OfficeError('packageInvalid', '缺少 Word 文档正文。');
     const ids = paragraphIDs(root, body, documentPart);
     const imageReader = new WordImageReader(archive);
     const sections = wordSections(body);
@@ -10684,11 +10515,7 @@ export class DocxFormatEngine {
       owner?: { table: string; cell: WordCellView },
       depth = 0
     ) => {
-      if (depth > 32)
-        throw new OfficeError(
-          'packageRejected',
-          'Word content nesting exceeds the supported limit.'
-        );
+      if (depth > 32) throw new OfficeError('packageRejected', 'Word 内容嵌套超出支持的上限。');
       for (const node of container.children) {
         if (node.kind !== 'element' || node.ns !== WORD) continue;
         if (node.localName === 'p') {

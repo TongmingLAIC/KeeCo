@@ -27,10 +27,7 @@ export function createNodeHost(options: NodeHostOptions = {}): KernelHost {
     asset(id) {
       const bytes = options.approvedAssets?.get(id);
       if (!bytes) {
-        throw new OfficeError(
-          'permissionDenied',
-          `Asset ${id} is not in the caller-approved asset map.`
-        );
+        throw new OfficeError('permissionDenied', `资源 ${id} 不在调用方批准的资产映射中。`);
       }
       return bytes;
     },

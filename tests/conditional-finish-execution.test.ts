@@ -233,7 +233,7 @@ it('ends a verified calendar or reminder change with the request that made it, a
       round === 1 ? [conflicting, finish('提前写好的答复')] : '日程已变更，没有修改。'
     );
     expect(refused.requests).toHaveLength(2);
-    expect(results(refused.requests[1]).at(-1)).toContain('This finish was voided');
+    expect(results(refused.requests[1]).at(-1)).toContain('本次结束已作废');
     expect(refused.run).toMatchObject({
       status: 'succeeded',
       output: '日程已变更，没有修改。'
@@ -251,7 +251,7 @@ it('ends a verified calendar or reminder change with the request that made it, a
           change({ priority: 'high' }),
           finish('提前写好的答复', [{ field: 'reminder.completed', is: 'equal', value: true }])
         ];
-      expect(results(request).at(-1)).toContain('reminder.completed is false');
+      expect(results(request).at(-1)).toContain('reminder.completed 为 false');
 
       return '优先级已调高，还没有完成。';
     });

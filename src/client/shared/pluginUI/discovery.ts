@@ -45,9 +45,7 @@ export function optionalContribution<T>(
 ): T | undefined {
   const entries = discoverContributions<T>(slot, modules);
   if (entries.length > 1)
-    throw new Error(
-      `Expected at most one provider for ${slot}: ${Object.keys(modules).join(', ')}`
-    );
+    throw new Error(`插槽 ${slot} 最多只能有一个提供方：${Object.keys(modules).join(', ')}`);
   return entries[0];
 }
 

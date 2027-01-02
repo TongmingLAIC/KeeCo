@@ -876,7 +876,7 @@ function translateStream(
           controller.error(
             error instanceof ProviderHttpError
               ? error
-              : new ProviderHttpError('provider_invalid_response', 502, 'Invalid model stream')
+              : new ProviderHttpError('provider_invalid_response', 502, '模型流无效')
           );
         }
       },

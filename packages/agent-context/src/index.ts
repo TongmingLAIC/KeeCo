@@ -319,7 +319,7 @@ export class AgentContextService
           )
             throw error;
           excluded.add(source.id);
-          this.ctx.logger.warn(`Omitted context source ${source.id} after its retrieval deadline`);
+          this.ctx.logger.warn(`上下文来源 ${source.id} 在获取超时后被省略`);
         }
       };
       while (true) {
@@ -384,9 +384,7 @@ export class AgentContextService
           if (rejected.has(signature))
             throw new Error('context_reference_reassembly_stalled', { cause: error });
           rejected.add(signature);
-          this.ctx.logger.info(
-            'Context reference draft changed before adoption; retrieving a fresh authorized draft'
-          );
+          this.ctx.logger.info('上下文引用草稿在采用前已变化，正在获取新的授权草稿');
           // Share the original deadline; yield so even continuously changing
           // synchronous sources cannot starve cancellation or timeout delivery.
           await new Promise<void>((resolve) => setImmediate(resolve));
@@ -733,7 +731,7 @@ export class AgentContextService
       ...(request.signal ? [request.signal] : [])
     ]);
     const timer = setTimeout(
-      () => controller.abort(new InputCheckTimeout('Context input validation timed out')),
+      () => controller.abort(new InputCheckTimeout('上下文输入校验超时')),
       timeoutMs
     );
     timer.unref();

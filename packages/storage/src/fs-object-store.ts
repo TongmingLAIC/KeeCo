@@ -15,7 +15,7 @@ export class FsObjectStore implements ObjectStore {
   private path(key: string): string {
     assertStoreKey(key);
     if (key.endsWith('/') || key.includes('\\')) {
-      throw new ObjectStoreError(`Invalid object key: ${JSON.stringify(key)}`, 'invalid_key');
+      throw new ObjectStoreError(`对象键无效：${JSON.stringify(key)}`, 'invalid_key');
     }
     return join(this.root, key);
   }

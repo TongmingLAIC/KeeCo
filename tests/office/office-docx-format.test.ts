@@ -264,7 +264,7 @@ describe('Word format computation', () => {
     });
     expect(() =>
       engine.apply(source, [{ type: 'setRuby', blockId: 'p1', start: 1, count: 2, rubyText: 'x' }])
-    ).toThrow(/phonetic guides must cover exactly one run/i);
+    ).toThrow(/拼音指南必须恰好覆盖一个 run/i);
   });
 
   test('replaces a scalar range without flattening unaffected runs or unknown parts', () => {
@@ -486,7 +486,7 @@ describe('Word format computation', () => {
           { type: 'insertParagraph', text: '未保存' },
           { type: 'insertTable', ...table }
         ])
-      ).toThrow(/Word table|columns/);
+      ).toThrow(/Word 表格|列/);
     expect(engine.inspect(source).metadata.blocks).toHaveLength(3);
   });
 
@@ -585,12 +585,12 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [
         { type: 'setTableShading', blockId: 'p10', background: '#FFFFFF' }
       ])
-    ).toThrow(/inside a Word table/);
+    ).toThrow(/位于 Word 表格内的段落/);
     expect(() =>
       engine.apply(documentFixture(), [
         { type: 'setTableShading', blockId: 'p11', background: 'blue' }
       ])
-    ).toThrow(/table shading needs/);
+    ).toThrow(/表格底纹需要/);
   });
 
   test('toggles Word table autofit between content sizing and a fixed grid', () => {
@@ -609,10 +609,10 @@ describe('Word format computation', () => {
     expect(tableOf(fixed.metadata)).toMatchObject({ autofit: false });
     expect(() =>
       engine.apply(documentFixture(), [{ type: 'setTableAutofit', blockId: 'p10', autofit: true }])
-    ).toThrow(/inside a Word table/);
+    ).toThrow(/位于 Word 表格内的段落/);
     expect(() =>
       engine.apply(documentFixture(), [{ type: 'setTableAutofit', blockId: 'p11', autofit: 'yes' }])
-    ).toThrow(/table autofit needs/);
+    ).toThrow(/表格自动调整需要/);
   });
 
   test('aligns and indents a Word table, and clears the indent', () => {
@@ -633,10 +633,10 @@ describe('Word format computation', () => {
     expect(clearedTable['indentPt']).toBeUndefined();
     expect(() =>
       engine.apply(documentFixture(), [{ type: 'setTableLayout', blockId: 'p10', align: 'center' }])
-    ).toThrow(/inside a Word table/);
+    ).toThrow(/位于 Word 表格内的段落/);
     expect(() =>
       engine.apply(documentFixture(), [{ type: 'setTableLayout', blockId: 'p11', indentPt: 5000 }])
-    ).toThrow(/table layout needs/);
+    ).toThrow(/表格布局需要/);
   });
 
   test('resizes one Word table grid column', () => {
@@ -654,17 +654,17 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [
         { type: 'setTableColumnWidth', blockId: 'p11', column: 5, widthPt: 120 }
       ])
-    ).toThrow(/column is invalid/);
+    ).toThrow(/表格列无效/);
     expect(() =>
       engine.apply(documentFixture(), [
         { type: 'setTableColumnWidth', blockId: 'p10', column: 0, widthPt: 120 }
       ])
-    ).toThrow(/inside a Word table/);
+    ).toThrow(/位于 Word 表格内的段落/);
     expect(() =>
       engine.apply(documentFixture(), [
         { type: 'setTableColumnWidth', blockId: 'p11', column: 0, widthPt: 0 }
       ])
-    ).toThrow(/column width needs/);
+    ).toThrow(/表格列宽需要/);
   });
 
   test('repeats a Word table row as a header and keeps it from splitting', () => {
@@ -686,12 +686,12 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [
         { type: 'setTableRowStyle', blockId: 'p10', repeatHeader: true }
       ])
-    ).toThrow(/inside a Word table cell/);
+    ).toThrow(/直接位于 Word 表格单元格内的段落/);
     expect(() =>
       engine.apply(documentFixture(), [
         { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: 'yes' }
       ])
-    ).toThrow(/row style needs/);
+    ).toThrow(/行样式需要/);
   });
 
   test('sets and clears a Word table row height with its rule', () => {
@@ -719,12 +719,12 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [
         { type: 'setTableRowStyle', blockId: 'p11', rowHeightPt: -1 }
       ])
-    ).toThrow(/row style needs/);
+    ).toThrow(/行样式需要/);
     expect(() =>
       engine.apply(documentFixture(), [
         { type: 'setTableRowStyle', blockId: 'p11', heightRule: 'exact' }
       ])
-    ).toThrow(/row style needs/);
+    ).toThrow(/行样式需要/);
   });
 
   test('deletes a whole Word table and keeps the surrounding body', () => {
@@ -737,10 +737,10 @@ describe('Word format computation', () => {
     expect(blocks(deleted.metadata).some((block) => block['blockId'] === 'p10')).toBe(true);
     expect(() =>
       engine.apply(documentFixture(), [{ type: 'deleteTable', blockId: 'p10' }])
-    ).toThrow(/inside a Word table/);
+    ).toThrow(/位于 Word 表格内的段落/);
     expect(() =>
       engine.apply(documentFixture(), [{ type: 'deleteTable', blockId: 'table' }])
-    ).toThrow(/table deletion needs/);
+    ).toThrow(/Word 表格删除需要/);
   });
 
   test('pads a Word table cell with an inner margin on every edge', () => {
@@ -768,7 +768,7 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [
         { type: 'setTableCellStyle', blockId: 'p11', cellMarginPt: 400 }
       ])
-    ).toThrow(/cell style needs/);
+    ).toThrow(/单元格样式需要/);
   });
 
   test('rotates a Word table cell text direction', () => {
@@ -791,7 +791,7 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [
         { type: 'setTableCellStyle', blockId: 'p11', textDirection: 'sideways' }
       ])
-    ).toThrow(/cell style needs/);
+    ).toThrow(/单元格样式需要/);
   });
 
   test('rejects table cell styling on a body paragraph and invalid values', () => {
@@ -801,23 +801,23 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [
         { type: 'setTableCellStyle', blockId: 'p10', background: '#FFFFFF' }
       ])
-    ).toThrow(/inside a Word table cell/);
+    ).toThrow(/直接位于 Word 表格单元格内的段落/);
     expect(() =>
       engine.apply(documentFixture(), [
         // No background or verticalAlign supplied.
         { type: 'setTableCellStyle', blockId: 'p11' }
       ])
-    ).toThrow(/cell style needs/);
+    ).toThrow(/单元格样式需要/);
     expect(() =>
       engine.apply(documentFixture(), [
         { type: 'setTableCellStyle', blockId: 'p11', background: 'red' }
       ])
-    ).toThrow(/cell style needs/);
+    ).toThrow(/单元格样式需要/);
     expect(() =>
       engine.apply(documentFixture(), [
         { type: 'setTableCellStyle', blockId: 'p11', verticalAlign: 'middle' }
       ])
-    ).toThrow(/cell style needs/);
+    ).toThrow(/单元格样式需要/);
   });
 
   test('sets a Word table cell width in points', () => {
@@ -838,7 +838,7 @@ describe('Word format computation', () => {
     expect(xml).toContain('<w:tcW w:w="1800" w:type="dxa"/>');
     expect(() =>
       engine.apply(documentFixture(), [{ type: 'setTableCellStyle', blockId: 'p11', widthPt: 0 }])
-    ).toThrow(/cell style needs/);
+    ).toThrow(/单元格样式需要/);
   });
 
   test('turns a Word table cell no-wrap on and off', () => {
@@ -886,7 +886,7 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [
         { type: 'setTableCellStyle', blockId: 'p11', border: 'double' }
       ])
-    ).toThrow(/cell style needs/);
+    ).toThrow(/单元格样式需要/);
   });
 
   test('aligns a Word table cell horizontally through its paragraph', () => {
@@ -913,7 +913,7 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [
         { type: 'setTableCellStyle', blockId: 'p11', horizontalAlign: 'justify' }
       ])
-    ).toThrow(/cell style needs/);
+    ).toThrow(/单元格样式需要/);
   });
 
   test('updates page size and margins without dropping other section attributes', () => {
@@ -976,7 +976,7 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [
         { type: 'setParagraphStyle', blockId: 'p10', tabStops: [{ posPt: 10, align: 'mid' }] }
       ])
-    ).toThrow(/paragraph formatting/);
+    ).toThrow(/段落格式无效/);
   });
 
   test('sets and restores the section text columns', () => {
@@ -997,7 +997,7 @@ describe('Word format computation', () => {
     ).toContain('w:num="1"');
     expect(() =>
       engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columns: 10 } }])
-    ).toThrow(/page layout/);
+    ).toThrow(/页面布局值无效/);
   });
 
   test('turns mirror margins on and off', () => {
@@ -1022,7 +1022,7 @@ describe('Word format computation', () => {
       engine.apply(source, [
         { type: 'setPageLayout', pageLayout: { mirrorMargins: 'yes' as unknown as boolean } }
       ])
-    ).toThrow(/page layout/);
+    ).toThrow(/页面布局值无效/);
   });
 
   test('uses a different first-page header and footer', () => {
@@ -1044,7 +1044,7 @@ describe('Word format computation', () => {
     ).not.toContain('<w:titlePg/>');
     expect(() =>
       engine.apply(source, [{ type: 'setPageLayout', pageLayout: { differentFirstPage: 'yes' } }])
-    ).toThrow(/page layout/);
+    ).toThrow(/页面布局值无效/);
   });
 
   test('puts titlePg inside a self-closing section when enabling a different first page', () => {
@@ -1124,7 +1124,7 @@ describe('Word format computation', () => {
     ).toBeUndefined();
     expect(() =>
       engine.apply(source, [{ type: 'setPageLayout', pageLayout: { lineGridPt: -1 } }])
-    ).toThrow(/page layout/);
+    ).toThrow(/页面布局值无效/);
   });
 
   test('sets header and footer distances without touching the margins', () => {
@@ -1150,7 +1150,7 @@ describe('Word format computation', () => {
     });
     expect(() =>
       engine.apply(source, [{ type: 'setPageLayout', pageLayout: { headerDistancePt: -1 } }])
-    ).toThrow(/page layout/);
+    ).toThrow(/页面布局值无效/);
   });
 
   test('writes header and footer distances when creating page margins', () => {
@@ -1199,7 +1199,7 @@ describe('Word format computation', () => {
     ).toContain('w:space="360"');
     expect(() =>
       engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columnSpacePt: -1 } }])
-    ).toThrow(/page layout/);
+    ).toThrow(/页面布局值无效/);
   });
 
   test('adds a binding gutter to the page margins and clears it', () => {
@@ -1228,7 +1228,7 @@ describe('Word format computation', () => {
     ).toContain('w:gutter="0"');
     expect(() =>
       engine.apply(source, [{ type: 'setPageLayout', pageLayout: { gutterPt: 500 } }])
-    ).toThrow(/page layout/);
+    ).toThrow(/页面布局值无效/);
   });
 
   test('sets the section page-number format and start', () => {
@@ -1255,7 +1255,7 @@ describe('Word format computation', () => {
     });
     expect(() =>
       engine.apply(source, [{ type: 'setPageLayout', pageLayout: { pageNumberStart: 0 } }])
-    ).toThrow(/page layout/);
+    ).toThrow(/页面布局值无效/);
   });
 
   test('turns section line numbering on with a restart rule and off again', () => {
@@ -1282,7 +1282,7 @@ describe('Word format computation', () => {
       engine.apply(source, [
         { type: 'setPageLayout', pageLayout: { lineNumberRestart: 'weekly' as 'continuous' } }
       ])
-    ).toThrow(/page layout/);
+    ).toThrow(/页面布局值无效/);
   });
 
   test('frames the page with a box border and clears it', () => {
@@ -1309,7 +1309,7 @@ describe('Word format computation', () => {
     ).not.toContain('<w:pgBorders');
     expect(() =>
       engine.apply(source, [{ type: 'setPageLayout', pageLayout: { pageBorder: 'dashed' } }])
-    ).toThrow(/page layout/);
+    ).toThrow(/页面布局值无效/);
   });
 
   test('centres the section body vertically and restores top', () => {
@@ -1336,7 +1336,7 @@ describe('Word format computation', () => {
       engine.apply(source, [
         { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'middle' as 'center' } }
       ])
-    ).toThrow(/page layout/);
+    ).toThrow(/页面布局值无效/);
   });
 
   test('adds page layout to a Word document without a section', () => {
@@ -1378,7 +1378,7 @@ describe('Word format computation', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();
     expect(() => engine.apply(source, [{ type: 'setDocumentBackground', color: 'red' }])).toThrow(
-      /background/
+      /背景/
     );
   });
 
@@ -1430,7 +1430,7 @@ describe('Word format computation', () => {
     expect(cleared.metadata).toMatchObject({ blocks: [{ format: { leftChars: 0 } }] });
     expect(() =>
       engine.apply(source, [{ type: 'setParagraphStyle', blockId: 'p1', leftChars: 21 }])
-    ).toThrow(/paragraph formatting/);
+    ).toThrow(/段落格式无效/);
   });
 
   test('sets exact and at-least line spacing in points and reads them back', () => {
@@ -1469,7 +1469,7 @@ describe('Word format computation', () => {
       engine.apply(source, [
         { type: 'setParagraphStyle', blockId: 'p1', lineSpacingPt: 18, lineSpacingRule: 'bad' }
       ])
-    ).toThrow(/paragraph formatting/);
+    ).toThrow(/段落格式无效/);
   });
 
   test('inserts a horizontal line and clears it from a paragraph', () => {
@@ -1511,13 +1511,13 @@ describe('Word format computation', () => {
       engine.apply(source, [
         { type: 'insertParagraph', text: 'x', afterBlockId: 'p1', border: 'horizontal' }
       ])
-    ).toThrow(/paragraph insertion/);
+    ).toThrow(/段落插入无效/);
     expect(() =>
       engine.apply(source, [
         // An unknown border value must be rejected at runtime.
         { type: 'setParagraphStyle', blockId: 'p1', border: 'double' }
       ])
-    ).toThrow(/paragraph formatting/);
+    ).toThrow(/段落格式无效/);
   });
 
   test('colours a paragraph border and reads it back', () => {
@@ -1542,7 +1542,7 @@ describe('Word format computation', () => {
       engine.apply(source, [
         { type: 'setParagraphStyle', blockId: 'p10', border: 'box', borderColor: 'red' }
       ])
-    ).toThrow(/paragraph formatting/);
+    ).toThrow(/段落格式无效/);
   });
 
   test.each([false, true])(

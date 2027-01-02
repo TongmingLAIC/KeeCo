@@ -112,8 +112,7 @@ export class KernelCalls {
   }
 }
 
-const withdrawn = () =>
-  new KernelRefusal('withdrawn', 'The call has settled or the installation has stopped.');
+const withdrawn = () => new KernelRefusal('withdrawn', '调用已结算或安装已停止。');
 
 export interface KernelInstallation {
   /** The Loader entry's own context: effects end with the installation, contracts resolve here. */
@@ -172,7 +171,7 @@ export function requestedCapabilities(
   if (missing.length)
     throw new KernelRefusal(
       'unavailable',
-      `${label} requests capabilities this host does not offer: ${missing.join(', ')}`
+      `${label} 请求了此宿主不提供的能力：${missing.join(', ')}`
     );
   return requested as HostCapability[];
 }

@@ -67,11 +67,7 @@ function parseOpenAiResponse(
   const choice = asRecord(choices?.[0]);
   const message = asRecord(choice?.['message']);
   if (!message)
-    throw new ProviderHttpError(
-      'provider_invalid_response',
-      200,
-      'model provider response carried no message'
-    );
+    throw new ProviderHttpError('provider_invalid_response', 200, '模型提供方响应不含消息');
   const content = message['content'];
   const reasoning = reasoningField(message);
   const parts = Array.isArray(content) ? outputContent(content, 'openai.chat') : [];
@@ -157,7 +153,7 @@ async function consumeOpenAiSse(
       throw new ProviderHttpError(
         'provider_stream_interrupted',
         200,
-        'model provider did not complete the message',
+        '模型提供方未完成消息',
         usage
       );
     usage = usageFromUnknown(payload['usage'], 'openai') ?? usage;
@@ -273,11 +269,7 @@ function audioMediaType(
         )[format]
       : undefined;
   if (!mediaType)
-    throw new ProviderHttpError(
-      'provider_invalid_response',
-      200,
-      'Audio output requires its provider format'
-    );
+    throw new ProviderHttpError('provider_invalid_response', 200, '音频输出需要其提供方格式');
   return mediaType;
 }
 

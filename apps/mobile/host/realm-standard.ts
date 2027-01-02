@@ -145,7 +145,7 @@ const MAX_TEXT_BYTES = 16 * 1024 * 1024;
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function abortError(message = 'the operation was aborted'): Error {
+function abortError(message = '操作已中止'): Error {
   const error = new Error(message);
   error.name = 'AbortError';
   return error;
@@ -181,7 +181,7 @@ export function installRealmStandardFacilities(
 
   const httpError = (code: string): Error =>
     code === 'cancelled'
-      ? abortError('the http job was cancelled')
+      ? abortError('http 任务已取消')
       : new TypeError(`keeco http 设施失败：${code}`);
 
   const onHttpEvent = (event: TrustedAsyncEvent): void => {
@@ -795,8 +795,8 @@ export function installRealmStandardFacilities(
       // The refusal never echoes the full secret-bearing URL.
       throw new TypeError(
         input.startsWith('https://')
-          ? 'fetch refused the https URL: the authority must be a bare host[:port] with no credentials or fragment'
-          : 'fetch refused a non-https URL'
+          ? 'fetch 拒绝该 https URL：authority 必须是不含凭据或片段的 host[:port]'
+          : 'fetch 拒绝非 https URL'
       );
     }
     if (init?.redirect === 'follow') {
@@ -843,7 +843,7 @@ export function installRealmStandardFacilities(
       // awaiting the caller) never blocks on native delivery of the cancel
       // confirmation. The native disconnect still follows, best-effort.
       if (jobs.delete(jobId)) {
-        const error = abortError('the http job was aborted');
+        const error = abortError('http 任务已中止');
         job.headers?.reject(error);
         job.read?.reject(error);
         try {

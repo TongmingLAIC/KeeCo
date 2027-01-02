@@ -47,7 +47,7 @@ const PROVIDER_FAILURES: readonly {
     code: 'provider_authentication_failed',
     label: '模型服务认证失败',
     message:
-      /^(?:provider_authentication_failed|model provider HTTP 401|模型认证失败，请检查模型连接凭据。)$/i,
+      /^(?:provider_authentication_failed|model provider HTTP 401|模型提供方 HTTP 401|模型认证失败，请检查模型连接凭据。)$/i,
     get text() {
       return interfaceCopy(
         '模型服务认证失败，未能生成回复。请检查该模型服务的 API Key；如果使用企业提供的模型，请联系管理员更新凭据。也可以在输入框选择其他可用模型后重新发送。'
@@ -57,7 +57,8 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'provider_permission_denied',
     label: '当前账号无权调用此模型',
-    message: /^(?:provider_permission_denied|model provider HTTP 403|当前账号无权调用此模型。)$/i,
+    message:
+      /^(?:provider_permission_denied|model provider HTTP 403|模型提供方 HTTP 403|当前账号无权调用此模型。)$/i,
     get text() {
       return interfaceCopy(
         '模型服务拒绝了访问。请检查该服务账号是否有权使用所选模型；企业提供的模型请联系管理员处理，或选择其他可用模型后重新发送。'
@@ -76,7 +77,8 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'provider_rate_limited',
     label: '模型服务限流',
-    message: /^(?:provider_rate_limited$|model provider HTTP 429$|quota exceeded for )/i,
+    message:
+      /^(?:(?:provider_rate_limited|model provider HTTP 429|模型提供方 HTTP 429)$|quota exceeded for )/i,
     get text() {
       return interfaceCopy(
         '模型服务限制了本次请求。请稍后重新发送，或选择其他可用模型；若持续发生，请检查该服务的额度与调用限制。'
@@ -86,7 +88,7 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'provider_service_unavailable',
     label: '模型服务暂时不可用',
-    message: /^(?:provider_service_unavailable|model provider HTTP 5\d\d)$/i,
+    message: /^(?:provider_service_unavailable|model provider HTTP 5\d\d|模型提供方 HTTP 5\d\d)$/i,
     get text() {
       return interfaceCopy(
         '模型服务返回了服务端错误。请稍后重新发送，或在输入框选择其他可用模型。'
@@ -103,7 +105,7 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'bigmodel_parameter_refusal',
     label: '模型请求参数有误（HTTP 400，服务代码 1210）',
-    message: /^model provider HTTP 400 \(1210\)$/,
+    message: /^(?:model provider|模型提供方) HTTP 400 \(1210\)$/,
     get text() {
       return interfaceCopy('模型服务拒绝了本次请求参数（HTTP 400，服务代码 1210）。可以重新发送。');
     }
@@ -111,7 +113,7 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'provider_bad_request',
     label: '模型服务拒绝了请求（HTTP 400）',
-    message: /^model provider HTTP 400$/,
+    message: /^(?:model provider|模型提供方) HTTP 400$/,
     get text() {
       return interfaceCopy(
         '模型服务拒绝了本次请求（HTTP 400）。这次记录没有包含服务端的具体原因。'
@@ -121,7 +123,8 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'provider_unreachable',
     label: '无法连接模型服务',
-    message: /^(?:provider_unreachable|Model provider request failed|模型供应商请求失败。)$/i,
+    message:
+      /^(?:provider_unreachable|Model provider request failed|模型提供方请求失败|模型供应商请求失败。)$/i,
     get text() {
       return interfaceCopy(
         '无法连接模型服务。请检查网络与服务地址后重新发送，或选择其他可用模型。'
@@ -205,7 +208,8 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'provider_empty_completion',
     label: '模型没有返回内容',
-    message: /model provider finished without an answer or tool call/,
+    message:
+      /(?:model provider finished without an answer or tool call|模型提供方未返回回复或工具调用)/,
     get text() {
       return interfaceCopy('模型没有返回回复或工具调用。请重新发送，或换一个模型。');
     }
@@ -213,7 +217,7 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'provider_invalid_response',
     label: '模型服务响应格式异常',
-    message: /model provider response carried no message/,
+    message: /(?:model provider response carried no message|模型提供方响应不含消息)/,
     get text() {
       return interfaceCopy(
         '模型返回的内容无法解析为有效回复或工具调用。请重新发送，或换一个模型。'
@@ -223,14 +227,14 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'provider_stream_interrupted',
     label: '模型输出中断',
-    message: /model provider stream ended before the completion finished/,
+    message: /(?:model provider stream ended before the completion finished|模型流在完成前结束)/,
     get text() {
       return interfaceCopy('模型的输出在完成前中断。请重新发送。');
     }
   },
   {
     code: 'provider_truncated',
-    message: /model provider truncated the completion/,
+    message: /(?:model provider truncated the completion|模型提供方截断了回复)/,
     get text() {
       return interfaceCopy('模型输出达到长度上限，回复不完整。');
     }
@@ -238,7 +242,7 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'provider_refused',
     label: '模型拒绝了这次请求。',
-    message: /model provider refused the completion/,
+    message: /(?:model provider refused the completion|模型提供方拒绝了该回复)/,
     get text() {
       return interfaceCopy('模型拒绝了这次请求。');
     }
@@ -264,7 +268,7 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'provider_http_error',
     label: '模型服务拒绝了请求',
-    message: /^(?:provider_http_error|model provider HTTP \d{3})$/i,
+    message: /^(?:provider_http_error|model provider HTTP \d{3}|模型提供方 HTTP \d{3})$/i,
     get text() {
       return interfaceCopy(
         '模型服务未接受本次请求，当前记录没有更具体的原因。请换一个可用模型，或请模型配置负责人检查服务端调用日志。'

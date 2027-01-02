@@ -598,7 +598,7 @@ export function createProviderBackedHostIdentity(
             : 'secret_key_unsupported';
       throw new SecretsError(
         code,
-        `Host master key provider '${provider.id ?? 'host-master-key'}' is ${state}`
+        `宿主主密钥提供方 '${provider.id ?? 'host-master-key'}' 状态为 ${state}`
       );
     }
     const active = await provider.current();
@@ -813,7 +813,7 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
     void local
       .close()
       .catch((error) => {
-        console.error('[personal-local] shutdown failed', error);
+        console.error('[personal-local] 关闭失败', error);
         process.exitCode = 1;
       })
       .finally(() => {
@@ -883,7 +883,7 @@ function localStartupFailure(
 // Execute only when run directly (Electron Main / CLI), never on import.
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {
   void main().catch((error) => {
-    console.error('[personal-local] startup failed', error);
+    console.error('[personal-local] 启动失败', error);
     const code = localStartupFailure(error);
     if (code && process.connected && process.send) {
       process.send({ type: LOCAL_HOST_STARTUP_FAILURE, code }, () => process.exit(1));
