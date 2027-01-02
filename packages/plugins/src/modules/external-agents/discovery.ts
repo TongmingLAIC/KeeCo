@@ -56,7 +56,8 @@ export interface DesktopDiscoveryOptions {
 }
 export class DesktopExternalAgentDiscovery {
   private states = new Map<ExternalAgentProvider, ExternalAgentAvailability>();
-  private scanCache?: { at: number; promise: Promise<ExternalAgentAvailability[]> } | undefined;
+  private scanCache?:
+    { completedAt?: number; promise: Promise<ExternalAgentAvailability[]> } | undefined;
   constructor(
     private readonly configured: ExternalAgentConfigurations,
     private readonly root: string,
@@ -94,16 +95,34 @@ export class DesktopExternalAgentDiscovery {
 
   /** Read-only fixed-location discovery: never executes a candidate or reads credentials.
    * Spawns only the host toolchain / OS locator probes documented in executable-discovery.ts. */
-  async scan(): Promise<ExternalAgentAvailability[]> {
+  async scan(options?: { refresh: boolean }): Promise<ExternalAgentAvailability[]> {
+    const installed = await this.installations(options?.refresh);
+    return installed.map((agent) =>
+      agent.installed && !this.pluginActive(agent.provider)
+        ? { ...agent, available: false, state: 'disabled', message: '智能体插件未启用' }
+        : agent
+    );
+  }
+
+  private installations(refresh = false): Promise<ExternalAgentAvailability[]> {
     const ttl = this.options.cacheTtlMs ?? 60_000;
-    const now = Date.now();
-    if (ttl > 0 && this.scanCache && now - this.scanCache.at < ttl) return this.scanCache.promise;
+    const cached = this.scanCache;
+    if (
+      ttl > 0 &&
+      cached &&
+      (cached.completedAt === undefined || (!refresh && Date.now() - cached.completedAt < ttl))
+    )
+      return cached.promise;
     const promise = this.performScan();
-    this.scanCache = { at: now, promise };
-    // A failed scan must not poison the cache; the next request re-scans.
-    promise.catch(() => {
-      if (this.scanCache?.promise === promise) this.scanCache = undefined;
-    });
+    this.scanCache = { promise };
+    promise.then(
+      () => {
+        if (this.scanCache?.promise === promise) this.scanCache.completedAt = Date.now();
+      },
+      () => {
+        if (this.scanCache?.promise === promise) this.scanCache = undefined;
+      }
+    );
     return promise;
   }
 
@@ -201,13 +220,8 @@ export class DesktopExternalAgentDiscovery {
         return view;
       })
     );
-    return agents.map((agent) => {
-      this.states.set(agent.provider, agent);
-      if (agent.installed && !this.pluginActive(agent.provider)) {
-        return { ...agent, available: false, state: 'disabled', message: '智能体插件未启用' };
-      }
-      return agent;
-    });
+    for (const agent of agents) this.states.set(agent.provider, agent);
+    return agents;
   }
 
   capabilityAvailability(id: string): { registered?: false; unavailableReason?: string } {

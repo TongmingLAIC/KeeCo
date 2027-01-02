@@ -464,6 +464,24 @@ describe('DesktopExternalAgentDiscovery platform matrix', () => {
     }
   );
 
+  it('applies plugin changes immediately even when the installation scan is cached', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-discovery-plugin-'));
+    roots.push(root);
+    let enabled = true;
+    const discovery = new DesktopExternalAgentDiscovery(
+      explicitCodex(root, process.execPath),
+      root,
+      root,
+      () => enabled,
+      { system: unixSystem(root) }
+    );
+    await expect(discovery.require('codex')).resolves.toBeTruthy();
+    enabled = false;
+    await expect(discovery.require('codex')).rejects.toThrow('external_agent_disabled');
+    enabled = true;
+    await expect(discovery.require('codex')).resolves.toBeTruthy();
+  });
+
   it('caches one scan for 60s and rescans when the cache is disabled', async () => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-discovery-cache-'));
     roots.push(root);
@@ -480,6 +498,11 @@ describe('DesktopExternalAgentDiscovery platform matrix', () => {
     await rm(executable);
     expect((await cached.scan()).find((agent) => agent.provider === 'codex')).toMatchObject({
       installed: true
+    });
+    expect(
+      (await cached.scan({ refresh: true })).find((agent) => agent.provider === 'codex')
+    ).toMatchObject({
+      installed: false
     });
     const fresh = new DesktopExternalAgentDiscovery(configured, root, root, () => true, {
       cacheTtlMs: 0,
