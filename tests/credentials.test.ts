@@ -95,7 +95,7 @@ describe('ctx.credentials records', () => {
 
   it('rejects a key or payload the seam cannot store', async () => {
     const store = new InMemoryCredentialStore();
-    expect(() => credentialKey('Feishu', 'default')).toThrow(/lowercase/);
+    expect(() => credentialKey('Feishu', 'default')).toThrow('凭据键的段必须是小写标识符。');
     await expect(
       store.modifyRecord('tenant-a', credentialKey('feishu', 'default'), () => ['secret'])
     ).rejects.toMatchObject({ code: 'credential_invalid_payload' });

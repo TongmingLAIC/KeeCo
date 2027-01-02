@@ -86,7 +86,7 @@ describe('input authorization independent of context strategy', () => {
     await expect(composer.validateInput(request)).rejects.toThrow('withdrawn');
     expect(request.transcript[0]!.content).toBe('complete input');
     composer.addInputGuard({ id: 'hang', version: '1', validate: () => new Promise(() => {}) });
-    await expect(composer.validateInput(request)).rejects.toThrow('timed out');
+    await expect(composer.validateInput(request)).rejects.toThrow('上下文输入校验超时');
     composer.release();
   });
   it.each(['denied', 'removed', 'replacement'] as const)(
