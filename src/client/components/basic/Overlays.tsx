@@ -636,6 +636,8 @@ export function Drawer({
       keyboard={keyboard}
       onClose={onClose}
       onKeyDown={(event) => {
+        // A nested portal's focus root bubbles through React outside this drawer's DOM.
+        if (!event.currentTarget.contains(event.target as Node)) return;
         onKeyDown?.(event);
         if (!open || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
         // Handle keys within this drawer before the global portal stack. A nested
