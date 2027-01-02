@@ -66,6 +66,25 @@ describe('shared overlay behavior', () => {
     expect(child).toHaveBeenCalledOnce();
     expect(parent).not.toHaveBeenCalled();
   });
+  it('keeps the parent open when Escape starts on the nested drawer focus root', async () => {
+    const parent = vi.fn();
+    const child = vi.fn();
+    const drawers = (open: boolean) => (
+      <Drawer open title="详情" onClose={parent}>
+        <Drawer open={open} placement="bottom" title="管理" onClose={child}>
+          <button>编辑</button>
+        </Drawer>
+      </Drawer>
+    );
+    const { rerender } = render(drawers(false));
+    await screen.findByText('详情');
+    rerender(drawers(true));
+    const root = (await screen.findByRole('button', { name: '编辑' })).closest('.ant-drawer');
+    fireEvent.keyDown(root!, { key: 'Escape' });
+    expect(parent).not.toHaveBeenCalled();
+    expect(child).toHaveBeenCalledOnce();
+  });
+
   it('closes on Escape from its content and preserves explicit busy and keyboard guards', async () => {
     const cancel = vi.fn();
     const content = <button>内容操作</button>;
