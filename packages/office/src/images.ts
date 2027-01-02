@@ -51,20 +51,32 @@ export function validateImage(bytes: Uint8Array): {
   if (pngHeader) {
     precheckDimensions(pngHeader.width, pngHeader.height);
     // pngjs verifies every chunk CRC while decoding (checkCRC defaults on).
-    const decoded = PNG.sync.read(Buffer.from(bytes), { checkCRC: true });
+    let decoded: ReturnType<typeof PNG.sync.read>;
+    try {
+      decoded = PNG.sync.read(Buffer.from(bytes), { checkCRC: true });
+    } catch {
+      throw new ImageValidationError('PNG 解码失败');
+    }
     if (!decoded.width || !decoded.height || decoded.data.length === 0)
       throw new ImageValidationError('PNG 解码失败');
+    precheckDimensions(decoded.width, decoded.height);
     return { format: 'png', width: decoded.width, height: decoded.height };
   }
   if (jpegHeader) {
     precheckDimensions(jpegHeader.width, jpegHeader.height);
-    const decoded = jpeg.decode(Buffer.from(bytes), {
-      useTArray: true,
-      tolerantDecoding: false,
-      maxMemoryUsageInMB: 512
-    });
+    let decoded: { width: number; height: number; data: Uint8Array };
+    try {
+      decoded = jpeg.decode(Buffer.from(bytes), {
+        useTArray: true,
+        tolerantDecoding: false,
+        maxMemoryUsageInMB: 512
+      });
+    } catch {
+      throw new ImageValidationError('JPEG 解码失败');
+    }
     if (!decoded.width || !decoded.height || decoded.data.length === 0)
       throw new ImageValidationError('JPEG 解码失败');
+    precheckDimensions(decoded.width, decoded.height);
     return { format: 'jpeg', width: decoded.width, height: decoded.height };
   }
   throw new ImageValidationError('图像不是可解码的 PNG 或 JPEG');
