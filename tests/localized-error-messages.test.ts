@@ -18074,12 +18074,15 @@ describe('localized round7 package, runtime and client messages', () => {
       ({
         runId: 'run',
         callId: `tool:${id}`,
+        attemptId: `attempt:${id}`,
+        providerOrTool: 'web.fetch',
         kind: 'tool',
         dispatchState: 'completed',
         intent: {
           executionPin: { capability: 'web.fetch' },
           sideEffect: 'none',
           activity: 'webRead',
+          schemaDigest: 'web.fetch',
           arguments: { url: 'https://example.test/page' }
         },
         receipt: { outcome: 'succeeded', result: { value: { result: { statusCode, body } } } }
