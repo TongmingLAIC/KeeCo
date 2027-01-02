@@ -373,12 +373,12 @@ describe('V48 — 缺凭据（不使用 Worker 身份或 Echo 绕过）', () => 
       ProviderHttpError
     );
     expect(() => createProviderModelClient({ ...base, protocol: 'made.up.protocol' })).toThrow(
-      /unsupported/
+      '不支持的模型协议 made.up.protocol'
     );
     // A KNOWN protocol that is not a language ModelClient (embeddings) still
     // refuses — the catalog never silently degrades to a chat adapter.
     expect(() => createProviderModelClient({ ...base, protocol: 'openai.embeddings' })).toThrow(
-      /not a language ModelClient/
+      '不是语言模型客户端'
     );
   });
 });

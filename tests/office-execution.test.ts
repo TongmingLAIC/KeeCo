@@ -285,6 +285,6 @@ describe('Office through the sealed plugin execution target', () => {
       )
     );
     expect(confirmed.outcome).toBe('failed');
-    expect(confirmed.error?.message).toContain('model invocations cannot confirm proposals');
+    expect(confirmed.error?.message).toContain('模型调用无法确认提案');
   });
 });

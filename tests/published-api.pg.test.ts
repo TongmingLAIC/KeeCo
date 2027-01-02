@@ -227,6 +227,8 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
         exitCode = code;
       });
       try {
+        // A loaded CI runner needs minutes to boot the API process, migrate
+        // and compose plugins; the test budget is 420s.
         await until(async () => {
           if (exited) throw new Error(`Published API exited before readiness: ${output}`);
           try {
@@ -240,7 +242,7 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
           } catch {
             return false;
           }
-        }, 60_000);
+        }, 180_000);
         child.kill('SIGTERM');
         await until(() => exited);
         expect(exitCode, output).toBe(0);

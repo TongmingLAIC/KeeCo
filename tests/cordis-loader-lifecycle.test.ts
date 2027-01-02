@@ -129,7 +129,7 @@ it('retains failed group removals for retry and releases each resource only once
     await loader.root.update([{ id: 'owned', name: 'owned' }]);
     await loader.await();
     const original = loader.resolve('owned');
-    await expect(loader.root.update([])).rejects.toThrow('group update failed');
+    await expect(loader.root.update([])).rejects.toThrow('Loader 分组更新失败');
     expect(loader.resolve('owned')).toBe(original);
     await expect(loader.await()).rejects.toThrow('效果清理失败');
     failing = false;
