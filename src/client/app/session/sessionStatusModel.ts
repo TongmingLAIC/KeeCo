@@ -85,13 +85,14 @@ export function planStatus(
       steps,
       done,
       total,
-      state: live
-        ? steps.some((step) => step.status === 'in_progress')
-          ? 'running'
-          : 'pending'
-        : done === total
+      state:
+        done === total
           ? 'completed'
-          : 'incomplete',
+          : !live
+            ? 'incomplete'
+            : steps.some((step) => step.status === 'in_progress')
+              ? 'running'
+              : 'pending',
       live
     };
   };
@@ -99,12 +100,13 @@ export function planStatus(
   for (const plan of plans) {
     if (
       plan.runId &&
-      (plan.runId === liveRunId || (working.has(plan.runId) && !settled.has(plan.runId)))
+      !settled.has(plan.runId) &&
+      (liveRunId ? plan.runId === liveRunId : working.has(plan.runId))
     )
       current = plan;
   }
   if (current) return summary(current, true);
-  if (liveRunId) return null;
+  if (liveRunId && !settled.has(liveRunId)) return null;
   const last = plans.at(-1)!;
   for (let index = items.length - 1; index >= 0; index--) {
     const payload = record(items[index]?.payload);
