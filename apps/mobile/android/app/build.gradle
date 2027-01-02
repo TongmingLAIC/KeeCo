@@ -7,6 +7,7 @@ def updateOption = { String key, String fallback ->
 def updateOrigin = updateOption('KEECO_UPDATE_ORIGIN', 'https://keeco.tlaic.ac.cn')
 def releaseName = updateOption('KEECO_ANDROID_VERSION_NAME', '0.7.1')
 def releaseCode = updateOption('KEECO_ANDROID_VERSION_CODE', '71')
+def maxTrustedBytecodeBytes = 64 * 1024 * 1024
 if (releaseName.length() > 64 || !(releaseName ==~ /\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?/) ||
     !(releaseCode ==~ /[1-9]\d{0,9}/) || releaseCode.toLong() > 2100000000L) {
     throw new GradleException('Invalid Android version name or code')
@@ -32,6 +33,7 @@ android {
         buildConfigField 'String', 'KEECO_UPDATE_ORIGIN', groovy.json.JsonOutput.toJson(updateOrigin)
         buildConfigField 'String', 'KEECO_UPDATE_CHANNEL', groovy.json.JsonOutput.toJson(channel)
         buildConfigField 'String', 'QUICKJS_LIBRARY_VERSION', groovy.json.JsonOutput.toJson(quickjsKtVersion)
+        buildConfigField 'int', 'MAX_TRUSTED_BYTECODE_BYTES', maxTrustedBytecodeBytes.toString()
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -279,10 +281,11 @@ def compileTrustedBundle = tasks.register('compileTrustedBundle', JavaExec) {
     def output = layout.buildDirectory.file('generated/trustedBytecode/keeco/trusted-identity.qbc')
     inputs.files compiler, source
     inputs.property 'quickjsKtVersion', quickjsKtVersion
+    inputs.property 'maxTrustedBytecodeBytes', maxTrustedBytecodeBytes
     outputs.file output
     classpath = configurations.quickJsCompiler
     mainClass = compiler.absolutePath
-    args source.absolutePath, output.get().asFile.absolutePath, quickjsKtVersion
+    args source.absolutePath, output.get().asFile.absolutePath, quickjsKtVersion, maxTrustedBytecodeBytes
 }
 
 tasks.named('preBuild') {

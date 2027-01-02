@@ -123,7 +123,7 @@ internal class TrustedScriptCache private constructor(
 
     companion object {
         private const val KEY_ALIAS = "ac.cn.tlaic.keeco.script-cache.v1"
-        private const val MAX_BYTES = 48 * 1024 * 1024
+        private const val MAX_BYTES = BuildConfig.MAX_TRUSTED_BYTECODE_BYTES
         internal fun readPackaged(
             input: DataInputStream, library: String, engine: String, source: ByteArray
         ): ByteArray? {
