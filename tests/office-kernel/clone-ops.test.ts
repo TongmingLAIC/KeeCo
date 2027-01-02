@@ -92,7 +92,7 @@ it('inserts an empty styled row and removes it, preserving the underlying table 
       [{ type: 'insertTableRow', elementId: table.elementId, row: 99 }],
       testHost
     )
-  ).toThrow('outside');
+  ).toThrow('表格行超出所检查的表格');
   expect(() =>
     applyCommands(
       source,
