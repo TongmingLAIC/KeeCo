@@ -146,7 +146,7 @@ it('clears all candidates even if an effect cleanup throws', () => {
   });
   const aborted = vi.fn();
   core.add(entry('list', 'a', { onRemove: aborted }));
-  expect(() => declaration.dispose()).toThrow('cleanup');
+  expect(() => declaration.dispose()).toThrow('插槽清理失败');
   expect(core.snapshot()).toEqual([]);
   expect(aborted).toHaveBeenCalledOnce();
 });

@@ -104,7 +104,7 @@ describe('sheet sort over a real workbook', () => {
       const before = inspect();
       expect(() =>
         apply([{ type: 'reorderRangeRows', sheetId, range: 'A2:B3', sourceRows }])
-      ).toThrow(/permutation/);
+      ).toThrow('源行必须是所选行的一个排列。');
       expect(inspect().cells).toEqual(before.cells);
     }
   );
@@ -115,7 +115,7 @@ describe('sheet sort over a real workbook', () => {
     const before = inspect();
     expect(() =>
       apply([{ type: 'reorderRangeRows', sheetId, range: 'A2:B3', sourceRows: [3, 2] }])
-    ).toThrow(/merged cell/);
+    ).toThrow('区域与已有合并单元格重叠。');
     expect(inspect().cells).toEqual(before.cells);
   });
 
@@ -154,7 +154,7 @@ describe('sheet sort over a real workbook', () => {
     expect(sorted).toContain('<r><rPr><b/></rPr><t>bold</t></r>');
     expect(sorted).toMatch(/<c [^>]*r="B2"[^>]*s="0"[^>]*><is>/);
     expect(() => apply(xml.replace('<row>', '<row xml:space="preserve">'))).toThrow(
-      /row-local XML context/
+      '行内局部 XML 上下文的单元格无法移动。'
     );
   });
 

@@ -43,7 +43,7 @@ describe('xlsx merge ranges', () => {
     const vertical = merge(document, 'B2:B3');
     expect(() =>
       apply(vertical.document, [{ type: 'unmergeCells', sheetId, range: 'B2:C4' }])
-    ).toThrow(/overlaps an existing merged cell/);
+    ).toThrow('区域与已有合并单元格重叠。');
   });
 
   it('still refuses a merge that would drop the value of a covered cell', () => {

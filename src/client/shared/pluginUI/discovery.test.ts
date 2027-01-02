@@ -32,7 +32,7 @@ describe('shipped client contributions', () => {
     expect(read({ [path('a')]: { value: 1 } })).toBe(1);
     expect(read({ [path('b')]: { value: 2 } })).toBe(2);
     expect(() => read({ [path('a')]: { value: 1 }, [path('b')]: { value: 2 } })).toThrow(
-      /one provider/
+      '最多只能有一个提供方'
     );
     expect(() => read({ [path('a')]: {} })).toThrow(/贡献无效/);
   });

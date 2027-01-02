@@ -1,7 +1,9 @@
 name: Cancel merged PR checks
 
 on:
-  pull_request_target:
+  # pull_request_target is blocked by default in public repositories; the
+  # fork-safe pull_request event suffices because the job needs no token.
+  pull_request:
     types: [closed]
     branches: [main, dev]
 
