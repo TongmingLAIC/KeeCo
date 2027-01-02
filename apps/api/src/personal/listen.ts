@@ -36,7 +36,7 @@ export async function openListener(d: AccountRoutesScope) {
       `local_origin_port_mismatch: 绑定端口 ${port} 与配置的来源端口 ${originPort} 不同`
     );
   }
-  app.log.info({ port, dataRoot: layout.root }, 'personal-local runtime listening');
+  app.log.info({ port, dataRoot: layout.root }, 'personal-local 运行时正在监听');
 
   let closing: Promise<void> | undefined;
   return {

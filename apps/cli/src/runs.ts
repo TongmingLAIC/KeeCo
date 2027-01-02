@@ -26,7 +26,7 @@ const STATUSES: readonly RunStatus[] = [
 ];
 
 const USAGE =
-  'Usage: runs list [--limit N] [--status pending|running|canceling|succeeded|failed|canceled]\n' +
+  '用法：runs list [--limit N] [--status pending|running|canceling|succeeded|failed|canceled]\n' +
   '       runs show <runId>\n' +
   '       runs events <runId> [--after N] [--limit N]';
 
@@ -154,7 +154,7 @@ export async function runsCommand(argv: string[], store: RunStore, scope: RunSco
       ...(status ? { status } : {})
     });
     for (const run of rows) console.log(formatRunRow(run));
-    console.log(`(${rows.length} runs, newest first${status ? `, status ${status}` : ''})`);
+    console.log(`（${rows.length} 条运行，最新在前${status ? `，状态 ${status}` : ''}）`);
     return;
   }
   const runId = positional[0];

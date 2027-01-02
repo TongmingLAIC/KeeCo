@@ -130,7 +130,7 @@ describe('community Skill adapter', () => {
         code,
         message: 'Reason from the host',
         retriable: false,
-        guidance: expect.stringContaining('stop')
+        guidance: expect.stringContaining('停止')
       });
       expect(result).not.toHaveProperty('reviewUrl');
     }

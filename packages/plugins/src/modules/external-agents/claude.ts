@@ -439,9 +439,7 @@ export class ClaudeConnection {
                 throw new Error('external_agent_result_unrecognized');
               if (success && typeof message.result !== 'string')
                 throw new Error('external_agent_result_invalid');
-              const output = success
-                ? String(message.result)
-                : 'Claude Code reported task failure.';
+              const output = success ? String(message.result) : 'Claude Code 报告任务失败。';
               if (Buffer.byteLength(output) > 1024 * 1024)
                 throw new Error('external_agent_output_limit');
               call.state = success ? 'completed' : 'failed';

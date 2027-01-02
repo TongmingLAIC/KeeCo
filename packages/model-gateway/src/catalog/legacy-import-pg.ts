@@ -401,7 +401,7 @@ export class PgLegacyImportStore implements LegacyImportStore {
   }
 
   private maybeInterrupt(after: LegacyTableName | undefined, table: LegacyTableName): void {
-    if (after === table) throw new Error(`simulated interrupt after ${table}`);
+    if (after === table) throw new Error(`模拟中断，发生在 ${table} 之后`);
   }
 
   private async lockCatalog(client: PoolClient, targetSchema: string): Promise<void> {

@@ -691,7 +691,7 @@ export class DataPublications {
     ).rows;
     if (active.length)
       throw new Error(
-        `data_read_context_required: pass an active readId (${active.map((row) => String(row.id)).join(', ')}) to read the pinned revision, or close the contexts before a live read`
+        `data_read_context_required: 请传入活跃的 readId（${active.map((row) => String(row.id)).join(', ')}）以读取固定修订，或在实时读取前关闭这些上下文`
       );
   }
   async reader(

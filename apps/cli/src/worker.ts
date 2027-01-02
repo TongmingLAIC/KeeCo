@@ -168,7 +168,7 @@ export async function releaseWorkerCompositions(resources: {
   if (failures.length)
     throw new AggregateError(
       failures.map((failure) => failure.reason),
-      `Worker compositions were not fully released: ${failures.map((failure) => failure.name).join(', ')}`
+      `Worker 组合未完全释放：${failures.map((failure) => failure.name).join(', ')}`
     );
 }
 
@@ -355,7 +355,7 @@ export async function workerCommand(
           if (failures.length)
             throw new AggregateError(
               failures.map((result) => result.reason),
-              'Office Cordis resources were not fully released'
+              'Office Cordis 资源未完全释放'
             );
         }
       };
@@ -1247,7 +1247,7 @@ export async function workerCommand(
         };
       });
       try {
-        console.error(`published Worker ready (publication=${publicationId})`);
+        console.error(`已发布 Worker 就绪（publication=${publicationId}）`);
         await runPublishedExecutionWorker(candidate, stopRequested);
       } finally {
         removeSignals();

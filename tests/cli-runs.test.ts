@@ -138,13 +138,13 @@ describe('runs command dispatch', () => {
       await runsCommand(['list'], store, scope);
       const rows = lines.filter((line) => line.includes('run_'));
       expect(rows).toHaveLength(2);
-      expect(lines.at(-1)).toContain('newest first');
+      expect(lines.at(-1)).toContain('最新在前');
       expect(rows[1]).toContain('first');
       expect(rows[0]).toContain('second');
       const before = lines.length;
       await runsCommand(['list', '--status', 'running'], store, scope);
       expect(lines.slice(before).some((line) => line.includes('run_'))).toBe(false);
-      expect(lines.at(-1)).toContain('status running');
+      expect(lines.at(-1)).toContain('状态 running');
       await service.submit({ idempotencyKey: 'cli-list-0003', prompt: 'third', tools: [] });
       await runsCommand(['list', '--limit', '1'], store, scope);
       expect(lines.at(-2)).toContain('third');
@@ -174,11 +174,11 @@ describe('runs command dispatch', () => {
     await expect(runsCommand(['show', 'run_missing'], store, scope)).rejects.toThrow(
       '未找到运行 run_missing。'
     );
-    await expect(runsCommand(['show'], store, scope)).rejects.toThrow('Usage');
+    await expect(runsCommand(['show'], store, scope)).rejects.toThrow('用法');
     await expect(runsCommand(['list', '--status', 'exploded'], store, scope)).rejects.toThrow(
-      'Usage'
+      '用法'
     );
-    await expect(runsCommand(['purge'], store, scope)).rejects.toThrow('Usage');
+    await expect(runsCommand(['purge'], store, scope)).rejects.toThrow('用法');
   });
 
   it('tails run events from a cursor', async () => {

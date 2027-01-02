@@ -245,7 +245,7 @@ export class InMemoryLegacyImportStore implements LegacyImportStore {
           status: 'written'
         });
         if (options.simulateFailureAfter === table) {
-          throw new Error(`simulated interrupt after ${table}`);
+          throw new Error(`模拟中断，发生在 ${table} 之后`);
         }
       };
       write('providers', plan.selected.providers);

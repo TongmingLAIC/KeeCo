@@ -53,7 +53,7 @@ export function sharedMemoryMcp(
     {
       name: 'memory.read',
       title: '读取记忆',
-      description: 'Read the current Markdown document in an authorized scope.',
+      description: '读取授权范围内的当前 Markdown 文档。',
       readOnly: true,
       schema: readInput,
       call: async (owner, args) => document(owner, readInput.parse(args).scope)
@@ -62,7 +62,7 @@ export function sharedMemoryMcp(
       name: 'memory.write',
       title: '写入记忆',
       description:
-        'Pass only scope to obtain the revision. To replace the Markdown document, include text, expectedRevision and a stable commandId.',
+        '仅传 scope 可获取修订号。要替换 Markdown 文档，请同时传入 text、expectedRevision 与稳定的 commandId。',
       readOnly: false,
       schema: writeInput,
       call: async (owner, args, grantId) => {

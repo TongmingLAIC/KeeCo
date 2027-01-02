@@ -390,11 +390,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
       transformed = transformed.slice(0, edit.start) + edit.text + transformed.slice(edit.end);
     // Strip TypeScript declarations without evaluating plugins or their build scripts.
     if (/\.[cm]?ts$/.test(path)) {
-      refuse(
-        path,
-        'build-required',
-        'Publish JavaScript before target adaptation; source build approval is separate'
-      );
+      refuse(path, 'build-required', '目标适配前请先发布 JavaScript；源码构建审批另行处理');
       continue;
     }
     output.set(path, Buffer.from(transformed));

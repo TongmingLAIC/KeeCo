@@ -197,10 +197,7 @@ export function createRateLimiter(
   const { client } = connection;
   const guard = (): void => {
     if (!connection.isReady())
-      throw new RedisError(
-        'redis_closed',
-        'Redis connection is not ready (closed or reconnecting)'
-      );
+      throw new RedisError('redis_closed', 'Redis 连接尚未就绪（已关闭或正在重连）');
   };
   const toResult = (count: number, ttlMs: number, limit: number): RateLimitResult => ({
     allowed: count <= limit,

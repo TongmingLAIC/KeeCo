@@ -216,7 +216,7 @@ function nativeToolFailure(error: unknown): { code: string; message: string } {
   }
   return {
     code: 'native_tool_failed',
-    message: error instanceof Error ? error.message : 'Native tool failed'
+    message: error instanceof Error ? error.message : '原生工具失败'
   };
 }
 

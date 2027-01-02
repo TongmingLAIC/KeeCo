@@ -84,11 +84,11 @@ import { createAcpServeRole, type AcpServeRole } from './acp.js';
  */
 
 export const ACP_CLI_USAGE =
-  'Usage: acp serve [--config file]\n' +
+  '用法：acp serve [--config file]\n' +
   '       acp connect --peer <peerId> [--config file] [--cwd <absolute path>] [--set-config <id> --value <value>]\n' +
   '       acp connect --peer <peerId> --configuration-history <sessionId> [--config file]\n' +
-  '  serve   Agent role over process stdio (stdout = protocol only)\n' +
-  '  connect spawn one approved untrusted peer through the OS-isolated host';
+  '  serve   以进程 stdio 提供 Agent 角色（stdout 仅用于协议）\n' +
+  '  connect 通过操作系统隔离宿主启动一个已批准的非受信对端';
 
 export function acpAuthorizationPort(): AcpAuthorizationPort {
   return {

@@ -631,7 +631,7 @@ function shapeFail(detail: string): never {
 }
 
 function unknownField(field: string): never {
-  throw new ShapeMismatch(field, `json: unknown field "${field}"`);
+  throw new ShapeMismatch(field, `json: 未知字段 "${field}"`);
 }
 
 type RawObject = { [key: string]: NormValue };
@@ -651,34 +651,34 @@ function foldEntries(object: RawObject, known: readonly string[]): Map<string, N
 
 function asObject(value: NormValue, what: string): RawObject {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    shapeFail(`json: cannot unmarshal into ${what}`);
+    shapeFail(`json: 无法将值解析为 ${what}`);
   }
   return value as RawObject;
 }
 
 function asString(value: NormValue, what: string): string {
-  if (typeof value !== 'string') shapeFail(`json: cannot unmarshal into ${what}`);
+  if (typeof value !== 'string') shapeFail(`json: 无法将值解析为 ${what}`);
   return value;
 }
 
 function asBoolean(value: NormValue, what: string): boolean {
-  if (typeof value !== 'boolean') shapeFail(`json: cannot unmarshal into ${what}`);
+  if (typeof value !== 'boolean') shapeFail(`json: 无法将值解析为 ${what}`);
   return value;
 }
 
 function asInteger(value: NormValue, what: string): number {
   if (typeof value === 'bigint') {
     if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) {
-      shapeFail(`json: cannot unmarshal out-of-range integer into ${what}`);
+      shapeFail(`json: 整数超出范围：${what}`);
     }
     return Number(value);
   }
   if (typeof value === 'number' && Number.isInteger(value)) return value;
-  shapeFail(`json: cannot unmarshal into ${what}`);
+  shapeFail(`json: 无法将值解析为 ${what}`);
 }
 
 function asArray(value: NormValue, what: string): NormValue[] {
-  if (!Array.isArray(value)) shapeFail(`json: cannot unmarshal into ${what}`);
+  if (!Array.isArray(value)) shapeFail(`json: 无法将值解析为 ${what}`);
   return value;
 }
 
@@ -1377,14 +1377,10 @@ function containsFold(items: readonly string[], want: string): boolean {
 function validateImage(image: PackageImageSpec): void {
   const value = image.ref.trim();
   if (value === '') {
-    invalid('PackageFieldRequired', '/spec/image/ref', 'immutable OCI image reference is required');
+    invalid('PackageFieldRequired', '/spec/image/ref', '需要不可变的 OCI 镜像引用');
   }
   if (!IMMUTABLE_IMAGE_REF.test(value) || value.endsWith(`@sha256:${'0'.repeat(64)}`)) {
-    invalid(
-      'PackageImageDigestRequired',
-      '/spec/image/ref',
-      'only a valid sha256 image digest is admissible'
-    );
+    invalid('PackageImageDigestRequired', '/spec/image/ref', '仅接受有效的 sha256 镜像摘要');
   }
 }
 
@@ -1393,58 +1389,46 @@ function validateProcess(process: PackageProcessSpec): void {
     invalid(
       'PackageFieldRequired',
       '/spec/process/entrypoint',
-      'entrypoint is required when image defaults are disabled'
+      '禁用镜像默认配置时必须声明 entrypoint'
     );
   }
   if (process.useImageDefaults && process.entrypoint.length > 0) {
     invalid(
       'PackageValueInvalid',
       '/spec/process/entrypoint',
-      'entrypoint cannot override image defaults'
+      '启用镜像默认配置时不能覆盖 entrypoint'
     );
   }
   if (process.workingDirectory !== '' && !safeAbsolutePath(process.workingDirectory)) {
     invalid(
       'PackageUnsafePath',
       '/spec/process/workingDirectory',
-      'working directory must be an absolute normalized non-root path'
+      '工作目录必须是非根用户的规范化绝对路径'
     );
   }
   const seen = new Set<string>();
   process.environment.forEach((variable, index) => {
     const fieldPath = `/spec/process/environment/${index}`;
     if (!ENVIRONMENT_NAME_PATTERN.test(variable.name)) {
-      invalid('PackageValueInvalid', `${fieldPath}/name`, 'environment name is invalid');
+      invalid('PackageValueInvalid', `${fieldPath}/name`, '环境变量名无效');
     }
     if (seen.has(variable.name)) {
-      invalid('PackageDuplicateName', `${fieldPath}/name`, 'environment names must be unique');
+      invalid('PackageDuplicateName', `${fieldPath}/name`, '环境变量名必须唯一');
     }
     seen.add(variable.name);
     switch (variable.source) {
       case 'literal':
         if (sensitiveEnvironmentName(variable.name)) {
-          invalid(
-            'PackageSecretDisclosure',
-            fieldPath,
-            'credential-shaped environment variables cannot contain literal values'
-          );
+          invalid('PackageSecretDisclosure', fieldPath, '凭据类环境变量不能包含字面量值');
         }
         if (variable.binding !== '') {
-          invalid(
-            'PackageValueInvalid',
-            `${fieldPath}/binding`,
-            'literal variables cannot declare a binding'
-          );
+          invalid('PackageValueInvalid', `${fieldPath}/binding`, '字面量变量不能声明绑定');
         }
         break;
       case 'systemService':
       case 'managedProjection':
         if (variable.binding.trim() === '' || variable.value !== '') {
-          invalid(
-            'PackageSecretDisclosure',
-            fieldPath,
-            'bound variables require a reference and cannot carry a literal value'
-          );
+          invalid('PackageSecretDisclosure', fieldPath, '绑定变量必须提供引用，不能携带字面量值');
         }
         break;
       case 'modelEgress':
@@ -1452,16 +1436,12 @@ function validateProcess(process: PackageProcessSpec): void {
           invalid(
             'PackageValueInvalid',
             `${fieldPath}/binding`,
-            'model egress binding must be baseURL, apiKey, or defaultModel'
+            '模型出站绑定只能是 baseURL、apiKey 或 defaultModel'
           );
         }
         break;
       default:
-        invalid(
-          'PackageValueInvalid',
-          `${fieldPath}/source`,
-          'environment source is not supported'
-        );
+        invalid('PackageValueInvalid', `${fieldPath}/source`, '不支持该环境变量来源');
     }
   });
 }
@@ -1475,62 +1455,46 @@ function validateProbe(probe: PackageProbe, fieldPath: string): void {
         invalid(
           'PackageUnsafePath',
           `${fieldPath}/path`,
-          'HTTP and WebSocket probes require a normalized absolute path'
+          'HTTP 与 WebSocket 探针需要规范化的绝对路径'
         );
       }
       break;
     case 'tcp':
       if (probe.path !== '') {
-        invalid('PackageValueInvalid', `${fieldPath}/path`, 'TCP probes do not use an HTTP path');
+        invalid('PackageValueInvalid', `${fieldPath}/path`, 'TCP 探针不使用 HTTP 路径');
       }
       break;
     default:
-      invalid('PackageValueInvalid', `${fieldPath}/kind`, 'probe kind is not supported');
+      invalid('PackageValueInvalid', `${fieldPath}/kind`, '不支持该探针类型');
   }
   if (probe.timeoutSeconds < 1 || probe.timeoutSeconds > 60) {
-    invalid(
-      'PackageValueInvalid',
-      `${fieldPath}/timeoutSeconds`,
-      'probe timeout must be between 1 and 60 seconds'
-    );
+    invalid('PackageValueInvalid', `${fieldPath}/timeoutSeconds`, '探针超时必须在 1 到 60 秒之间');
   }
 }
 
 function validateServices(items: readonly PackageServiceSpec[]): Map<string, PackageServiceSpec> {
   if (items.length === 0) {
-    invalid('PackageFieldRequired', '/spec/services', 'at least one named service is required');
+    invalid('PackageFieldRequired', '/spec/services', '至少需要一个具名服务');
   }
   const seen = new Map<string, PackageServiceSpec>();
   let primary = 0;
   items.forEach((service, index) => {
     const fieldPath = `/spec/services/${index}`;
     if (!NAME_PATTERN.test(service.name)) {
-      invalid('PackageValueInvalid', `${fieldPath}/name`, 'service name is invalid');
+      invalid('PackageValueInvalid', `${fieldPath}/name`, '服务名无效');
     }
     if (seen.has(service.name)) {
-      invalid('PackageDuplicateName', `${fieldPath}/name`, 'service names must be unique');
+      invalid('PackageDuplicateName', `${fieldPath}/name`, '服务名必须唯一');
     }
     if (service.protocol !== 'http' && service.protocol !== 'tcp') {
-      invalid(
-        'PackageValueInvalid',
-        `${fieldPath}/protocol`,
-        'service protocol must be http or tcp'
-      );
+      invalid('PackageValueInvalid', `${fieldPath}/protocol`, '服务协议必须是 http 或 tcp');
     }
     if (service.containerPort < 1 || service.containerPort > 65535) {
-      invalid(
-        'PackageValueInvalid',
-        `${fieldPath}/containerPort`,
-        'container port is outside 1..65535'
-      );
+      invalid('PackageValueInvalid', `${fieldPath}/containerPort`, '容器端口超出 1..65535');
     }
     if (service.primary) primary += 1;
     if (service.required && service.readiness.kind === '') {
-      invalid(
-        'PackageProbeRequired',
-        `${fieldPath}/readiness`,
-        'required services need readiness evidence'
-      );
+      invalid('PackageProbeRequired', `${fieldPath}/readiness`, '必需服务需要就绪依据');
     }
     validateProbe(service.readiness, `${fieldPath}/readiness`);
     validateProbe(service.liveness, `${fieldPath}/liveness`);
@@ -1539,13 +1503,13 @@ function validateServices(items: readonly PackageServiceSpec[]): Map<string, Pac
       invalid(
         'PackageProbeRequired',
         `${fieldPath}/transport`,
-        'websocket service requires a websocket transport probe'
+        'WebSocket 服务需要 WebSocket 传输探针'
       );
     }
     seen.set(service.name, service);
   });
   if (primary !== 1) {
-    invalid('PackageValueInvalid', '/spec/services', 'exactly one primary service is required');
+    invalid('PackageValueInvalid', '/spec/services', '必须且只能有一个主服务');
   }
   return seen;
 }
@@ -1556,45 +1520,29 @@ function validateStorage(items: readonly PackageStorageSlot[]): Map<string, Pack
   items.forEach((slot, index) => {
     const fieldPath = `/spec/storage/${index}`;
     if (!NAME_PATTERN.test(slot.slot)) {
-      invalid('PackageValueInvalid', `${fieldPath}/slot`, 'storage slot name is invalid');
+      invalid('PackageValueInvalid', `${fieldPath}/slot`, '存储槽名称无效');
     }
     if (seenSlots.has(slot.slot)) {
-      invalid('PackageDuplicateName', `${fieldPath}/slot`, 'storage slot names must be unique');
+      invalid('PackageDuplicateName', `${fieldPath}/slot`, '存储槽名称必须唯一');
     }
     if (!safeAbsolutePath(slot.mountPath)) {
       invalid(
         'PackageUnsafePath',
         `${fieldPath}/mountPath`,
-        'mount path must be absolute, normalized, and non-root'
+        '挂载路径必须是非根用户的规范化绝对路径'
       );
     }
     if (seenPaths.has(slot.mountPath)) {
-      invalid(
-        'PackageDuplicateName',
-        `${fieldPath}/mountPath`,
-        'storage mount paths must be unique'
-      );
+      invalid('PackageDuplicateName', `${fieldPath}/mountPath`, '存储挂载路径必须唯一');
     }
     if (slot.owner.uid <= 0) {
-      invalid(
-        'PackageUnsafeIdentity',
-        `${fieldPath}/owner/uid`,
-        'storage owner UID must be non-root'
-      );
+      invalid('PackageUnsafeIdentity', `${fieldPath}/owner/uid`, '存储所有者 UID 不能为 root');
     }
     if (slot.owner.gid <= 0) {
-      invalid(
-        'PackageUnsafeIdentity',
-        `${fieldPath}/owner/gid`,
-        'storage owner GID must be non-root'
-      );
+      invalid('PackageUnsafeIdentity', `${fieldPath}/owner/gid`, '存储所有者 GID 不能为 root');
     }
     if (slot.mode === 0 || slot.mode > 0o777 || (slot.mode & 0o002) !== 0) {
-      invalid(
-        'PackageUnsafeMode',
-        `${fieldPath}/mode`,
-        'mode must be a non-world-writable POSIX permission'
-      );
+      invalid('PackageUnsafeMode', `${fieldPath}/mode`, 'mode 必须是非所有用户可写的 POSIX 权限');
     }
     switch (slot.class) {
       case 'persistent':
@@ -1607,7 +1555,7 @@ function validateStorage(items: readonly PackageStorageSlot[]): Map<string, Pack
           invalid(
             'PackageWriteAuthorityConflict',
             fieldPath,
-            'persistent storage requires one workload writer, capacity, and atomic-write semantics'
+            '持久存储需要一个工作负载写入方、容量与原子写语义'
           );
         }
         break;
@@ -1617,21 +1565,17 @@ function validateStorage(items: readonly PackageStorageSlot[]): Map<string, Pack
           invalid(
             'PackageWriteAuthorityConflict',
             `${fieldPath}/writer`,
-            'platform projections must be platform-written and workload-read-only'
+            '平台投影必须由平台写入且工作负载只读'
           );
         }
         break;
       case 'ephemeral':
         if (slot.writer !== 'workload' && slot.writer !== 'none') {
-          invalid(
-            'PackageWriteAuthorityConflict',
-            `${fieldPath}/writer`,
-            'ephemeral storage writer is invalid'
-          );
+          invalid('PackageWriteAuthorityConflict', `${fieldPath}/writer`, '临时存储写入方无效');
         }
         break;
       default:
-        invalid('PackageValueInvalid', `${fieldPath}/class`, 'storage class is not supported');
+        invalid('PackageValueInvalid', `${fieldPath}/class`, '不支持该存储类别');
     }
     seenSlots.set(slot.slot, slot);
     seenPaths.add(slot.mountPath);
@@ -1647,10 +1591,10 @@ function validateInitialization(
   actions.forEach((action, index) => {
     const fieldPath = `/spec/initialization/${index}`;
     if (!NAME_PATTERN.test(action.id)) {
-      invalid('PackageValueInvalid', `${fieldPath}/id`, 'initialization id is invalid');
+      invalid('PackageValueInvalid', `${fieldPath}/id`, '初始化 id 无效');
     }
     if (seen.has(action.id)) {
-      invalid('PackageDuplicateName', `${fieldPath}/id`, 'initialization ids must be unique');
+      invalid('PackageDuplicateName', `${fieldPath}/id`, '初始化 id 必须唯一');
     }
     seen.add(action.id);
     switch (action.kind) {
@@ -1660,32 +1604,20 @@ function validateInitialization(
       case 'dataMigration':
         break;
       default:
-        invalid(
-          'PackageUnsafeInitialization',
-          `${fieldPath}/kind`,
-          'only structured idempotent initialization is allowed'
-        );
+        invalid('PackageUnsafeInitialization', `${fieldPath}/kind`, '仅允许结构化的幂等初始化');
     }
     if (action.revision.trim() === '') {
-      invalid(
-        'PackageFieldRequired',
-        `${fieldPath}/revision`,
-        'initialization revision is required'
-      );
+      invalid('PackageFieldRequired', `${fieldPath}/revision`, '需要初始化修订号');
     }
     if (action.targetPaths.length === 0) {
-      invalid(
-        'PackageFieldRequired',
-        `${fieldPath}/targetPaths`,
-        'initialization must declare target paths'
-      );
+      invalid('PackageFieldRequired', `${fieldPath}/targetPaths`, '初始化必须声明目标路径');
     }
     action.targetPaths.forEach((target, pathIndex) => {
       if (!safeAbsolutePath(target)) {
         invalid(
           'PackageUnsafePath',
           `${fieldPath}/targetPaths/${pathIndex}`,
-          'initialization target must be an absolute normalized non-root path'
+          '初始化目标必须是非根用户的规范化绝对路径'
         );
       }
       const slot = storageForPath(storage, target);
@@ -1693,7 +1625,7 @@ function validateInitialization(
         invalid(
           'PackageUnsafePath',
           `${fieldPath}/targetPaths/${pathIndex}`,
-          'initialization target must belong to a declared storage slot'
+          '初始化目标必须属于已声明的存储槽'
         );
       }
       if (
@@ -1704,16 +1636,12 @@ function validateInitialization(
         invalid(
           'PackageWriteAuthorityConflict',
           `${fieldPath}/kind`,
-          'managed projection initialization needs a platform-owned projection slot'
+          '托管投影初始化需要平台拥有的投影槽'
         );
       }
     });
     if (action.sourcePath !== '' && !safeAbsolutePath(action.sourcePath)) {
-      invalid(
-        'PackageUnsafePath',
-        `${fieldPath}/sourcePath`,
-        'copy source must be a normalized image path'
-      );
+      invalid('PackageUnsafePath', `${fieldPath}/sourcePath`, '复制来源必须是规范化的镜像内路径');
     }
   });
 }
@@ -1724,14 +1652,14 @@ function validateModelEgress(model: PackageModelEgressSpec): void {
       invalid(
         'PackageValueInvalid',
         '/spec/modelEgress/bindingProfile',
-        'binding profile requires at least one protocol'
+        '绑定配置至少需要一个协议'
       );
     }
     if (model.recommendedDefault.trim() !== '' || model.recommendedModels.length !== 0) {
       invalid(
         'PackageValueInvalid',
         '/spec/modelEgress/recommendedModels',
-        'model recommendations require at least one protocol'
+        '模型推荐至少需要一个协议'
       );
     }
     return;
@@ -1740,7 +1668,7 @@ function validateModelEgress(model: PackageModelEgressSpec): void {
     invalid(
       'PackageFieldRequired',
       '/spec/modelEgress/bindingProfile',
-      'model egress protocols require a platform binding profile'
+      '模型出站协议需要平台绑定配置'
     );
   }
   const seen = new Set<string>();
@@ -1749,14 +1677,14 @@ function validateModelEgress(model: PackageModelEgressSpec): void {
       invalid(
         'PackageValueInvalid',
         `/spec/modelEgress/protocols/${index}`,
-        'model egress protocol is unsupported'
+        '不支持该模型出站协议'
       );
     }
     if (seen.has(protocol)) {
       invalid(
         'PackageDuplicateName',
         `/spec/modelEgress/protocols/${index}`,
-        'model egress protocols must be unique'
+        '模型出站协议必须唯一'
       );
     }
     seen.add(protocol);
@@ -1768,14 +1696,14 @@ function validateModelEgress(model: PackageModelEgressSpec): void {
       invalid(
         'PackageValueInvalid',
         `/spec/modelEgress/recommendedModels/${index}`,
-        'recommended model id is invalid'
+        '推荐的模型 id 无效'
       );
     }
     if (recommended.has(value)) {
       invalid(
         'PackageDuplicateName',
         `/spec/modelEgress/recommendedModels/${index}`,
-        'recommended models must be unique'
+        '推荐的模型必须唯一'
       );
     }
     recommended.add(value);
@@ -1786,14 +1714,14 @@ function validateModelEgress(model: PackageModelEgressSpec): void {
       invalid(
         'PackageValueInvalid',
         '/spec/modelEgress/recommendedDefault',
-        'recommended default model id is invalid'
+        '推荐的默认模型 id 无效'
       );
     }
     if (recommended.size !== 0 && !recommended.has(defaultModel)) {
       invalid(
         'PackageValueInvalid',
         '/spec/modelEgress/recommendedDefault',
-        'recommended default must appear in recommendedModels when that list is non-empty'
+        'recommendedModels 非空时，推荐的默认模型必须出现在其中'
       );
     }
   }
@@ -1801,7 +1729,7 @@ function validateModelEgress(model: PackageModelEgressSpec): void {
 
 function validateOperatorConfigValue(kind: string, value: string): string | null {
   if (value === '' || value.length > 4096 || value.includes('\x00')) {
-    return 'operatorConfig value is invalid';
+    return 'operatorConfig 值无效';
   }
   switch (kind) {
     case 'string':
@@ -1810,14 +1738,12 @@ function validateOperatorConfigValue(kind: string, value: string): string | null
       // strconv.ParseFloat: decimal/exponent forms plus inf words.
       if (YAML_STYLE_FLOAT.test(value) && !Number.isNaN(Number(value))) return null;
       if (/^[-+]?inf(inity)?$/i.test(value)) return null;
-      return 'operatorConfig value must be a number';
+      return 'operatorConfig 值必须是数字';
     }
     case 'bool':
-      return value === 'true' || value === 'false'
-        ? null
-        : 'operatorConfig value must be true or false';
+      return value === 'true' || value === 'false' ? null : 'operatorConfig 值必须是 true 或 false';
     default:
-      return 'operatorConfig type is unsupported';
+      return '不支持该 operatorConfig 类型';
   }
 }
 
@@ -1834,39 +1760,39 @@ function validateOperatorConfig(
       invalid(
         'PackageValueInvalid',
         `${fieldPath}/name`,
-        'operatorConfig name must be an environment variable identifier'
+        'operatorConfig 名称必须是环境变量标识符'
       );
     }
     if (seen.has(name)) {
-      invalid('PackageDuplicateName', `${fieldPath}/name`, 'operatorConfig names must be unique');
+      invalid('PackageDuplicateName', `${fieldPath}/name`, 'operatorConfig 名称必须唯一');
     }
     seen.add(name);
     if (envNames.has(name)) {
       invalid(
         'PackageDuplicateName',
         `${fieldPath}/name`,
-        'operatorConfig name conflicts with process.environment'
+        'operatorConfig 名称与 process.environment 冲突'
       );
     }
     if (item.type !== 'string' && item.type !== 'number' && item.type !== 'bool') {
       invalid(
         'PackageValueInvalid',
         `${fieldPath}/type`,
-        'operatorConfig type must be string, number, or bool'
+        'operatorConfig 类型必须是 string、number 或 bool'
       );
     }
     if (item.changeImpact !== 'reload' && item.changeImpact !== 'restart') {
       invalid(
         'PackageValueInvalid',
         `${fieldPath}/changeImpact`,
-        'operatorConfig changeImpact must be reload or restart'
+        'operatorConfig changeImpact 必须是 reload 或 restart'
       );
     }
     if (item.sensitive && item.default.trim() !== '') {
       invalid(
         'PackageSecretDisclosure',
         `${fieldPath}/default`,
-        'sensitive operatorConfig cannot declare a plaintext default'
+        '敏感 operatorConfig 不能声明明文默认值'
       );
     }
     const defaultValue = item.default.trim();
@@ -1888,11 +1814,11 @@ function validateConfigProjection(targets: readonly PackageConfigProjectionTarge
         invalid(
           'PackageValueInvalid',
           `${fieldPath}/name`,
-          'configProjection name must be 1 to 80 characters'
+          'configProjection 名称长度必须为 1 到 80 个字符'
         );
       }
       if (seenNames.has(name)) {
-        invalid('PackageDuplicateName', `${fieldPath}/name`, 'configProjection name is duplicated');
+        invalid('PackageDuplicateName', `${fieldPath}/name`, 'configProjection 名称重复');
       }
       seenNames.add(name);
     }
@@ -1900,14 +1826,10 @@ function validateConfigProjection(targets: readonly PackageConfigProjectionTarge
     target.contentTypes.forEach((contentType, contentIndex) => {
       const contentPath = `${fieldPath}/contentTypes/${contentIndex}`;
       if (!CONFIG_CONTENT_TYPES.has(contentType)) {
-        invalid(
-          'PackageValueInvalid',
-          contentPath,
-          'configProjection content type is not supported'
-        );
+        invalid('PackageValueInvalid', contentPath, '不支持该 configProjection 内容类型');
       }
       if (seenContentTypes.has(contentType)) {
-        invalid('PackageDuplicateName', contentPath, 'configProjection content type is duplicated');
+        invalid('PackageDuplicateName', contentPath, 'configProjection 内容类型重复');
       }
       seenContentTypes.add(contentType);
     });
@@ -1916,33 +1838,29 @@ function validateConfigProjection(targets: readonly PackageConfigProjectionTarge
       invalid(
         'PackageValueInvalid',
         `${fieldPath}/targetPath`,
-        'configProjection targetPath must be an absolute path'
+        'configProjection targetPath 必须是绝对路径'
       );
     }
     if (seenPaths.has(path)) {
       invalid(
         'PackageDuplicateName',
         `${fieldPath}/targetPath`,
-        'configProjection targetPath is duplicated'
+        'configProjection targetPath 重复'
       );
     }
     seenPaths.add(path);
     if (target.format !== 'json') {
-      invalid('PackageValueInvalid', `${fieldPath}/format`, 'configProjection format must be json');
+      invalid('PackageValueInvalid', `${fieldPath}/format`, 'configProjection 格式必须是 json');
     }
     if (target.strategy !== 'merge' && target.strategy !== 'replace') {
       invalid(
         'PackageValueInvalid',
         `${fieldPath}/strategy`,
-        'configProjection strategy must be merge or replace'
+        'configProjection 策略必须是 merge 或 replace'
       );
     }
     if (target.mappings.length === 0) {
-      invalid(
-        'PackageValueInvalid',
-        `${fieldPath}/mappings`,
-        'configProjection requires at least one mapping'
-      );
+      invalid('PackageValueInvalid', `${fieldPath}/mappings`, 'configProjection 至少需要一条映射');
     }
     const seenPointers = new Set<string>();
     target.mappings.forEach((mapping, mappingIndex) => {
@@ -1950,17 +1868,17 @@ function validateConfigProjection(targets: readonly PackageConfigProjectionTarge
       const source = mapping.source.trim();
       const pointer = mapping.pointer.trim();
       if (!CONFIG_PROJECTION_SOURCES.has(source)) {
-        invalid('PackageValueInvalid', `${mappingPath}/source`, 'mapping source is not supported');
+        invalid('PackageValueInvalid', `${mappingPath}/source`, '不支持该映射来源');
       }
       if (pointer === '' || !pointer.startsWith('/')) {
         invalid(
           'PackageValueInvalid',
           `${mappingPath}/pointer`,
-          'mapping pointer must be a JSON Pointer'
+          'mapping pointer 必须是 JSON Pointer'
         );
       }
       if (seenPointers.has(pointer)) {
-        invalid('PackageDuplicateName', `${mappingPath}/pointer`, 'mapping pointer is duplicated');
+        invalid('PackageDuplicateName', `${mappingPath}/pointer`, 'mapping pointer 重复');
       }
       seenPointers.add(pointer);
       const merge = mapping.merge.trim();
@@ -1968,7 +1886,7 @@ function validateConfigProjection(targets: readonly PackageConfigProjectionTarge
         invalid(
           'PackageValueInvalid',
           `${mappingPath}/merge`,
-          'mapping merge must be replace or append-by-key'
+          'mapping 合并方式必须是 replace 或 append-by-key'
         );
       }
     });
@@ -2021,11 +1939,11 @@ function validateInjectedFiles(
       invalid(
         'PackageUnsafePath',
         `${fieldPath}/path`,
-        'injected file path must be absolute, normalized, and non-root'
+        '注入文件路径必须是非根用户的规范化绝对路径'
       );
     }
     if (seen.has(path)) {
-      invalid('PackageDuplicateName', `${fieldPath}/path`, 'injected file path is duplicated');
+      invalid('PackageDuplicateName', `${fieldPath}/path`, '注入文件路径重复');
     }
     seen.add(path);
     if (
@@ -2037,30 +1955,22 @@ function validateInjectedFiles(
       invalid(
         'PackageValueInvalid',
         `${fieldPath}/source`,
-        'injected file source must be paste, upload, or image'
+        '注入文件来源必须是 paste、upload 或 image'
       );
     }
     if (file.content.includes('\x00') || file.content.length > 256 * 1024) {
-      invalid(
-        'PackageValueInvalid',
-        `${fieldPath}/content`,
-        'injected file must be text and at most 256KiB'
-      );
+      invalid('PackageValueInvalid', `${fieldPath}/content`, '注入文件必须是文本且不超过 256KiB');
     }
     for (const match of file.content.matchAll(INJECTED_PLACEHOLDER)) {
       if (!validInjectedValueKey(match[1]!, customKeys)) {
-        invalid(
-          'PackageValueInvalid',
-          `${fieldPath}/content`,
-          'injected file references an unknown .Values key'
-        );
+        invalid('PackageValueInvalid', `${fieldPath}/content`, '注入文件引用了未知的 .Values 键');
       }
     }
     if (!injectedFileCoveredByStorage(path, storage)) {
       invalid(
         'PackageWriteAuthorityConflict',
         `${fieldPath}/path`,
-        'injected file must land under a writable persistent mount'
+        '注入文件必须落在可写的持久挂载下'
       );
     }
   });
@@ -2071,21 +1981,21 @@ function validateConfiguration(configuration: PackageConfigurationSpec): void {
     invalid(
       'PackageValueInvalid',
       '/spec/configuration/strategy',
-      'configuration strategy must be merge or replace'
+      '配置策略必须是 merge 或 replace'
     );
   }
   if (!configuration.atomicWrite) {
     invalid(
       'PackageValueInvalid',
       '/spec/configuration/atomicWrite',
-      'managed configuration must use same-directory atomic writes'
+      '托管配置必须使用同目录原子写'
     );
   }
   if (configuration.changeImpact !== 'reload' && configuration.changeImpact !== 'restart') {
     invalid(
       'PackageValueInvalid',
       '/spec/configuration/changeImpact',
-      'configuration impact must be reload or restart'
+      '配置影响必须是 reload 或 restart'
     );
   }
 }
@@ -2095,35 +2005,31 @@ function validateLifecycle(lifecycle: PackageLifecycleSpec): void {
     invalid(
       'PackageValueInvalid',
       '/spec/lifecycle/stopSignal',
-      'graceful stop signal must be SIGTERM or SIGINT'
+      '优雅停止信号必须是 SIGTERM 或 SIGINT'
     );
   }
   if (lifecycle.startupGraceSeconds < 1 || lifecycle.stopDeadlineSeconds < 1) {
-    invalid(
-      'PackageValueInvalid',
-      '/spec/lifecycle',
-      'startup grace and stop deadline must be positive'
-    );
+    invalid('PackageValueInvalid', '/spec/lifecycle', '启动宽限与停止期限必须为正数');
   }
   if (!lifecycle.preserveDataOnRestart) {
     invalid(
       'PackageDataPreservationRequired',
       '/spec/lifecycle/preserveDataOnRestart',
-      'restart must preserve attached user data'
+      '重启必须保留挂载的用户数据'
     );
   }
   if (!lifecycle.preserveDataOnReplace) {
     invalid(
       'PackageDataPreservationRequired',
       '/spec/lifecycle/preserveDataOnReplace',
-      'replacement must preserve attached user data'
+      '替换必须保留挂载的用户数据'
     );
   }
   if (!lifecycle.preserveDataOnRollback) {
     invalid(
       'PackageDataPreservationRequired',
       '/spec/lifecycle/preserveDataOnRollback',
-      'rollback must preserve attached user data'
+      '回滚必须保留挂载的用户数据'
     );
   }
 }
@@ -2152,24 +2058,20 @@ function validateResources(resources: PackageResourceRequirements): void {
       resources.openFilesHardLimit
     )
   ) {
-    invalid('PackageValueInvalid', '/spec/resources', 'resource limits are invalid');
+    invalid('PackageValueInvalid', '/spec/resources', '资源限制无效');
   }
 }
 
 function validateSecurity(security: PackageSecurityRequirements): void {
   if (security.runAs.uid <= 0) {
-    invalid('PackageUnsafeIdentity', '/spec/security/runAs/uid', 'workload UID must be non-root');
+    invalid('PackageUnsafeIdentity', '/spec/security/runAs/uid', '工作负载 UID 不能为 root');
   }
   if (security.runAs.gid <= 0) {
-    invalid('PackageUnsafeIdentity', '/spec/security/runAs/gid', 'workload GID must be non-root');
+    invalid('PackageUnsafeIdentity', '/spec/security/runAs/gid', '工作负载 GID 不能为 root');
   }
   if (security.bootstrap !== undefined) {
     if (security.bootstrap.uid < 0 || security.bootstrap.gid < 0) {
-      invalid(
-        'PackageUnsafeIdentity',
-        '/spec/security/bootstrap',
-        'bootstrap identity cannot be negative'
-      );
+      invalid('PackageUnsafeIdentity', '/spec/security/bootstrap', '引导身份不能为负数');
     }
     if (
       (security.bootstrap.uid === 0 || security.bootstrap.gid === 0) &&
@@ -2178,30 +2080,22 @@ function validateSecurity(security: PackageSecurityRequirements): void {
       invalid(
         'PackageUnsafeIdentity',
         '/spec/security/dropBeforeWorkload',
-        'root bootstrap must drop identity before the workload starts'
+        '以 root 引导时必须在工作负载启动前降权'
       );
     }
   }
   if (!security.noNewPrivileges) {
-    invalid(
-      'PackageValueInvalid',
-      '/spec/security/noNewPrivileges',
-      'no-new-privileges is mandatory'
-    );
+    invalid('PackageValueInvalid', '/spec/security/noNewPrivileges', '必须启用 no-new-privileges');
   }
   if (!containsFold(security.capabilityDrop, 'ALL')) {
-    invalid(
-      'PackageValueInvalid',
-      '/spec/security/capabilityDrop',
-      'the baseline drops all capabilities'
-    );
+    invalid('PackageValueInvalid', '/spec/security/capabilityDrop', '基线必须丢弃全部能力');
   }
   security.capabilityAdd.forEach((capability, index) => {
     if (!ALLOWED_CAPABILITY_ADD.has(capability.toUpperCase())) {
       invalid(
         'PackageValueInvalid',
         `/spec/security/capabilityAdd/${index}`,
-        'requested capability exceeds the package ceiling'
+        '请求的能力超出包上限'
       );
     }
   });
@@ -2209,7 +2103,7 @@ function validateSecurity(security: PackageSecurityRequirements): void {
     invalid(
       'PackageFieldRequired',
       '/spec/security/seccompProfile',
-      'a seccomp profile class is required'
+      '需要声明 seccomp 配置文件类别'
     );
   }
   security.additionalGroups.forEach((group, index) => {
@@ -2217,7 +2111,7 @@ function validateSecurity(security: PackageSecurityRequirements): void {
       invalid(
         'PackageUnsafeIdentity',
         `/spec/security/additionalGroups/${index}`,
-        'supplemental groups must be non-root'
+        '附加组不能为 root'
       );
     }
   });
@@ -2228,7 +2122,7 @@ function validateCompatibility(compatibility: PackageCompatibility): void {
     invalid(
       'PackageValueInvalid',
       '/spec/compatibility/minPlatformVersion',
-      'minimum platform version must be semantic'
+      '最低平台版本必须是语义化版本'
     );
   }
   if (
@@ -2239,15 +2133,11 @@ function validateCompatibility(compatibility: PackageCompatibility): void {
     invalid(
       'PackageValueInvalid',
       '/spec/compatibility/maxPlatformVersion',
-      'maximum platform version must be semantic or a major.x range'
+      '最高平台版本必须是语义化版本或 major.x 范围'
     );
   }
   if (compatibility.dataSchemaVersion.trim() === '') {
-    invalid(
-      'PackageFieldRequired',
-      '/spec/compatibility/dataSchemaVersion',
-      'data schema version is required'
-    );
+    invalid('PackageFieldRequired', '/spec/compatibility/dataSchemaVersion', '需要数据架构版本');
   }
 }
 
@@ -2256,11 +2146,7 @@ function validateEnvironments(
   storage: ReadonlyMap<string, PackageStorageSlot>
 ): void {
   if (items.length === 0) {
-    invalid(
-      'PackageFieldRequired',
-      '/spec/environments',
-      'at least one supported environment target is required'
-    );
+    invalid('PackageFieldRequired', '/spec/environments', '至少需要一个受支持的环境目标');
   }
   const seen = new Set<string>();
   const requiresPersistentSemantics = [...storage.values()].some(
@@ -2269,39 +2155,27 @@ function validateEnvironments(
   items.forEach((environment, index) => {
     const fieldPath = `/spec/environments/${index}`;
     if (!NAME_PATTERN.test(environment.key)) {
-      invalid('PackageValueInvalid', `${fieldPath}/key`, 'environment key is invalid');
+      invalid('PackageValueInvalid', `${fieldPath}/key`, '环境键无效');
     }
     if (seen.has(environment.key)) {
-      invalid('PackageDuplicateName', `${fieldPath}/key`, 'environment keys must be unique');
+      invalid('PackageDuplicateName', `${fieldPath}/key`, '环境键必须唯一');
     }
     seen.add(environment.key);
     if (environment.os !== 'linux') {
-      invalid('PackageValueInvalid', `${fieldPath}/os`, 'v1alpha1 admits Linux OCI workloads');
+      invalid('PackageValueInvalid', `${fieldPath}/os`, 'v1alpha1 仅接受 Linux OCI 工作负载');
     }
     if (environment.architecture !== 'amd64' && environment.architecture !== 'arm64') {
-      invalid(
-        'PackageValueInvalid',
-        `${fieldPath}/architecture`,
-        'architecture must be amd64 or arm64'
-      );
+      invalid('PackageValueInvalid', `${fieldPath}/architecture`, '架构必须是 amd64 或 arm64');
     }
     if (environment.runtimeAPI.trim() === '') {
-      invalid(
-        'PackageFieldRequired',
-        `${fieldPath}/runtimeAPI`,
-        'runtime API requirement is required'
-      );
+      invalid('PackageFieldRequired', `${fieldPath}/runtimeAPI`, '需要运行时 API 要求');
     }
     if (
       environment.cgroupMode !== 'v1' &&
       environment.cgroupMode !== 'v2' &&
       environment.cgroupMode !== 'any'
     ) {
-      invalid(
-        'PackageValueInvalid',
-        `${fieldPath}/cgroupMode`,
-        'cgroup mode must be v1, v2, or any'
-      );
+      invalid('PackageValueInvalid', `${fieldPath}/cgroupMode`, 'cgroup 模式必须是 v1、v2 或 any');
     }
     if (
       requiresPersistentSemantics &&
@@ -2311,7 +2185,7 @@ function validateEnvironments(
       invalid(
         'PackageValueInvalid',
         `${fieldPath}/filesystemFeatures`,
-        'persistent storage requires atomic rename and POSIX owner/mode support'
+        '持久存储需要原子重命名与 POSIX 所有者/权限支持'
       );
     }
   });
@@ -2333,15 +2207,11 @@ function validateEnhanced(
       invalid(
         'PackageValueInvalid',
         `/spec/enhanced/${name}/serviceName`,
-        'enhanced surface must reference a declared service'
+        '增强能力面必须引用已声明的服务'
       );
     }
     if (!safeHTTPPath(surface.path)) {
-      invalid(
-        'PackageUnsafePath',
-        `/spec/enhanced/${name}/path`,
-        'enhanced surface path must be normalized'
-      );
+      invalid('PackageUnsafePath', `/spec/enhanced/${name}/path`, '增强能力面路径必须规范化');
     }
   }
 }
@@ -2352,17 +2222,17 @@ export function validatePackageManifest(manifest: PackageManifest): void {
     invalid(
       'PackageContractVersionUnsupported',
       '/apiVersion',
-      'only sandbox.tlaic.io/v1alpha1 is readable'
+      '仅可读取 sandbox.tlaic.io/v1alpha1'
     );
   }
   if (manifest.kind !== PACKAGE_KIND) {
-    invalid('PackageKindInvalid', '/kind', 'kind must be AgentRuntimePackage');
+    invalid('PackageKindInvalid', '/kind', 'kind 必须是 AgentRuntimePackage');
   }
   if (!PACKAGE_KEY_PATTERN.test(manifest.metadata.key)) {
-    invalid('PackageValueInvalid', '/metadata/key', 'key must be a normalized package identifier');
+    invalid('PackageValueInvalid', '/metadata/key', 'key 必须是规范化的包标识符');
   }
   if (!VERSION_PATTERN.test(manifest.metadata.version)) {
-    invalid('PackageValueInvalid', '/metadata/version', 'version must be semantic');
+    invalid('PackageValueInvalid', '/metadata/version', '版本必须是语义化版本');
   }
   validateImage(manifest.spec.image);
   validateProcess(manifest.spec.process);
@@ -2461,7 +2331,7 @@ function decodePackage(body: string, mode: PackageManifestDecodeMode): PackageMa
       issue(
         error.unknownField === null ? 'PackageManifestMalformed' : 'PackageManifestUnknownField',
         '/',
-        'manifest does not match the v1alpha1 contract'
+        '清单不符合 v1alpha1 契约'
       );
     }
     throw error;

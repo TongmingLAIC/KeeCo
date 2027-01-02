@@ -63,7 +63,7 @@ export async function loadBundleLayer(
   return {
     origin: {
       kind: 'bundle',
-      packageName: metadata.packageKey ?? '(unnamed package)',
+      packageName: metadata.packageKey ?? '（未命名包）',
       patchPath: files.join('+') || '(none)'
     },
     // Reading a third-party Bundle does not approve executable configuration.

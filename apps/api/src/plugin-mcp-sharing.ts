@@ -474,7 +474,7 @@ export async function registerPluginMcpSharing(
                   description:
                     tool.description +
                     (binding.packageKey === memory?.key
-                      ? ' Authorized scopes: ' +
+                      ? ' 已授权范围：' +
                         JSON.stringify(
                           allowedScopes
                             .filter((s) => (tool.readOnly ? s.read : s.write))

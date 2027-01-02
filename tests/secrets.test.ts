@@ -100,7 +100,7 @@ describe('secrets box', () => {
   });
 
   it('requires an explicit decision when no master key is configured', () => {
-    expect(() => new SecretsBox({})).toThrow(/No master key configured/);
+    expect(() => new SecretsBox({})).toThrow(/未配置主密钥/);
   });
 
   it('reads the historical dev master key only under explicit opt-in', () => {

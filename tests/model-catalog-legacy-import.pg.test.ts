@@ -236,7 +236,7 @@ describePg('importLegacyModelCatalog (PostgreSQL isolation rehearsal)', () => {
         ownerMarker: OWNER,
         simulateFailureAfter: 'models'
       })
-    ).rejects.toThrow(/simulated interrupt/);
+    ).rejects.toThrow(/模拟中断/);
     const afterFail = await ctx.pool.query(
       `SELECT count(*)::int AS n FROM "${ctx.target}".model_providers`
     );

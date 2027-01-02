@@ -197,7 +197,7 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
           }
         });
       }
-      request.log.error({ err: error }, 'interaction route failure');
+      request.log.error({ err: error }, '交互路由失败');
       return reply.code(503).send({
         error: {
           code: 'interaction_unavailable',

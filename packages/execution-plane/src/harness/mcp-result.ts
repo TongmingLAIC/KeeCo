@@ -17,7 +17,7 @@ function serializeMcpValue(value: unknown): string {
   try {
     return JSON.stringify(value) ?? '';
   } catch {
-    return '(unserializable result)';
+    return '（结果无法序列化）';
   }
 }
 

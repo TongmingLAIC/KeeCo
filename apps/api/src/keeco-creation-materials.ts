@@ -36,7 +36,7 @@ const declarations = [...manifest.resources].flatMap(([key, part]) => {
   const kind = part.metadata.labels?.['keeco.dev/creation-kind'];
   const mode = part.metadata.labels?.['keeco.dev/creation-mode'];
   if (kind === undefined && mode === undefined) return [];
-  if (part.kind !== 'Skill') throw Error(key + ' must be a creation skill');
+  if (part.kind !== 'Skill') throw Error(key + ' 必须是 creation 技能');
   return [[kindSchema.parse(kind) + ':' + modeSchema.parse(mode), part.metadata.name] as const];
 });
 const roles = new Map(declarations);

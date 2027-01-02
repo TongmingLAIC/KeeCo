@@ -161,7 +161,7 @@ export function pgDatabaseClock(query: SyncClockQueryFn): SyncClock {
           : typeof value === 'string'
             ? Date.parse(value)
             : Number.NaN;
-    if (!Number.isFinite(ms)) throw clockUnreadable(value === undefined ? 'no row' : value);
+    if (!Number.isFinite(ms)) throw clockUnreadable(value === undefined ? '无记录' : value);
     return ms;
   };
 }
@@ -175,7 +175,7 @@ export function sqliteDatabaseClock(query: SyncClockQueryFn): SyncClock {
     );
     const value = rows[0]?.['now'];
     const ms = Number(value);
-    if (!Number.isFinite(ms)) throw clockUnreadable(value === undefined ? 'no row' : value);
+    if (!Number.isFinite(ms)) throw clockUnreadable(value === undefined ? '无记录' : value);
     return ms;
   };
 }

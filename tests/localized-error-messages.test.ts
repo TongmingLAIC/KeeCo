@@ -12,7 +12,8 @@ import {
   IdentityAuthorizationService,
   InvalidRolesError,
   PersonalSpaceBusyError,
-  ServiceAccountService
+  ServiceAccountService,
+  assertIdentityCryptoShape
 } from '@keeco/identity';
 import { openIdentityDirectory } from './helpers/identity-directory.js';
 import {
@@ -450,7 +451,9 @@ import {
 } from '@keeco/execution-plane';
 import {
   AgentPlatformError,
+  compileRuntimePackage,
   decodeCandidateConfigurationSnapshot,
+  decodePackageManifest,
   decodeValidationEvidenceSnapshot,
   normalizeInstallationConfiguration,
   releaseDigest
@@ -513,7 +516,14 @@ import {
 } from '@keeco/asr';
 import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
 import { parseZip, zipFromParts } from '@keeco/zip/node';
-import { parseLegacyImportCliArgs } from '@keeco/model-gateway';
+import {
+  LEGACY_IMPORT_CLI_USAGE,
+  asRequiredTimestamptz,
+  asTextArray,
+  parseLegacyImportCliArgs
+} from '@keeco/model-gateway';
+import { traceArchiveKey } from '@keeco/traces';
+import { runsCommand } from '../apps/cli/src/runs.js';
 import { parseLegacyArchiveCliArgs } from '@keeco/traces';
 import { parseLegacyUsageImportCliArgs } from '@keeco/usage';
 import { ConversationGroupStore } from '@keeco/dsh-conversation-core';
@@ -18109,5 +18119,90 @@ describe('localized round7 package, runtime and client messages', () => {
         [lookupCall('f', '', 403)]
       )
     ).toBe('页面未成功加载。请检查失败原因和可用证据，遵守访问限制，不要重复未变化的失败请求。');
+  });
+});
+
+describe('localized round8 package, runtime and CLI messages', () => {
+  it('localizes package manifest and runtime package compiler messages', () => {
+    expect(() => decodePackageManifest('')).toThrow('清单为空');
+    expect(() => decodePackageManifest('not: [valid')).toThrow('清单不是有效的 JSON 或 YAML');
+    expect(() =>
+      decodePackageManifest('apiVersion: sandbox.tlaic.io/v1alpha1\nsurprise: true\n')
+    ).toThrow('清单不符合 v1alpha1 契约');
+    expect(() => compileRuntimePackage('')).toThrow('清单为空');
+    expect(() => new SecretsBox({})).toThrow('未配置主密钥');
+    expect(() => new SecretsBox({})).toThrow(SecretsError);
+    expect(() => new SecretsBox({ masterKey: 'bad' })).toThrow(SecretsError);
+  });
+
+  it('localizes installation configuration and identity crypto messages', () => {
+    const declarations = [
+      {
+        name: 'LOG_LEVEL',
+        type: 'string',
+        required: false,
+        default: '',
+        sensitive: false,
+        changeImpact: 'restart' as const
+      }
+    ];
+    expect(() =>
+      normalizeInstallationConfiguration(
+        [{ name: 'UNKNOWN', value: 'x', secretRef: '' }],
+        declarations
+      )
+    ).toThrow('未由已安装的包声明');
+    expect(() =>
+      normalizeInstallationConfiguration(
+        [{ name: 'LOG_LEVEL', value: 'x', secretRef: 'secret://a' }],
+        declarations
+      )
+    ).toThrow('必须包含 value 或 secretRef 之一');
+    expect(() =>
+      normalizeInstallationConfiguration(
+        [{ name: 'LOG_LEVEL', value: 'x', secretRef: '' }],
+        [{ ...declarations[0]!, type: 'number' }]
+      )
+    ).toThrow('必须是数字');
+    expect(() => assertIdentityCryptoShape(null)).toThrow('身份加密能力不是对象');
+    expect(() => assertIdentityCryptoShape({})).toThrow('身份加密能力缺少成员');
+  });
+
+  it('localizes redis, legacy import and conformance messages', async () => {
+    const connection = { client: null, isReady: () => false } as never;
+    const limiter = createRateLimiter(connection, new RedisNamespace('keeco')).forTenant('t');
+    await expect(limiter.consume('bucket', 1, 1000)).rejects.toThrow(
+      'Redis 连接尚未就绪（已关闭或正在重连）'
+    );
+    expect(() => asRequiredTimestamptz(new Date(), 'created_at')).toThrow('微秒');
+    expect(() => asTextArray('not-an-array', 'legacy_model_ids')).toThrow('文本数组');
+    expect(() => parseLegacyImportCliArgs(['--config', 'x.yaml'])).toThrow('用法');
+    expect(LEGACY_IMPORT_CLI_USAGE).toMatch(/no implicit YAML path/);
+    expect(() => traceArchiveKey('tenant-1', new Date('2026-12-09T00:00:00Z'), 'bad/id')).toThrow(
+      '归档键的 request id 无效'
+    );
+    expect(() => new SecretsBox({})).toThrow(SecretsError);
+  });
+
+  it('localizes CLI users and runs output', async () => {
+    const messages: string[] = [];
+    const original = console.log;
+    console.log = (...args: unknown[]) => messages.push(args.map(String).join(' '));
+    try {
+      await runsCommand(
+        ['list'],
+        {
+          listRuns: async () => [],
+          getRun: async () => null,
+          listCalls: async () => [],
+          listCheckpoints: async () => [],
+          listEvents: async () => ({ events: [], nextAfter: 0 })
+        } as never,
+        { tenantId: 't', workspaceId: 'w' } as never
+      );
+    } finally {
+      console.log = original;
+    }
+    expect(messages.join('\n')).toContain('条运行，最新在前');
   });
 });

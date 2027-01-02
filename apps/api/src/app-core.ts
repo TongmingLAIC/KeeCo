@@ -305,7 +305,7 @@ export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<
           : 500;
     app.log.error(
       { requestId: request.id, statusCode, url: request.url.split('?')[0] },
-      'Request failed'
+      '请求失败'
     );
     reply.code(statusCode).send({
       error: {

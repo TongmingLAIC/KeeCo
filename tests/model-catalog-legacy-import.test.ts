@@ -224,14 +224,14 @@ describe('legacy import precision and conversion rejection', () => {
       asRequiredTimestamptz(TS_B, 'updated_at')
     );
     expect(() => asRequiredTimestamptz(null, 'created_at')).toThrow(LegacyImportError);
-    expect(() => asRequiredTimestamptz(new Date(TS_A), 'created_at')).toThrow(/microseconds/);
-    expect(() => asRequiredTimestamptz(new Date(0), 'created_at')).toThrow(/microseconds/);
+    expect(() => asRequiredTimestamptz(new Date(TS_A), 'created_at')).toThrow(/微秒/);
+    expect(() => asRequiredTimestamptz(new Date(0), 'created_at')).toThrow(/微秒/);
   });
 
   it('distinguishes null text[] from illegal types', () => {
     expect(asTextArray(null, 'legacy_model_ids')).toEqual([]);
     expect(asTextArray(['a'], 'legacy_model_ids')).toEqual(['a']);
-    expect(() => asTextArray('not-an-array', 'legacy_model_ids')).toThrow(/text array/);
+    expect(() => asTextArray('not-an-array', 'legacy_model_ids')).toThrow(/文本数组/);
   });
 
   it('preserves nested JSON numeric literals that JSON.parse would round', async () => {
@@ -269,7 +269,7 @@ describe('legacy import precision and conversion rejection', () => {
 describe('legacy import CLI', () => {
   it('requires explicit config, source and target and defaults to dry-run', () => {
     expect(() => parseLegacyImportCliArgs([])).toThrow(LegacyImportError);
-    expect(() => parseLegacyImportCliArgs(['--config', 'x.yaml'])).toThrow(/Usage/);
+    expect(() => parseLegacyImportCliArgs(['--config', 'x.yaml'])).toThrow(/用法/);
     const parsed = parseLegacyImportCliArgs([
       '--config',
       'fixtures/rehearsal.yaml',
@@ -459,7 +459,7 @@ describe('legacy import apply loopback', () => {
         planDigest: dry.planDigest,
         simulateFailureAfter: 'providers'
       })
-    ).rejects.toThrow(/simulated interrupt/);
+    ).rejects.toThrow(/模拟中断/);
     expect(store.targetCounts('m01b_tgt')).toEqual({
       providers: 0,
       models: 0,
