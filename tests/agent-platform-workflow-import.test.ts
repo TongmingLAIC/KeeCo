@@ -7,8 +7,11 @@ import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AgentPlatformError,
   InMemoryAgentPlatformStore,
+  SOURCE_VERSIONS,
   WorkflowAuthoringService,
+  buildResolutionOnly,
   canonicalizeWorkflowSpec,
+  containsSensitiveMaterial,
   externalWorkflowNativeNodeId,
   SqlAgentPlatformStore
 } from '@keeco/agent-platform';
@@ -346,6 +349,47 @@ function contractSuite(
         authoring.importWorkflow({ ...base, source: cozeSource('{not json') }),
         'workflow_import_invalid'
       );
+      // Deeply nested JSON must not stack-overflow and downgrade to the regex fallback.
+      const deepPadding = '['.repeat(15000) + ']'.repeat(15000);
+      const deepSiblingSecret = `{"pad":${deepPadding},"api.key":"sk-live-secret-123"}`;
+      const deepInnerSecret = '['.repeat(15000) + '{"user password":"hunter2"}' + ']'.repeat(15000);
+      const deepBenign = `{"pad":${deepPadding}}`;
+      expect(containsSensitiveMaterial(deepSiblingSecret)).toBe(true);
+      expect(containsSensitiveMaterial(deepInnerSecret)).toBe(true);
+      expect(containsSensitiveMaterial(deepBenign)).toBe(false);
+      await expectCode(
+        authoring.importWorkflow({ ...base, source: cozeSource(deepSiblingSecret) }),
+        'workflow_import_invalid'
+      );
+      await expectCode(
+        authoring.importWorkflow({ ...base, source: cozeSource(deepInnerSecret) }),
+        'workflow_import_invalid'
+      );
+    });
+
+    it('scans deeply nested construction source JSON iteratively without stack overflow', () => {
+      const deepPadding = '['.repeat(15000) + ']'.repeat(15000);
+      const deepSensitive = `{"pad":${deepPadding},"api.key":"sk-live-secret-123"}`;
+      const deepBenign = `{"pad":${deepPadding}}`;
+      const seed = [
+        { code: 'unmapped', path: '/pad', sourceElementId: 'pad', message: 'unmapped' }
+      ];
+      try {
+        buildResolutionOnly('native', SOURCE_VERSIONS.native, 'rev-1', deepSensitive, [], seed);
+        expect.unreachable('expected sensitive deeply nested JSON to be rejected');
+      } catch (err) {
+        expect(err).toBeInstanceOf(AgentPlatformError);
+        expect((err as AgentPlatformError).code).toBe('construction_source_invalid');
+      }
+      const conversion = buildResolutionOnly(
+        'native',
+        SOURCE_VERSIONS.native,
+        'rev-1',
+        deepBenign,
+        [],
+        seed
+      );
+      expect(conversion.resolutionItems).toHaveLength(1);
     });
 
     it('keeps imported workflows inside their tenant', async () => {

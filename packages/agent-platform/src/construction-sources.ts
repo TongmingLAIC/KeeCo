@@ -74,26 +74,38 @@ const sensitiveKey = (value: string): boolean =>
     value.includes(marker)
   );
 
-function containsSensitiveValue(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(containsSensitiveValue);
-  if (typeof value === 'string') return unsafeText(value);
-  if (value !== null && typeof value === 'object') {
-    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      const normalized = normalizeKey(key);
-      if (sensitiveKey(normalized)) {
-        if (normalized === 'maxoutputtokens' && typeof child === 'number') continue;
-        if (
-          normalized === 'secretref' &&
-          typeof child === 'string' &&
-          child.startsWith('secret://') &&
-          !hasControl(child) &&
-          child.length <= 2048
-        ) {
-          continue;
-        }
-        if (typeof child !== 'string' || child.trim() !== '') return true;
+function containsSensitiveValue(root: unknown): boolean {
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const value = stack.pop();
+    if (Array.isArray(value)) {
+      for (let i = value.length - 1; i >= 0; i -= 1) {
+        stack.push(value[i]);
       }
-      if (containsSensitiveValue(child)) return true;
+      continue;
+    }
+    if (typeof value === 'string') {
+      if (unsafeText(value)) return true;
+      continue;
+    }
+    if (value !== null && typeof value === 'object') {
+      for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+        const normalized = normalizeKey(key);
+        if (sensitiveKey(normalized)) {
+          if (normalized === 'maxoutputtokens' && typeof child === 'number') continue;
+          if (
+            normalized === 'secretref' &&
+            typeof child === 'string' &&
+            child.startsWith('secret://') &&
+            !hasControl(child) &&
+            child.length <= 2048
+          ) {
+            continue;
+          }
+          if (typeof child !== 'string' || child.trim() !== '') return true;
+        }
+        stack.push(child);
+      }
     }
   }
   return false;
