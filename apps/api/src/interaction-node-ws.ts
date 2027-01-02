@@ -83,7 +83,7 @@ export function registerInteractionNodeRoute(
   app.get(INTERACTION_NODE_PATH, { websocket: true }, (socket: WebSocket) => {
     const offered = (socket.protocol ?? '').split(',').map((entry) => entry.trim());
     if (!offered.includes(INTERACTION_NODE_PROTOCOL)) {
-      socket.close(1002, 'interaction node subprotocol required');
+      socket.close(1002, '需要 interaction 节点子协议');
       return;
     }
     const session = new NodeControlSession({
@@ -111,7 +111,7 @@ export function registerInteractionNodeRoute(
     });
     socket.on('message', (data: Buffer) => {
       if (data.byteLength > INTERACTION_NODE_READ_LIMIT) {
-        socket.close(1009, 'message too big');
+        socket.close(1009, '消息过大');
         return;
       }
       let parsed: unknown;

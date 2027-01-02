@@ -133,7 +133,7 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
       action,
       ...(resourceId !== '' ? { resourceId } : {}),
       audit: id,
-      warnings: ['Action recorded only; no operation was dispatched.']
+      warnings: ['仅记录操作；未派发任何操作。']
     });
   };
 

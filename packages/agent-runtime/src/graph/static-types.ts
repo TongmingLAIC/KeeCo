@@ -44,7 +44,7 @@ export function schemaType(schema: ValueSchema, budget: GraphPlanBudget): GraphS
 }
 
 function typeMismatch(path: string): never {
-  return planFail('graph_plan_type', path, 'expression cannot satisfy the declared type');
+  return planFail('graph_plan_type', path, '表达式无法满足声明的类型');
 }
 
 export function selectStaticType(
@@ -60,7 +60,7 @@ export function selectStaticType(
       budget.spend();
       if (shape.kind !== 'object') return typeMismatch(path);
       const field = shape.properties?.get(name);
-      if (!field) return planFail('graph_plan_scope', path, `undeclared property '${name}'`);
+      if (!field) return planFail('graph_plan_scope', path, `未声明的属性 '${name}'`);
       selected.push(...field.type);
       if (!field.required) selected.push({ kind: 'null' });
     }

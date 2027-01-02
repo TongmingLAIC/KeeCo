@@ -468,7 +468,7 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
         statusCode: reply.statusCode,
         durationMs: Math.round(reply.elapsedTime)
       },
-      'Feishu account status read failed or was slow'
+      '飞书账号状态读取失败或过慢'
     );
   };
   const reportFor = async (

@@ -363,15 +363,13 @@ function compatibilityNotices(
       target: 'docker',
       level: 'info',
       code: 'docker_readiness_platform_probe',
-      message:
-        'Docker Compose does not provide an independent readiness gate; the platform performs readiness probes after startup.'
+      message: 'Docker Compose 不提供独立的就绪门禁；平台会在启动后执行就绪探测。'
     },
     {
       target: 'kubernetes',
       level: 'warning',
       code: 'kubernetes_executor_not_configured',
-      message:
-        'Kubernetes manifests are generated, but this environment has no Kubernetes executor configured.'
+      message: '已生成 Kubernetes 清单，但此环境未配置 Kubernetes 执行器。'
     }
   ];
   if (manifest.spec.resources.pidsLimit > 0) {
@@ -379,8 +377,7 @@ function compatibilityNotices(
       target: 'kubernetes',
       level: 'info',
       code: 'kubernetes_pids_limit_runtime_policy',
-      message:
-        'Kubernetes applies the PIDs limit through cluster runtime policy rather than the Pod manifest.'
+      message: 'Kubernetes 通过集群运行时策略而非 Pod 清单应用 PIDs 限制。'
     });
   }
   return notices;

@@ -289,7 +289,7 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
             statusCode: 503,
             durationMs: expect.any(Number)
           },
-          'Feishu account status read failed or was slow'
+          '飞书账号状态读取失败或过慢'
         );
       } finally {
         warn.mockRestore();

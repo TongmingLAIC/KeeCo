@@ -45,7 +45,7 @@ export async function acpCommand(args: string[], config: AppConfig): Promise<voi
       workspaceId: config.runtime.workspaceId
     });
     diagnostics(
-      `acp serve: admitted ${serveConfig.subject.kind}:${serveConfig.subject.id} (handle is not printed)`
+      `acp serve：已准入 ${serveConfig.subject.kind}:${serveConfig.subject.id}（不打印句柄）`
     );
     const serving = serveAcpOverStdio({
       serve: runtime.serve,
@@ -84,7 +84,7 @@ export async function acpCommand(args: string[], config: AppConfig): Promise<voi
   const host = historySession
     ? undefined
     : createIsolationHostFromConfig(config, { onStderr: diagnostics });
-  const stores = createAcpCliStores(config, () => diagnostics('database connection lost'));
+  const stores = createAcpCliStores(config, () => diagnostics('数据库连接丢失'));
   const role = new AcpClientRole({
     authorization: acpAuthorizationPort(),
     registry: peerRegistryFromConfig(config),
@@ -120,7 +120,7 @@ export async function acpCommand(args: string[], config: AppConfig): Promise<voi
     });
     const info = connection.record.peerAgentInfo;
     diagnostics(
-      `acp connect: peer ${peerId} initialized agent=${info?.name ?? 'unknown'} protocol=${String(connection.record.peerProtocolVersion ?? 'unknown')}`
+      `acp connect：对端 ${peerId} 已初始化 agent=${info?.name ?? 'unknown'} protocol=${String(connection.record.peerProtocolVersion ?? 'unknown')}`
     );
     if (cwd) {
       const { sessionId } = await connection.newSession(cwd);

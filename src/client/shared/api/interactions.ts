@@ -538,10 +538,15 @@ export function interactionWatchRefusalText(refused?: string): string {
 /** 画面通道关闭原因词表（interaction-view/lanes 与 interaction-ws 的固定原因）。 */
 const laneCloseReasonLabels: Record<string, string> = {
   'fence moved; renegotiate the view ticket': '控制权已改变，请重新连接画面。',
+  '控制权已改变，请重新协商画面凭据': '控制权已改变，请重新连接画面。',
   'authorization revoked; renegotiate the view ticket': '资源使用权限已撤销，请重新连接画面。',
+  '授权已撤销，请重新协商画面凭据': '资源使用权限已撤销，请重新连接画面。',
   'undecodable lane message': '画面通道收到无法识别的消息，请重新连接画面。',
+  无法识别的画面通道消息: '画面通道收到无法识别的消息，请重新连接画面。',
   'interaction view subprotocol required': '画面通道协议不匹配，请重新连接画面。',
-  'message too big': '画面通道消息过大，请重新连接画面。'
+  '需要 interaction 画面子协议': '画面通道协议不匹配，请重新连接画面。',
+  'message too big': '画面通道消息过大，请重新连接画面。',
+  消息过大: '画面通道消息过大，请重新连接画面。'
 };
 
 /** 已知原因返回中文说明；未知原因返回 undefined，调用方给出通用中文提示而不透出原文。 */
@@ -570,7 +575,7 @@ export class InteractionLaneCloseError extends Error {
 export function interactionLaneAccessLost(error: unknown): boolean {
   return (
     error instanceof InteractionLaneCloseError &&
-    /revoked|forbidden|unauthorized/i.test(error.closeReason ?? '')
+    /revoked|forbidden|unauthorized|撤销|禁止|未授权/i.test(error.closeReason ?? '')
   );
 }
 

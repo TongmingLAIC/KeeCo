@@ -261,7 +261,7 @@ describe('R09 orchestrator classification without a generation (I-12 either/or)'
     expect(conflict).toBeInstanceOf(Error);
     expect(conflict.detail.reason).toBe('writer-conflict');
     expect(conflict.detail.currentFence).toBe('2026-09-28T00:00:00.000Z/test-owner/1');
-    expect(/held by live fence/.test(conflict.message)).toBe(true);
+    expect(/由活跃 fence/.test(conflict.message)).toBe(true);
     const mismatch = new QueuedRunClaimError({
       runId: 'run_r09_seal',
       runtimeSessionId: 'dsh-2',
@@ -271,7 +271,7 @@ describe('R09 orchestrator classification without a generation (I-12 either/or)'
     });
     expect(mismatch.detail.reason).toBe('wrong-publication');
     expect(mismatch.detail.sealedPublicationId).toBe('sha256:other');
-    expect(/held by live fence/.test(mismatch.message)).toBe(false);
+    expect(/由活跃 fence/.test(mismatch.message)).toBe(false);
     // A plain error with a similar message is NOT a claim verdict — the
     // instanceof check every entry performs must reject it.
     const lookalike = new Error('session dsh-1 is held by ANOTHER writer');

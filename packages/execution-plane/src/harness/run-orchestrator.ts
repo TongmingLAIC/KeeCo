@@ -207,7 +207,7 @@ export class AgentRunOrchestrator {
       throw new MissingSessionPersistenceError(
         generation.id,
         generation.publicationId,
-        'bridged runs require a session-persistence backend; refusing admission on a generation without one (F01.3)'
+        '桥接运行需要会话持久化后端；拒绝准入缺少该后端的代次（F01.3）'
       );
     if (input.ownership.publicationId !== generation.publicationId)
       return {

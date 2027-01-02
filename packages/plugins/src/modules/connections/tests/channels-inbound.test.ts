@@ -304,7 +304,7 @@ describe('inbound admission', () => {
     });
     const receipt = await service.admit(message());
     expect(receipt.created).toBe(true);
-    expect(warnings).toEqual(['channel run launch failed']);
+    expect(warnings).toEqual(['渠道运行启动失败']);
   });
 
   it('admits without a launcher (admission-only profile): no route, no launch', async () => {

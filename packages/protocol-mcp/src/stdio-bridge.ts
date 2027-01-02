@@ -51,8 +51,7 @@ export async function startMcpStdioBridge(options: {
             id: message.id,
             error: {
               code: -32603,
-              message:
-                'KeeCo MCP request failed. Check that KeeCo is running and the grant is active.'
+              message: 'KeeCo MCP 请求失败。请检查 KeeCo 是否正在运行且授权处于活跃状态。'
             }
           })
           .catch(() => {});

@@ -83,9 +83,7 @@ export interface PeerCredentialKey {
 /** Lost a create/rotate race: the stored revision moved under the writer. */
 export class A2APeerCredentialConflictError extends Error {
   constructor(peerId: string, expected: number | null) {
-    super(
-      `peer ${peerId} credential changed concurrently (writer observed revision ${expected ?? 'none'})`
-    );
+    super(`对端 ${peerId} 凭据被并发修改（写入者观察到修订 ${expected ?? 'none'}）`);
     this.name = 'A2APeerCredentialConflictError';
   }
 }

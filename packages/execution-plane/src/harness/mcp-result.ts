@@ -91,7 +91,7 @@ export async function modelMcpResult(
     }
     return write
       ? `MCP ${type}: attachment ${index}`
-      : `MCP ${type} unavailable: attachment writer is not configured. Use text evidence.`;
+      : `MCP ${type} 不可用：未配置附件写入器。请使用文本证据。`;
   };
   // Some peers duplicate screenshots as data URLs inside their formatted JSON
   // text or structuredContent. Strip those copies too, preserving one attachment.

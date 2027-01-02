@@ -36,17 +36,13 @@ export function compileGraphTopology(
 ): GraphTopology {
   const { graph } = spec;
   if (!graph.nodes.length || graph.nodes.length > 1024 || graph.controlEdges.length > 4096)
-    planFail(
-      'graph_plan_budget',
-      '/graph',
-      'graph must contain 1–1024 nodes and at most 4096 edges'
-    );
+    planFail('graph_plan_budget', '/graph', '图必须包含 1–1024 个节点且最多 4096 条边');
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
-  if (nodes.size !== graph.nodes.length) controlError('', 'duplicate node id');
+  if (nodes.size !== graph.nodes.length) controlError('', '节点 id 重复');
   const starts = graph.nodes.filter((node) => node.kind === 'Start');
   if (starts.length !== 1 || starts[0]!.id !== graph.entryNodeId)
-    controlError(graph.entryNodeId, 'entry must be the sole Start node');
-  if (!graph.nodes.some((node) => node.kind === 'End')) controlError('', 'missing End node');
+    controlError(graph.entryNodeId, '入口必须是唯一的 Start 节点');
+  if (!graph.nodes.some((node) => node.kind === 'End')) controlError('', '缺少 End 节点');
   const incoming = new Map(graph.nodes.map(({ id }) => [id, [] as ControlEdge[]]));
   const outgoing = new Map(graph.nodes.map(({ id }) => [id, [] as ControlEdge[]]));
   const continuation = (edge: ControlEdge) =>
@@ -55,34 +51,34 @@ export function compileGraphTopology(
     budget.spend();
     const from = nodes.get(edge.from.nodeId),
       to = nodes.get(edge.to.nodeId);
-    if (!from || !to) controlError('', 'edge references a missing node');
+    if (!from || !to) controlError('', '边引用了不存在的节点');
     if (
       !graphControlOutputs(from!).includes(edge.from.port) ||
       !graphControlInputs(to!).includes(edge.to.port)
     )
-      controlError(from!.id, 'edge uses an undeclared control port');
+      controlError(from!.id, '边使用了未声明的控制端口');
     outgoing.get(from!.id)!.push(edge);
     incoming.get(to!.id)!.push(edge);
   }
   for (const node of nodes.values()) {
     const ports = graphControlOutputs(node);
-    if (new Set(ports).size !== ports.length) controlError(node.id, 'duplicate control port');
+    if (new Set(ports).size !== ports.length) controlError(node.id, '控制端口重复');
     for (const port of ports) {
       budget.spend(outgoing.get(node.id)!.length);
       if (outgoing.get(node.id)!.filter((edge) => edge.from.port === port).length !== 1)
-        controlError(node.id, `control output '${port}' must have exactly one edge`);
+        controlError(node.id, `控制输出 '${port}' 必须恰好有一条边`);
     }
     const inputs = graphControlInputs(node);
-    if (new Set(inputs).size !== inputs.length) controlError(node.id, 'duplicate control input');
+    if (new Set(inputs).size !== inputs.length) controlError(node.id, '控制输入重复');
     if (
       isGraphLoop(node) &&
       incoming.get(node.id)!.filter((edge) => edge.to.port === 'continue').length !== 1
     )
-      controlError(node.id, 'loop requires exactly one continuation edge');
+      controlError(node.id, '循环需要恰好一条继续边');
     if (node.kind === 'Join')
       for (const port of inputs)
         if (incoming.get(node.id)!.filter((edge) => edge.to.port === port).length !== 1)
-          controlError(node.id, `join input '${port}' must have exactly one edge`);
+          controlError(node.id, `汇合输入 '${port}' 必须恰好有一条边`);
   }
   const normalEdges = graph.controlEdges.filter((edge) => !continuation(edge));
   const degrees = new Map(
@@ -103,7 +99,7 @@ export function compileGraphTopology(
       if (!degrees.get(edge.to.nodeId)) queue.push(edge.to.nodeId);
     }
   }
-  if (order.length !== nodes.size) controlError('', 'cycle outside a structured continuation');
+  if (order.length !== nodes.size) controlError('', '结构化继续之外的循环');
   const walk = (start: string, stop?: string): Set<string> => {
     const found = new Set<string>();
     const pending = [start];
@@ -116,7 +112,7 @@ export function compileGraphTopology(
     }
     return found;
   };
-  if (walk(graph.entryNodeId).size !== nodes.size) controlError('', 'unreachable node');
+  if (walk(graph.entryNodeId).size !== nodes.size) controlError('', '不可达节点');
   const loops: GraphLoopRegion[] = [];
   for (const node of nodes.values()) {
     if (!isGraphLoop(node)) continue;
@@ -125,19 +121,18 @@ export function compileGraphTopology(
     const body = walk(bodyEdge.to.nodeId);
     const back = incoming.get(node.id)!.find((edge) => edge.to.port === 'continue')!;
     if (body.has(node.id) || body.has(doneEdge.to.nodeId) || !body.has(back.from.nodeId))
-      controlError(node.id, 'loop body must return to its continuation without escaping to done');
+      controlError(node.id, '循环体必须返回其继续点且不能逃逸到 done');
     for (const id of body) {
-      if (nodes.get(id)!.kind === 'End')
-        controlError(id, 'End cannot terminate an active loop body');
+      if (nodes.get(id)!.kind === 'End') controlError(id, 'End 不能终止活跃循环体');
       for (const edge of incoming.get(id)!) {
         budget.spend();
         if (!body.has(edge.from.nodeId) && edge !== bodyEdge)
-          controlError(id, 'loop body has an external control entry');
+          controlError(id, '循环体存在外部控制入口');
       }
       for (const edge of outgoing.get(id)!) {
         budget.spend();
         if (!body.has(edge.to.nodeId) && edge !== back)
-          controlError(id, 'loop body exits outside its continuation');
+          controlError(id, '循环体在其继续点之外退出');
       }
     }
     loops.push({
@@ -166,7 +161,7 @@ export function compileGraphTopology(
       !owner ||
       (node.kind === 'Continue' && (edge.to.nodeId !== owner || edge.to.port !== 'continue'))
     )
-      controlError(node.id, `${node.kind} must target the innermost collection loop continuation`);
+      controlError(node.id, `${node.kind} 必须指向最内层集合循环的继续点`);
   }
   const joins: GraphJoinRegion[] = [];
   const usedSources = new Set<string>();
@@ -181,33 +176,33 @@ export function compileGraphTopology(
       branches.length !== config.branches.length ||
       !branches.every((name) => config.branches.includes(name))
     )
-      controlError(node.id, 'join does not match its branch source');
-    if (usedSources.has(source!.id)) controlError(node.id, 'branch source has multiple joins');
+      controlError(node.id, '汇合节点与其分支来源不匹配');
+    if (usedSources.has(source!.id)) controlError(node.id, '分支来源存在多个汇合节点');
     usedSources.add(source!.id);
     if (source!.kind === 'Parallel' && source!.config.parallel.joinNodeId !== node.id)
-      controlError(node.id, 'parallel and join must reference one another');
+      controlError(node.id, '并行与汇合节点必须互相引用');
     if (source!.kind !== 'Parallel' && config.mode !== 'any')
-      controlError(node.id, 'exclusive branch join cannot wait for all branches');
+      controlError(node.id, '排他分支汇合不能等待全部分支');
     const occupied = new Set<string>();
     const regions = config.branches.map((name) => {
       const first = outgoing.get(source!.id)!.find((edge) => edge.from.port === name)!;
       const region = walk(first.to.nodeId, node.id);
       const tailEdge = incoming.get(node.id)!.find((edge) => edge.to.port === name)!;
       if (first.to.nodeId === node.id ? first !== tailEdge : !region.has(tailEdge.from.nodeId))
-        controlError(node.id, `join branch '${name}' has a foreign tail`);
+        controlError(node.id, `汇合分支 '${name}' 的尾部来自外部`);
       for (const id of region) {
         if (occupied.has(id) || nodes.get(id)!.kind === 'End')
-          controlError(id, 'branches overlap or terminate before their join');
+          controlError(id, '分支重叠或在汇合前终止');
         occupied.add(id);
         for (const edge of incoming.get(id)!) {
           budget.spend();
           if (!region.has(edge.from.nodeId) && edge !== first)
-            controlError(id, 'branch has an external control entry');
+            controlError(id, '分支存在外部控制入口');
         }
         for (const edge of outgoing.get(id)!) {
           budget.spend();
           if (!region.has(edge.to.nodeId) && edge !== tailEdge)
-            controlError(id, 'branch bypasses its matching join input');
+            controlError(id, '分支绕过了其匹配的汇合输入');
         }
       }
       return { name, nodes: order.filter((id) => region.has(id)), tail: tailEdge.from.nodeId };
@@ -216,7 +211,7 @@ export function compileGraphTopology(
   }
   for (const node of nodes.values())
     if (node.kind === 'Parallel' && !usedSources.has(node.id))
-      controlError(node.id, 'parallel requires a matching structured join');
+      controlError(node.id, '并行节点需要匹配的结构化汇合');
 
   const available = new Map<string, Set<string>>();
   const edgeAvailable = new Map<ControlEdge, Set<string>>();
@@ -239,6 +234,6 @@ export function compileGraphTopology(
   }
   // Every continuation must originate within its owner's compiled region.
   if (graph.controlEdges.length - normalEdges.length !== loops.length)
-    controlError('', 'unowned continuation edge');
+    controlError('', '无归属的继续边');
   return { nodes, incoming, outgoing, order, loops, joins, available, edgeAvailable, owners };
 }

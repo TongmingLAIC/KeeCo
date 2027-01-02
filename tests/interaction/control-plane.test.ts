@@ -114,7 +114,7 @@ describe('control-plane session handshake (§14 step 1)', () => {
     const second = await makeSession();
     await second.session.handle(helloFor(second));
     await second.session.handle(helloFor(second));
-    expect(second.collector.closed).toMatchObject({ code: 1002, reason: 'already introduced' });
+    expect(second.collector.closed).toMatchObject({ code: 1002, reason: '重复握手' });
   });
 
   it('a wrong possession proof is refused fail-closed with the credential reason', async () => {

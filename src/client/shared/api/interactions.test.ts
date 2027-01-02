@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   InteractionLaneClient,
+  InteractionLaneCloseError,
   INTERACTION_VIEW_PROTOCOL,
   interactionFrameUrl,
+  interactionLaneAccessLost,
+  interactionLaneCloseReasonText,
   interactionsApi
 } from './interactions';
 
@@ -491,4 +494,44 @@ it('bounds a stalled watch handshake and closes the old socket before retry', as
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe('interaction lane close reason localization', () => {
+  it('maps Chinese server close reasons to user-facing text without leaking the raw reason', async () => {
+    expect(interactionLaneCloseReasonText('控制权已改变，请重新协商画面凭据')).toBe(
+      '控制权已改变，请重新连接画面。'
+    );
+    expect(interactionLaneCloseReasonText('授权已撤销，请重新协商画面凭据')).toBe(
+      '资源使用权限已撤销，请重新连接画面。'
+    );
+    expect(interactionLaneCloseReasonText('无法识别的画面通道消息')).toBe(
+      '画面通道收到无法识别的消息，请重新连接画面。'
+    );
+    expect(interactionLaneCloseReasonText('需要 interaction 画面子协议')).toBe(
+      '画面通道协议不匹配，请重新连接画面。'
+    );
+    expect(interactionLaneCloseReasonText('消息过大')).toBe('画面通道消息过大，请重新连接画面。');
+    const client = new InteractionLaneClient('r1', {});
+    const opening = client.open('ticket-1');
+    const socket = FakeWebSocket.instances[0]!;
+    socket.serverOpen();
+    socket.serverClose(1008, '授权已撤销，请重新协商画面凭据');
+    await expect(opening).rejects.toThrow(
+      '交互画面连接已关闭：资源使用权限已撤销，请重新连接画面。'
+    );
+    await expect(opening).rejects.not.toThrow(/重新协商画面凭据/);
+  });
+
+  it('treats revoked Chinese close reasons as access loss', () => {
+    expect(
+      interactionLaneAccessLost(
+        new InteractionLaneCloseError('closed', 1008, '授权已撤销，请重新协商画面凭据')
+      )
+    ).toBe(true);
+    expect(
+      interactionLaneAccessLost(
+        new InteractionLaneCloseError('closed', 1008, '控制权已改变，请重新协商画面凭据')
+      )
+    ).toBe(false);
+  });
 });

@@ -284,7 +284,7 @@ export function registerCommunityModelHubRoutes(
         );
       } catch (error) {
         // The reply is the same for every cause; the host log names this one.
-        request.log.warn({ err: error }, 'community model hub unavailable');
+        request.log.warn({ err: error }, '社区模型中心不可用');
         return reply
           .code(503)
           .header('Retry-After', '15')

@@ -225,7 +225,7 @@ export function lookupReminder(
       return (
         budget ??
         (page
-          ? 'The page did not load successfully. Check the failure and available evidence. Respect access restrictions. Do not repeat an unchanged failed request.'
+          ? '页面未成功加载。请检查失败原因和可用证据，遵守访问限制，不要重复未变化的失败请求。'
           : null)
       );
     }
@@ -251,11 +251,11 @@ export function lookupReminder(
     if (index < 0) continue;
     const [match] = current.splice(index, 1);
     if (match!.text === text)
-      return 'A read returned the same content as an earlier step. Reuse the matching result if still applicable. Change source or scope for missing information. Continue required monitoring, verification and unfinished work.';
+      return '一次读取返回了与之前步骤相同的内容。如果仍然适用，请复用匹配的结果；缺少信息时请更换来源或范围。继续必要的监控、验证和未完成的工作。';
     if (!current.length) break;
   }
   if (budget) return budget;
   return webPages
-    ? 'Check source, date and relevance now. If the verified facts answer the request, respond with sources this turn. For incomplete pages, conflicts or requested research, continue with the specific missing evidence.'
+    ? '现在核对来源、日期和相关性。如果已核实的事实足以回答请求，请在本轮给出带来源的回答；页面不完整、存在冲突或用户要求研究时，请继续补查具体缺失的证据。'
     : null;
 }

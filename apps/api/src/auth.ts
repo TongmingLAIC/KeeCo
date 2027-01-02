@@ -318,7 +318,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         wecomReady: false
       };
     } catch {
-      request.log.warn('Failed to read login host configuration');
+      request.log.warn('读取登录宿主配置失败');
       flatError(reply, 503, 'login_config_unavailable', '暂时无法读取登录方式，请稍后重试。');
       return null;
     }
@@ -521,9 +521,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
           userId: principal.user.id,
           ownerId: accountId
         })
-        .catch((error: unknown) =>
-          request.log.error({ err: error }, 'Account workspace initialization failed')
-        );
+        .catch((error: unknown) => request.log.error({ err: error }, '账号工作区初始化失败'));
     const unified = options.unifiedPrincipalView
       ? await options.unifiedPrincipalView(request).catch(() => null)
       : null;

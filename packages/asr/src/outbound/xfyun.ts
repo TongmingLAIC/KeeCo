@@ -131,7 +131,7 @@ class XfyunRTASRClient implements AsrStreamClient {
     socket.on('message', (raw: Buffer) => {
       // Legacy SetReadLimit(1<<20): oversized messages kill the connection.
       if (raw.byteLength > MAX_MESSAGE_BYTES) {
-        socket.close(1009, 'message too big');
+        socket.close(1009, '消息过大');
         return;
       }
       for (const event of parseXfyunRTASRMessage(raw.toString('utf8'))) {

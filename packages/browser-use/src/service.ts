@@ -171,7 +171,7 @@ function invalidRequest(
   const issue = failure.issues[0];
   const detail =
     issue === undefined
-      ? 'request shape rejected'
+      ? '请求结构被拒绝'
       : (issue.path.length > 0 ? `${String(issue.path[0])}: ` : '') + issue.message;
   return {
     error: {
@@ -711,7 +711,7 @@ export class BrowserUseService {
     { observation: Observation } | { error: { code: string; message: string; recovery: string } }
   > {
     const parsed = observeRequestSchema.safeParse(input.request ?? { modes: ['dom'] });
-    if (!parsed.success) return invalidRequest('invalid observe request', parsed.error);
+    if (!parsed.success) return invalidRequest('无效的 observe 请求', parsed.error);
     const claimed = await this.requireLease(input.resourceId, {
       runId: input.context.runId
     });
@@ -786,7 +786,7 @@ export class BrowserUseService {
     | { error: { code: string; message: string; recovery: string } }
   > {
     const parsedAction = semanticActionSchema.safeParse(input.action);
-    if (!parsedAction.success) return invalidRequest('invalid action', parsedAction.error);
+    if (!parsedAction.success) return invalidRequest('无效的操作', parsedAction.error);
     const claimed = await this.requireLease(input.resourceId, {
       input: true,
       runId: input.context.runId
@@ -946,7 +946,7 @@ export class BrowserUseService {
     | { error: { code: string; message: string; recovery: string } }
   > {
     const parsed = waitRequestSchema.safeParse(input.request);
-    if (!parsed.success) return invalidRequest('invalid wait request', parsed.error);
+    if (!parsed.success) return invalidRequest('无效的 wait 请求', parsed.error);
     const claimed = await this.requireLease(input.resourceId, { runId: input.context.runId });
     if ('error' in claimed) return { error: claimed.error };
     const guard = await this.resourceUseGuard({

@@ -394,7 +394,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
       : null;
   if (browserUseConfig && !browserUsePlugin) {
     app.log.warn(
-      'browserUse configured but the artifact/account-directory/database plane is absent — the interaction stack stays provider-less'
+      '已配置 browserUse，但 artifact/account-directory/database 平面缺席——交互栈保持无提供方'
     );
   }
   if (browserUsePlugin) {
@@ -454,7 +454,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
     );
   } else if (config.computerUse && !computerUsePlugin) {
     app.log.warn(
-      'computerUse configured but the artifact/account-directory plane is absent — the computer.* family stays absent'
+      '已配置 computerUse，但 artifact/account-directory 平面缺席——computer.* 系列保持缺席'
     );
   }
   if (computerUsePlugin) {
@@ -620,9 +620,9 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
         for (const entry of reap.reaped) {
           const suffix =
             entry.outcome === 'quarantined'
-              ? ` (quarantined; leftovers: ${entry.leftovers.map((l) => l.ref).join(',') || 'none'})`
+              ? `（已隔离；遗留：${entry.leftovers.map((l) => l.ref).join(',') || '无'}）`
               : '';
-          app.log.warn(`interaction recovery reaped orphan resource ${entry.resourceId}${suffix}`);
+          app.log.warn(`交互恢复已回收孤儿资源 ${entry.resourceId}${suffix}`);
           monitor.record({
             layer: 'L3',
             level: entry.outcome === 'quarantined' ? 'error' : 'warn',

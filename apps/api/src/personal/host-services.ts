@@ -455,10 +455,10 @@ export async function composeHostServices(d: IdentityScope) {
       if (sealedLegacy.sealed > 0)
         app.log.info(
           { sealed: sealedLegacy.sealed, alreadySealed: sealedLegacy.alreadySealed },
-          'outbound credentials sealed under the active host key'
+          '外发凭据已封存在活跃宿主密钥下'
         );
     } catch (error) {
-      app.log.warn({ err: error }, 'outbound credential sealing migration deferred');
+      app.log.warn({ err: error }, '外发凭据封存迁移已推迟');
     }
   }
   // The session loop below owns recovery and dispatch once the Session

@@ -96,16 +96,16 @@ export function installationConfigurationDigest(
 /** Legacy validateInstallationLiteral. */
 function validateInstallationLiteral(kind: string, value: string): string | null {
   if (value === '' || value.length > 4096 || value.includes(String.fromCharCode(0)))
-    return 'has an invalid value.';
+    return '值无效。';
   switch (kind.trim()) {
     case 'string':
       return null;
     case 'number':
-      return Number.isNaN(Number(value)) || value.trim() === '' ? 'must be a number.' : null;
+      return Number.isNaN(Number(value)) || value.trim() === '' ? '必须是数字。' : null;
     case 'bool':
-      return value === 'true' || value === 'false' ? null : 'must be true or false.';
+      return value === 'true' || value === 'false' ? null : '必须是 true 或 false。';
     default:
-      return 'uses an unsupported type.';
+      return '使用了不支持的类型。';
   }
 }
 
@@ -128,37 +128,34 @@ export function normalizeInstallationConfiguration(
     if (!declaration)
       configurationInvalid(
         'installation_configuration_unknown',
-        `Configuration "${binding.name}" is not declared by the installed package.`
+        `配置 "${binding.name}" 未由已安装的包声明。`
       );
     if (seen.has(binding.name))
-      configurationInvalid(
-        'installation_configuration_duplicate',
-        `Configuration "${binding.name}" is duplicated.`
-      );
+      configurationInvalid('installation_configuration_duplicate', `配置 "${binding.name}" 重复。`);
     seen.add(binding.name);
     if ((binding.value === '') === (binding.secretRef === ''))
       configurationInvalid(
         'installation_configuration_value_invalid',
-        `Configuration "${binding.name}" must contain either value or secretRef.`
+        `配置 "${binding.name}" 必须包含 value 或 secretRef 之一。`
       );
     if (declaration.sensitive) {
       if (binding.value !== '' || !SECRET_REF_PATTERN.test(binding.secretRef))
         configurationInvalid(
           'installation_configuration_secret_invalid',
-          `Sensitive configuration "${binding.name}" must use a governed secretRef.`
+          `敏感配置 "${binding.name}" 必须使用受治理的 secretRef。`
         );
     } else if (binding.secretRef !== '') {
       if (!SECRET_REF_PATTERN.test(binding.secretRef))
         configurationInvalid(
           'installation_configuration_secret_invalid',
-          `Configuration "${binding.name}" has an invalid secretRef.`
+          `配置 "${binding.name}" 的 secretRef 无效。`
         );
     } else {
       const problem = validateInstallationLiteral(declaration.type, binding.value);
       if (problem !== null)
         configurationInvalid(
           'installation_configuration_value_invalid',
-          `Configuration "${binding.name}" ${problem}`
+          `配置 "${binding.name}" ${problem}`
         );
     }
     result.push(binding);

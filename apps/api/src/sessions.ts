@@ -891,7 +891,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       );
     } catch (error) {
       if (acknowledged) {
-        request.log.error({ err: error }, 'Session dispatch failed after durable acknowledgement');
+        request.log.error({ err: error }, '持久确认后的会话派发失败');
         return reply;
       }
       const application = sessionApplicationFailureOf(error);

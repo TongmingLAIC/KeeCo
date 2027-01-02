@@ -228,11 +228,7 @@ export function prepareMultimodalEmbeddingRequest(
       )[media_type];
       if (format) return { type: 'input_audio', input_audio: { data, format } };
     }
-    throw new ProviderHttpError(
-      'provider_native_required',
-      400,
-      'This embedding provider does not support the content type'
-    );
+    throw new ProviderHttpError('provider_native_required', 400, '该嵌入提供方不支持此内容类型');
   };
   const contents = items.map((item) =>
     (item.type === 'multimodal' ? item.content : [item]).map(part)

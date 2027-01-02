@@ -274,7 +274,7 @@ it.each([
           if (!incompleteAttempt) {
             incompleteAttempt = true;
             expect(JSON.stringify(body.messages)).toContain(
-              `Planned saves with receipts in this run: 1/${paths.length}`
+              `本次运行中有回执的计划保存：1/${paths.length}`
             );
             emitPrelude(
               [

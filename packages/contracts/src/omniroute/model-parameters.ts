@@ -91,7 +91,7 @@ const routeProfile = modelParameterProfileSchema
       controls.length > 0 &&
       controls.every(({ bindings }) => bindings.every(({ target }) => target === 'body')) &&
       !compatibilityRules?.some(({ actions }) => actions.some(({ target }) => target !== 'body')),
-    'expected controls and body-only bindings and compatibility actions'
+    '需要 controls 以及仅 body 的绑定与兼容动作'
   )
   .refine(
     ({ controls }) =>
@@ -106,7 +106,7 @@ const routeProfile = modelParameterProfileSchema
             choices.every((key) => Object.hasOwn(values, key))
         );
       }),
-    'expected a wire value for every selectable option'
+    '每个可选项都需要一个线上值'
   );
 
 export const modelRouteParameterProfilesSchema = z
@@ -127,7 +127,7 @@ export const modelRouteParameterProfilesSchema = z
   .refine((groups) => {
     const ids = groups.flatMap(({ models }) => models);
     return new Set(ids).size === ids.length;
-  }, 'expected a single parameter profile per model');
+  }, '每个模型只能有一个参数配置');
 
 export function validEffortDiscovery(
   role: string,

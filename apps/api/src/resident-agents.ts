@@ -377,7 +377,7 @@ export function registerResidentAgentRoutes(
         } catch (error) {
           if (error instanceof SessionError && error.code === 'permission_denied')
             return reply.code(403).send({ error: { code: error.code, message: error.message } });
-          request.log.error({ err: error }, 'Resident Agent unavailable');
+          request.log.error({ err: error }, '常驻智能体不可用');
           return reply.code(503).send({
             error: { code: 'resident_agent_unavailable', message: '常驻智能体暂时不可用，请重试。' }
           });

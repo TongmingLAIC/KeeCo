@@ -218,7 +218,7 @@ export class InboundService {
       try {
         await this.options.launcher.launch(launch, this.options.completion!);
       } catch (error) {
-        this.onWarn('channel run launch failed', {
+        this.onWarn('渠道运行启动失败', {
           collaboration_id: launch.collaborationId,
           run_id: launch.runId,
           error: error instanceof Error ? error.message : String(error)

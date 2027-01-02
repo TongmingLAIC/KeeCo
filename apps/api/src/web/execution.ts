@@ -533,8 +533,7 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
     channelSessionLauncher.current = new SessionChannelRunLauncher({
       pool,
       scope,
-      onError: (error) =>
-        app.log.warn({ err: error }, 'Channel watcher failed; durable reconciliation will retry')
+      onError: (error) => app.log.warn({ err: error }, '渠道监视器失败；持久对账将重试')
     });
     return channelSessionLauncher.current;
   };

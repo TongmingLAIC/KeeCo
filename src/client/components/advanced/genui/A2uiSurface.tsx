@@ -121,7 +121,7 @@ export default function A2uiSurface({
         });
       }
     } catch (cause) {
-      console.warn('A2UI surface failed to render', cause);
+      console.warn('A2UI 界面渲染失败', cause);
       setError('界面暂时无法显示，请刷新后重试。');
     }
     return () => {

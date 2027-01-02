@@ -408,7 +408,7 @@ export async function composeDispatch(d: ExecutionScope) {
           .catch((error: unknown) => {
             app.log.warn(
               { component: 'personal-space-cleanup', err: error },
-              'Personal-space byte cleanup remains pending'
+              '个人空间字节清理仍待处理'
             );
           });
       }, 30000)

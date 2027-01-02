@@ -89,14 +89,13 @@ export function compileNativeGraphBuild(
       planDigest: plan.digest
     }),
     signature: report('package-signature', 'not-applicable', {
-      reason:
-        'This data-only graph bundle is unsigned; authenticated build authorship is recorded separately.'
+      reason: '此纯数据图包未签名；经过认证的构建作者信息单独记录。'
     }),
     vulnerability: report('package-vulnerability-scan', 'not-applicable', {
-      reason: 'No executable package is embedded and no external dependency scan was performed.'
+      reason: '未嵌入可执行包，也未执行外部依赖扫描。'
     }),
     license: report('package-license-scan', 'not-applicable', {
-      reason: 'No executable package is embedded and no external license scan was performed.'
+      reason: '未嵌入可执行包，也未执行外部许可证扫描。'
     }),
     conformance: report('static-graph-plan', 'recorded', {
       staticPlan: 'passed',

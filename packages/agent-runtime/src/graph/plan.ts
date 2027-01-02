@@ -44,9 +44,9 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
     spec.graph.schemas.map(({ name, schema }) => [`#/schemas/${name}`, schema])
   );
   if (schemas.size !== spec.graph.schemas.length)
-    planFail('graph_plan_structure', '/graph/schemas', 'duplicate schema');
+    planFail('graph_plan_structure', '/graph/schemas', 'schema 重复');
   const schema = (ref: string): ValueSchema =>
-    schemas.get(ref) ?? planFail('graph_plan_type', ref, 'schema not declared');
+    schemas.get(ref) ?? planFail('graph_plan_type', ref, 'schema 未声明');
   schema(spec.interface.inputSchemaRef);
   schema(spec.interface.outputSchemaRef);
   const declarations = new Map(spec.dependencyRequirements.map((item) => [item.id, item]));
@@ -57,7 +57,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
     [bindings.size, spec.pluginBindings.length, '/pluginBindings'],
     [slots.size, spec.stateContract.slots.length, '/stateContract/slots']
   ] as const)
-    if (size !== length) planFail('graph_plan_dependency', path, 'duplicate declaration');
+    if (size !== length) planFail('graph_plan_dependency', path, '声明重复');
   const dependency = (id: string, kind: DependencyKind, path: string) => {
     const declaration = declarations.get(id);
     if (
@@ -65,19 +65,19 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
       declaration.kind !== kind ||
       !/^sha256:[a-f0-9]{64}$/.test(declaration.revisionDigest)
     )
-      planFail('graph_plan_dependency', path, `missing pinned ${kind} dependency '${id}'`);
+      planFail('graph_plan_dependency', path, `缺少已固定的 ${kind} 依赖 '${id}'`);
     return id;
   };
   for (const binding of bindings.values()) {
     dependency(binding.pluginDependencyId, 'plugin', `/pluginBindings/${binding.id}`);
     if (new Set(binding.operations).size !== binding.operations.length)
-      planFail('graph_plan_dependency', `/pluginBindings/${binding.id}`, 'duplicate operation');
+      planFail('graph_plan_dependency', `/pluginBindings/${binding.id}`, '操作重复');
   }
   for (const slot of slots.values()) schema(slot.schemaRef);
   for (const node of topology.nodes.values()) {
     for (const list of [node.inputs, node.outputs]) {
       if (new Set(list.map(({ name }) => name)).size !== list.length)
-        planFail('graph_plan_structure', `/graph/nodes/${node.id}`, 'duplicate data port');
+        planFail('graph_plan_structure', `/graph/nodes/${node.id}`, '数据端口重复');
       for (const port of list) schema(port.schemaRef);
     }
   }
@@ -89,7 +89,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
   const records = new Map<string, GraphPlanNode>();
   const outputType = (id: string, port: string, path: string): GraphStaticType => {
     const output = topology.nodes.get(id)?.outputs.find(({ name }) => name === port);
-    if (!output) return planFail('graph_plan_scope', path, 'reference must name a declared output');
+    if (!output) return planFail('graph_plan_scope', path, '引用必须指向已声明的输出');
     return schemaType(schema(output.schemaRef), budget);
   };
   const resolveFor =
@@ -101,11 +101,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
     (reference: string, path: string): GraphStaticType => {
       const [id, port, ...properties] = reference.trim().split('.');
       if (!id || !port || properties.some((name) => !name) || id === nodeId || !allowed.has(id))
-        return planFail(
-          'graph_plan_scope',
-          path,
-          `output '${reference}' is not available on every admitted path`
-        );
+        return planFail('graph_plan_scope', path, `输出 '${reference}' 并非在所有准入路径上都可用`);
       dependencies.add(id);
       return selectStaticType(outputType(id, port, path), properties, budget, path);
     };
@@ -117,8 +113,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
     locals = localsByNode.get(nodeId)!
   ) => inferGraphExpression(expression, resolveFor(nodeId, allowed), locals, budget, path);
   const expectOutput = (node: NodeSpec, type: GraphStaticType, path: string) => {
-    if (node.outputs.length !== 1)
-      planFail('graph_plan_type', path, 'node requires one data output');
+    if (node.outputs.length !== 1) planFail('graph_plan_type', path, '节点需要一个数据输出');
     assertStaticType(type, schema(node.outputs[0]!.schemaRef), budget, path);
   };
   const controlOnly = new Set<NodeSpec['kind']>([
@@ -163,11 +158,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
     const plugin = (bindingId: string, operation: string) => {
       const binding = bindings.get(bindingId);
       if (!binding || !binding.operations.includes(operation))
-        return planFail(
-          'graph_plan_dependency',
-          path,
-          'plugin operation is not declared by its binding'
-        );
+        return planFail('graph_plan_dependency', path, '插件操作未由其绑定声明');
       use(binding.pluginDependencyId, 'plugin');
     };
     const infer = (expression: Expression, suffix: string) =>
@@ -181,31 +172,26 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
     const inputType =
       inputs.length === 1 && !namedInputs.has(node.kind) ? inputs[0]!.type : objectType(inputs);
     if (controlOnly.has(node.kind) && node.outputs.length)
-      planFail('graph_plan_type', path, 'control-only node must not declare data outputs');
+      planFail('graph_plan_type', path, '仅控制节点不能声明数据输出');
     for (const fallback of node.failurePolicy.defaults ?? []) {
       const output = node.outputs.find(({ name }) => name === fallback.output);
-      if (!output) planFail('graph_plan_type', path, 'fallback output does not exist');
+      if (!output) planFail('graph_plan_type', path, '回退输出不存在');
       try {
         validateGraphValue(graphScalar(fallback.value), schema(output!.schemaRef));
       } catch {
-        planFail('graph_plan_type', path, 'fallback does not satisfy its output schema');
+        planFail('graph_plan_type', path, '回退值不满足其输出 schema');
       }
     }
     switch (node.kind) {
       case 'Start':
         if (inputs.length)
-          planFail(
-            'graph_plan_scope',
-            path,
-            'Start receives interface input, not upstream expressions'
-          );
+          planFail('graph_plan_scope', path, 'Start 接收接口输入，而不是上游表达式');
         expectOutput(node, schemaType(schema(spec.interface.inputSchemaRef), budget), path);
         break;
       case 'Input':
       case 'Output':
         if (inputs.length) expectOutput(node, inputType, path);
-        else if (node.outputs.length !== 1)
-          planFail('graph_plan_type', path, 'node requires one output');
+        else if (node.outputs.length !== 1) planFail('graph_plan_type', path, '节点需要一个输出');
         break;
       case 'End':
         if (inputs.length)
@@ -272,8 +258,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
           node.kind === 'MemoryRead'
             ? node.config.memoryRead.stateSlotId
             : node.config.memoryWrite.stateSlotId;
-        if (!slots.has(slotId))
-          planFail('graph_plan_dependency', path, 'state slot is not declared');
+        if (!slots.has(slotId)) planFail('graph_plan_dependency', path, '状态槽未声明');
         stateSlotIds.add(slotId);
         break;
       }
@@ -302,7 +287,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
           return planFail(
             'graph_plan_dependency',
             path,
-            'compensation requires an available SubWorkflow with a compensation binding'
+            '补偿需要一个可用且带补偿绑定的 SubWorkflow'
           );
         use(target!.config.subWorkflow.compensation!.workflowDependencyId, 'workflow');
         break;
@@ -326,7 +311,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
         if (node.config.json.op === 'parse') {
           requireStaticKind(type, 'string', path);
           if (!node.config.json.schema)
-            planFail('graph_plan_type', path, 'JSON parse requires an output schema');
+            planFail('graph_plan_type', path, 'JSON 解析需要输出 schema');
           expectOutput(node, schemaType(node.config.json.schema!, budget), path);
         } else expectOutput(node, scalarType('string'), path);
         break;
@@ -358,7 +343,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
             new Map([...locals, ...own])
           );
           if (key.some(({ kind }) => !['string', 'integer', 'number'].includes(kind)))
-            planFail('graph_plan_type', path, 'loop item key must be a string or number');
+            planFail('graph_plan_type', path, '循环项键必须是字符串或数字');
         }
         break;
       }
@@ -367,7 +352,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
       case 'VariableAggregator':
         for (const group of node.config.variableAggregator.groups) {
           const output = node.outputs.find(({ name }) => name === group.outputName);
-          if (!output) planFail('graph_plan_type', path, 'aggregation output is not declared');
+          if (!output) planFail('graph_plan_type', path, '聚合输出未声明');
           for (const reference of group.sources)
             assertStaticType(
               resolveFor(id, topology.available.get(id)!)(reference, path),
@@ -380,7 +365,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
           new Set(node.config.variableAggregator.groups.map(({ outputName }) => outputName))
             .size !== node.outputs.length
         )
-          planFail('graph_plan_type', path, 'every output requires one aggregation group');
+          planFail('graph_plan_type', path, '每个输出需要一个聚合分组');
         break;
       case 'Prompt': {
         const template = node.config.prompt.template;
@@ -388,7 +373,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
         for (const match of template.matchAll(token))
           infer({ kind: 'ref', ref: { reference: match[1]!.trim() } }, 'config/prompt/template');
         if (/[{}]{2}/.test(template.replace(token, '')))
-          planFail('graph_plan_scope', path, 'unclosed prompt reference');
+          planFail('graph_plan_scope', path, '未闭合的提示词引用');
         expectOutput(node, scalarType('string'), path);
         break;
       }
@@ -457,11 +442,11 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
       names.length !== node.outputs.length ||
       node.outputs.some(({ name }) => !names.includes(name))
     )
-      planFail('graph_plan_type', path, 'loop outputs and aggregations must match exactly');
+      planFail('graph_plan_type', path, '循环输出与聚合必须完全匹配');
     for (const aggregation of config.aggregations) {
       const sourceId = aggregation.sourceReference.split('.')[0]!;
       if (!loop.body.includes(sourceId))
-        planFail('graph_plan_scope', path, 'aggregation source must belong to this loop body');
+        planFail('graph_plan_scope', path, '聚合来源必须属于此循环体');
       let type = resolveFor(
         node.id,
         allowed,
@@ -506,7 +491,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
       names.length !== node.outputs.length ||
       node.outputs.some(({ name }) => !names.includes(name))
     )
-      planFail('graph_plan_type', path, 'join outputs and merges must match exactly');
+      planFail('graph_plan_type', path, '汇合输出与合并必须完全匹配');
     for (const merge of node.config.join.merges) {
       const branchNames = merge.sources.map(({ branch }) => branch);
       if (
@@ -514,11 +499,11 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
         branchNames.length !== join.branches.length ||
         join.branches.some(({ name }) => !branchNames.includes(name))
       )
-        planFail('graph_plan_scope', path, 'merge must cover each branch exactly once');
+        planFail('graph_plan_scope', path, '合并必须恰好覆盖每个分支一次');
       const fields = merge.sources.map((item) => {
         const branch = join.branches.find(({ name }) => name === item.branch)!;
         if (!branch.nodes.includes(item.sourceReference.split('.')[0]!))
-          planFail('graph_plan_scope', path, 'merge source must belong to its declared branch');
+          planFail('graph_plan_scope', path, '合并来源必须属于其声明的分支');
         const edge = topology.incoming.get(node.id)!.find((edge) => edge.to.port === item.branch)!;
         const dependencies = branchesByNode.get(node.id)!.get(item.branch) ?? new Set<string>();
         branchesByNode.get(node.id)!.set(item.branch, dependencies);
@@ -532,11 +517,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
         };
       });
       if ((merge.strategy === 'object') !== (join.mode === 'all'))
-        planFail(
-          'graph_plan_type',
-          path,
-          'Join all requires object merge; Join any requires select'
-        );
+        planFail('graph_plan_type', path, 'Join all 需要对象合并；Join any 需要 select');
       const type =
         merge.strategy === 'object' ? objectType(fields) : fields.flatMap(({ type }) => type);
       assertStaticType(
@@ -569,7 +550,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
   };
   const serialized = stableJSON(body);
   if (utf8ByteLength(serialized) > 8 * 1024 * 1024)
-    planFail('graph_plan_budget', '/graph', 'compiled plan exceeds 8 MiB');
+    planFail('graph_plan_budget', '/graph', '编译后的计划超过 8 MiB');
   return freezeGraphData({ ...body, digest: digest(`${GRAPH_PLAN_VERSION}\n${serialized}`) });
 }
 
@@ -577,9 +558,9 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
 export function verifyGraphPlan(plan: GraphPlan): GraphPlan {
   const snapshot = snapshotGraphData(plan, new GraphPlanBudget(), 8 * 1024 * 1024, 96);
   if (snapshot.version !== GRAPH_PLAN_VERSION)
-    planFail('graph_plan_structure', '/version', 'unsupported plan version');
+    planFail('graph_plan_structure', '/version', '不支持的计划版本');
   const expected = compileGraphPlan(snapshot.definition);
   if (stableJSON(expected) !== stableJSON(snapshot))
-    planFail('graph_plan_structure', '/digest', 'compiled plan changed');
+    planFail('graph_plan_structure', '/digest', '编译后的计划已变化');
   return expected;
 }

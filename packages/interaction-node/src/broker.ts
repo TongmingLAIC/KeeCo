@@ -265,7 +265,7 @@ export class NodeCapabilitiesCache {
         if (!scope.providers.includes(provider.providerId))
           return {
             status: 'out_of_scope',
-            detail: `provider ${provider.providerId} not in paired scope`
+            detail: `提供方 ${provider.providerId} 不在配对范围内`
           };
     }
     this.nodes.set(nodeId, {
@@ -454,7 +454,7 @@ export class NodeBrokerClient {
     }
     if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
       await cancelResponseBody(response);
-      return { status: 'refused', detail: `broker redirect refused (${response.status})` };
+      return { status: 'refused', detail: `broker 重定向被拒绝（${response.status}）` };
     }
     if (response.status === 404) {
       await cancelResponseBody(response);
@@ -462,7 +462,7 @@ export class NodeBrokerClient {
     }
     if (response.status === 401 || response.status === 403) {
       await cancelResponseBody(response);
-      return { status: 'refused', detail: `broker auth refused (${response.status})` };
+      return { status: 'refused', detail: `broker 鉴权被拒绝（${response.status}）` };
     }
     if (response.status === 409) {
       await cancelResponseBody(response);

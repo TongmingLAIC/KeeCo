@@ -28,8 +28,7 @@ export function createSessionService(
   const { commandPlugins, execution, ...own } = options;
   return new SessionService({
     ...own,
-    onDeliveryError: (error, input) =>
-      app.log.error({ err: error, ...input }, 'Session input delivery failed'),
+    onDeliveryError: (error, input) => app.log.error({ err: error, ...input }, '会话输入投递失败'),
     execution: execution ?? unavailableSessionRunPorts().execution,
     ...(commandPlugins
       ? {

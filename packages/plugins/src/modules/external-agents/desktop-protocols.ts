@@ -206,7 +206,7 @@ export function desktopProtocol(
         params.toolCallId.length > 512 ||
         typeof params.toolName !== 'string'
       )
-        return { decision: 'deny', reason: 'KeeCo file permission required' };
+        return { decision: 'deny', reason: '需要 KeeCo 文件权限' };
       const options = Array.isArray(params.options) ? params.options.map(record) : [];
       if (
         !options.some(
@@ -215,7 +215,7 @@ export function desktopProtocol(
             !record(option.response).permissionUpdates
         )
       )
-        return { decision: 'deny', reason: 'One-time permission unavailable' };
+        return { decision: 'deny', reason: '一次性权限不可用' };
       const approved = await input.requestPermission?.({
         requestId: params.requestId,
         toolCallId: params.toolCallId,

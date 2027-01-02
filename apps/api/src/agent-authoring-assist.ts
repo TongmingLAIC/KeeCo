@@ -289,7 +289,7 @@ export async function registerAgentAuthoringAssistRoutes(
         );
       if (error instanceof z.ZodError)
         return fail(reply, request, 400, 'invalid_request_body', error.message);
-      request.log.warn({ err: error }, 'Agent authoring assist request failed');
+      request.log.warn({ err: error }, '智能体创作辅助请求失败');
       return fail(
         reply,
         request,

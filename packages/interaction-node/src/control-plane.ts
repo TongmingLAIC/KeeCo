@@ -126,21 +126,21 @@ export class NodeControlSession {
     if (this.transport === null) return;
     const message = nodeMessageSchema.safeParse(raw);
     if (!message.success) {
-      this.transport.close(1002, 'undecodable node message');
+      this.transport.close(1002, '无法识别的节点消息');
       return;
     }
     const parsed = message.data;
     if (!this.introduced) {
       if (parsed.type !== 'hello') {
         // §14: the connection is unauthenticated until the possession proof.
-        this.transport.close(1002, 'hello required before any other message');
+        this.transport.close(1002, '必须先发送 hello 才能发送其他消息');
         return;
       }
       await this.introduce(parsed);
       return;
     }
     if (parsed.type === 'hello') {
-      this.transport.close(1002, 'already introduced');
+      this.transport.close(1002, '重复握手');
       return;
     }
     if (parsed.type === 'receipt') {
@@ -148,7 +148,7 @@ export class NodeControlSession {
         parsed.key.nodeId !== this.claims?.nodeId ||
         parsed.key.authorityDomain !== this.options.authorityDomain
       ) {
-        this.transport.close(1008, 'receipt identity mismatch');
+        this.transport.close(1008, '回执身份不匹配');
         return;
       }
       this.pending.delete(parsed.key.invocationId);
@@ -162,7 +162,7 @@ export class NodeControlSession {
     }
     // envelope/journal-query toward the control plane, or a qualification
     // sent by the node, make no sense in this socket direction.
-    this.transport.close(1002, 'unexpected message direction');
+    this.transport.close(1002, '消息方向不符合预期');
   }
 
   /**
@@ -322,12 +322,12 @@ export class NodeControlSession {
       now
     });
     if (verified.status !== 'verified') {
-      this.transport?.close(4003, 'credential ' + verified.reason);
+      this.transport?.close(4003, '凭据校验失败（credential）：' + verified.reason);
       return;
     }
     const secret = this.options.authority.credentialSecret(hello.nodeId, now);
     if (secret === null) {
-      this.transport?.close(4003, 'credential secret unavailable');
+      this.transport?.close(4003, '凭据密钥不可用（credential）');
       return;
     }
     this.claims = verified.claims;

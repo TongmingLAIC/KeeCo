@@ -79,16 +79,12 @@ export function graphStructureDiagnostics(
   const nodeIds = new Set<string>();
   for (const node of graph.nodes) {
     if (nodeIds.has(node.id)) {
-      push('graph_compile_structure', `/graph/nodes/${node.id}`, 'duplicate node id');
+      push('graph_compile_structure', `/graph/nodes/${node.id}`, '节点 id 重复');
     }
     nodeIds.add(node.id);
   }
   if (!nodeIds.has(graph.entryNodeId)) {
-    push(
-      'graph_compile_structure',
-      '/graph/entryNodeId',
-      `entry node '${graph.entryNodeId}' is not declared`
-    );
+    push('graph_compile_structure', '/graph/entryNodeId', `入口节点 '${graph.entryNodeId}' 未声明`);
   }
 
   graph.controlEdges.forEach((edge, index) => {
@@ -97,7 +93,7 @@ export function graphStructureDiagnostics(
         push(
           'graph_compile_structure',
           `/graph/controlEdges/${index}`,
-          `edge references undeclared node '${endpoint.nodeId}'`
+          `边引用了未声明的节点 '${endpoint.nodeId}'`
         );
       }
     }
@@ -106,7 +102,7 @@ export function graphStructureDiagnostics(
   const schemaNames = new Set<string>();
   for (const { name } of graph.schemas) {
     if (schemaNames.has(name)) {
-      push('graph_compile_structure', `/graph/schemas/${name}`, 'duplicate schema');
+      push('graph_compile_structure', `/graph/schemas/${name}`, 'schema 重复');
     }
     schemaNames.add(name);
   }
@@ -115,7 +111,7 @@ export function graphStructureDiagnostics(
       push(
         'graph_compile_structure',
         `/interface/${ref === source.interface.inputSchemaRef ? 'inputSchemaRef' : 'outputSchemaRef'}`,
-        `interface schema '${ref}' is not declared`
+        `接口 schema '${ref}' 未声明`
       );
     }
   }
@@ -124,39 +120,35 @@ export function graphStructureDiagnostics(
   const dependencyIds = new Set<string>();
   for (const item of source.dependencyRequirements) {
     if (dependencyIds.has(item.id)) {
-      push(
-        'graph_compile_structure',
-        `/dependencyRequirements/${item.id}`,
-        'duplicate declaration'
-      );
+      push('graph_compile_structure', `/dependencyRequirements/${item.id}`, '声明重复');
     }
     dependencyIds.add(item.id);
     if (!/^sha256:[a-f0-9]{64}$/.test(item.revisionDigest)) {
       push(
         'graph_compile_structure',
         `/dependencyRequirements/${item.id}`,
-        'dependency revision is not pinned to a sha256 digest'
+        '依赖修订未固定到 sha256 摘要'
       );
     }
   }
   const bindingIds = new Set<string>();
   for (const binding of source.pluginBindings) {
     if (bindingIds.has(binding.id)) {
-      push('graph_compile_structure', `/pluginBindings/${binding.id}`, 'duplicate declaration');
+      push('graph_compile_structure', `/pluginBindings/${binding.id}`, '声明重复');
     }
     bindingIds.add(binding.id);
     if (!declared.has(binding.pluginDependencyId)) {
       push(
         'graph_compile_structure',
         `/pluginBindings/${binding.id}`,
-        `plugin dependency '${binding.pluginDependencyId}' is not declared`
+        `插件依赖 '${binding.pluginDependencyId}' 未声明`
       );
     }
   }
   const slotIds = new Set<string>();
   for (const slot of source.stateContract.slots) {
     if (slotIds.has(slot.id)) {
-      push('graph_compile_structure', `/stateContract/slots/${slot.id}`, 'duplicate declaration');
+      push('graph_compile_structure', `/stateContract/slots/${slot.id}`, '声明重复');
     }
     slotIds.add(slot.id);
   }
@@ -166,7 +158,7 @@ export function graphStructureDiagnostics(
       push(
         'graph_compile_structure',
         `/graph/nodes/${node.id}`,
-        `control-only node kind '${node.kind}' must not declare data outputs`
+        `仅控制节点类型 '${node.kind}' 不能声明数据输出`
       );
     }
   }

@@ -1681,21 +1681,21 @@ export function mcpRuntimeCapabilityStatement(
         feature: 'tools',
         support: toolsSupported ? 'supported' : 'unsupported',
         reason: toolsSupported
-          ? 'this runtime implements tools/list and tools/call over the approved transport'
-          : 'the tools operation family is not implemented by this runtime surface'
+          ? '此运行时在已批准的传输上实现了 tools/list 与 tools/call'
+          : '此运行时表面未实现 tools 操作族'
       },
       {
         feature: 'resources',
         support: resourcesSupported ? 'supported' : 'unsupported',
         reason: resourcesSupported
-          ? 'this runtime implements resources/list, resources/templates/list and resources/read as read-only operations (resource.list / resource.read)'
-          : 'the resources operation family (list, templates, read) is not implemented by this runtime surface'
+          ? '此运行时以只读操作实现了 resources/list、resources/templates/list 与 resources/read（resource.list / resource.read）'
+          : '此运行时表面未实现 resources 操作族（list、templates、read）'
       },
       {
         feature: 'prompts',
         support: 'unsupported',
         reason:
-          'the installed MCP runtime does not implement prompts/list or prompts/get; prompts are not bridged and are not advertised as tools'
+          '已安装的 MCP 运行时未实现 prompts/list 或 prompts/get；prompts 未桥接，也未作为工具宣传'
       }
     ]
   };

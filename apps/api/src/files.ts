@@ -122,7 +122,7 @@ export function registerFileRoutes(
           : code === '42P01'
             ? { status: 503, message: '文件目录尚未初始化，请完成数据库升级' }
             : { status: 500, message: '文件操作失败' });
-      if (status === 500) request.log.error({ err: error }, 'file operation failed');
+      if (status === 500) request.log.error({ err: error }, '文件操作失败');
       return reply.code(status).send({
         error: {
           code: 'file_operation_failed',

@@ -78,7 +78,7 @@ describe('operations failure and receipt boundaries', () => {
     expect(response.json()).toMatchObject({
       status: 'recorded',
       audit: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7/),
-      warnings: [expect.stringContaining('no operation was dispatched')]
+      warnings: [expect.stringContaining('未派发任何操作')]
     });
     expect(query).toHaveBeenCalledTimes(1);
   });

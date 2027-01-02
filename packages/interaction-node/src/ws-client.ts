@@ -163,21 +163,21 @@ export class NodeWsClient {
       };
       const onMessage = (data: WebSocket.RawData, isBinary: boolean): void => {
         if (isBinary) {
-          finish({ status: 'refused', refusal: { kind: 'bad_hello_ok', detail: 'binary frame' } });
+          finish({ status: 'refused', refusal: { kind: 'bad_hello_ok', detail: '收到二进制帧' } });
           return;
         }
         let parsed: unknown;
         try {
           parsed = JSON.parse(data.toString('utf8'));
         } catch {
-          finish({ status: 'refused', refusal: { kind: 'bad_hello_ok', detail: 'undecodable' } });
+          finish({ status: 'refused', refusal: { kind: 'bad_hello_ok', detail: '无法解析' } });
           return;
         }
         const message = nodeMessageSchema.safeParse(parsed);
         if (!message.success || message.data.type !== 'hello-ok') {
           finish({
             status: 'refused',
-            refusal: { kind: 'bad_hello_ok', detail: 'expected hello-ok' }
+            refusal: { kind: 'bad_hello_ok', detail: '期望 hello-ok' }
           });
           return;
         }
@@ -185,7 +185,7 @@ export class NodeWsClient {
         if (ok.nodeId !== this.options.claims.nodeId || ok.nonce !== nonce) {
           finish({
             status: 'refused',
-            refusal: { kind: 'bad_hello_ok', detail: 'nonce/node echo' }
+            refusal: { kind: 'bad_hello_ok', detail: 'nonce/node 回显不匹配' }
           });
           return;
         }
@@ -204,7 +204,7 @@ export class NodeWsClient {
           nonce: ok.nonce
         });
         if (!proofsEqual(expected, ok.proof)) {
-          finish({ status: 'refused', refusal: { kind: 'bad_hello_ok', detail: 'proof' } });
+          finish({ status: 'refused', refusal: { kind: 'bad_hello_ok', detail: '证明校验失败' } });
           return;
         }
         // Handshake complete — hand the socket to the session phase.
@@ -232,7 +232,7 @@ export class NodeWsClient {
   }
 
   close(): void {
-    this.socket?.close(1000, 'node client close');
+    this.socket?.close(1000, '节点客户端关闭');
     this.socket = null;
     this.options.link.detach();
   }
@@ -240,7 +240,7 @@ export class NodeWsClient {
   private pump(socket: WebSocket): void {
     socket.on('message', (data: WebSocket.RawData, isBinary: boolean) => {
       if (isBinary) {
-        socket.close(1002, 'binary frame');
+        socket.close(1002, '收到二进制帧');
         return;
       }
       let parsed: unknown;
@@ -263,7 +263,7 @@ export class NodeWsClient {
         send: (message: NodeMessage) => {
           if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
         },
-        close: () => socket.close(1000, 'node link close')
+        close: () => socket.close(1000, '节点链接关闭')
       },
       this.options.now()
     );

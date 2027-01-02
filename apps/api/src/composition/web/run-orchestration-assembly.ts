@@ -128,7 +128,7 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
       ? new DeliveryReminder(
           runStore,
           sessionDeliveryChecks(() => runStore, postgresEngine(pool, { detached: true })),
-          (err, runId) => deps.app.log.warn({ err, runId }, 'Delivery check failed')
+          (err, runId) => deps.app.log.warn({ err, runId }, '投递检查失败')
         )
       : null;
   const runs: HostRuns = {

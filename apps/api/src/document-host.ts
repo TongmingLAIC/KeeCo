@@ -599,7 +599,7 @@ export function registerDocumentHostRoutes(
           writeHostError(reply, INVALID);
           return;
         }
-        scope.log.error({ err: error }, 'document host route failed');
+        scope.log.error({ err: error }, '文档宿主路由失败');
         writeHostError(reply, error);
       });
 

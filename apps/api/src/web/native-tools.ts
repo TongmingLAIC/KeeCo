@@ -422,12 +422,12 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
           const publicationId = run.composition?.publicationId ?? null;
           if (!publicationId)
             throw new Error(
-              `${namePrefix}_native_context_required: run ${run.id} has no sealed composition publication to pin an ${name} dispatch`
+              `${namePrefix}_native_context_required: 运行 ${run.id} 没有可固定的封存组合发布，无法固定一次 ${name} 派发`
             );
           const generation = runtime.harness.activeGeneration;
           if (!generation || generation.publicationId !== publicationId)
             throw new Error(
-              `${namePrefix}_native_context_required: no active harness generation runs publication ${publicationId} of run ${run.id}`
+              `${namePrefix}_native_context_required: 没有活跃的 harness 代次在运行 ${run.id} 的发布 ${publicationId}`
             );
           // Retries of one call share the same attempt identity.
           const attemptId = `${namePrefix}:${run.id}:${input.callId}`;

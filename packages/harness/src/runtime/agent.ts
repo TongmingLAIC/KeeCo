@@ -1509,13 +1509,11 @@ export class AgentRegistry extends Service {
       try {
         const returned: unknown = callback(...args);
         void Promise.resolve(returned).catch((error: unknown) => {
-          this.ctx.logger.warn(
-            `agent "${entry.id}": agent/disposed listener rejected: ${String(error)}`
-          );
+          this.ctx.logger.warn(`智能体 "${entry.id}"：agent/disposed 监听器拒绝：${String(error)}`);
         });
       } catch (error: unknown) {
         this.ctx.logger.warn(
-          `agent "${entry.id}": agent/disposed listener threw: ${String(error)}`
+          `智能体 "${entry.id}"：agent/disposed 监听器抛出异常：${String(error)}`
         );
       }
     }

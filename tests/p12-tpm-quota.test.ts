@@ -141,7 +141,7 @@ describe('P12/B04 — provider tpm pre-call gate', () => {
     await expect(
       enforceTpmGate(new QuotaGuard(statusless), bindingOf(1_000), (m) => diagnoses.push(m))
     ).resolves.toBeUndefined();
-    expect(diagnoses.join('\n')).toMatch(/does not expose window status/);
+    expect(diagnoses.join('\n')).toMatch(/未提供窗口状态/);
   });
 });
 

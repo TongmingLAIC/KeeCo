@@ -121,10 +121,7 @@ const approveSchema = z.strictObject({
     .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,255}$/), z.string().min(1).max(8192))
     // zod 4 records have no `.max()`; bound the entry count with a refinement
     // (same rejection semantics: at most 64 environment entries).
-    .refine(
-      (entries) => Object.keys(entries).length <= 64,
-      'environment may contain at most 64 entries'
-    )
+    .refine((entries) => Object.keys(entries).length <= 64, 'environment 最多包含 64 个条目')
     .optional()
 });
 

@@ -253,7 +253,7 @@ export function registerAgentAttachmentRoutes(
         request,
         503,
         'agent_attachment_unavailable',
-        'Agent attachments require the Document attachment plane.'
+        '智能体附件需要文档附件通道。'
       );
     }
     const raw = request.body;
@@ -342,7 +342,7 @@ export function registerAgentAttachmentRoutes(
           request,
           503,
           'agent_attachment_unavailable',
-          'Agent attachments require the Document attachment plane.'
+          '智能体附件需要文档附件通道。'
         );
       }
       return fail(reply, request, 404, 'document_not_found', '未找到该附件。');
@@ -384,7 +384,7 @@ export function registerAgentAttachmentRoutes(
         request,
         503,
         'agent_attachment_parse_unavailable',
-        'Text extraction for this media type requires the Document parsing adapters.'
+        '此媒体类型的文本提取需要文档解析适配器。'
       );
     }
     const offset = Math.max(0, Number.parseInt(query['offset'] ?? '0', 10) || 0);
@@ -448,7 +448,7 @@ export function registerAgentAttachmentRoutes(
         request,
         503,
         'agent_attachment_unavailable',
-        'Agent attachment download requires the Document attachment plane.'
+        '智能体附件下载需要文档附件通道。'
       );
     }
     const attachmentId = String((request.query as { attachmentId?: unknown }).attachmentId ?? '');

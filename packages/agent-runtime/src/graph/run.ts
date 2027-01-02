@@ -517,7 +517,7 @@ export class GraphRunDriver {
           failure: {
             code: 'budget_exhausted',
             message:
-              'Graph execution deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
+              'Graph 执行超过时限；请为该通道声明更大的 submission.budget.runDeadlineMs 以继续更久'
           },
           event: {
             type: 'run.failed',
@@ -821,7 +821,7 @@ export class GraphRunDriver {
             failure: {
               code: 'budget_exhausted',
               message:
-                'Graph call batch exceeds the run budget; declare a larger submission.budget.maxCalls for this lane to continue longer'
+                'Graph 调用批次超出运行预算；请为该通道声明更大的 submission.budget.maxCalls 以继续更久'
             },
             event: {
               type: 'run.failed',

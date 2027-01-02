@@ -259,7 +259,7 @@ describe('WP06 live lanes over real sockets', () => {
     const client = await LaneClient.connect(url);
     const closed = await client.waitClose();
     expect(closed.code).toBe(1002);
-    expect(closed.reason).toContain('subprotocol required');
+    expect(closed.reason).toContain('子协议');
   });
 
   it('runs watch → view frames → ack → control over the wire', async () => {
@@ -373,7 +373,7 @@ describe('WP06 live lanes over real sockets', () => {
     hub.ingest(resource.id, frameOf(2));
     const closed = await client.waitClose();
     expect(closed.code).toBe(1008);
-    expect(closed.reason).toContain('authorization revoked');
+    expect(closed.reason).toContain('授权已撤销');
     // No frame-3 delivery after the close.
     hub.ingest(resource.id, frameOf(3));
     expect(client.messages.some((m) => m['frameId'] === 3)).toBe(false);

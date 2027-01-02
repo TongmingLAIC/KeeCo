@@ -558,7 +558,7 @@ export class SqlSkillStore implements SkillStore {
         },
         advance(record.tenantId)
       ])
-      .catch(draftConflict('Skill draft already exists'));
+      .catch(draftConflict('技能草稿已存在'));
   }
 
   async getDraft(
