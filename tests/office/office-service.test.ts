@@ -1354,7 +1354,7 @@ describe('Word operations over the Document authority', () => {
         JSON.stringify({ ...baseline, replaceExisting: true, plan }),
         'invalid-compose'
       )
-    ).rejects.toThrow('accept only');
+    ).rejects.toThrow('参数仅接受');
     const saved = (await service.invoke(
       actor,
       'compose',

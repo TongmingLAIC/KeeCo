@@ -184,7 +184,7 @@ describe('P12/B04 — provider tpm post-call accounting', () => {
     );
     await expect(over.generate({ transcript: [], tools: [] })).resolves.toBe(response);
     expect(diagnoses).toHaveLength(1);
-    expect(diagnoses[0]).toMatch(/next call is refused/);
+    expect(diagnoses[0]).toMatch(/下一次调用被拒绝/);
     // The next pre-call gate refuses: the window is durably over.
     await expect(enforceTpmGate(guard, bindingOf(1_000))).rejects.toBeInstanceOf(
       QuotaExceededError
@@ -224,7 +224,7 @@ describe('P12/B04 — provider tpm post-call accounting', () => {
       (m) => diagnoses.push(m)
     );
     await expect(client.generate({ transcript: [], tools: [] })).resolves.toBe(response);
-    expect(diagnoses.join('\n')).toMatch(/tokens not recorded/);
+    expect(diagnoses.join('\n')).toMatch(/token 未记录/);
   });
 
   it('no tpm limit means no accounting writes at all', async () => {

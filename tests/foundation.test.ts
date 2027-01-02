@@ -151,7 +151,7 @@ describe('official Cordis integration', () => {
     expect(patched.compositionRevisionId).not.toBe(base.compositionRevisionId);
     await expect(
       createPlatformRuntime(10, {}, [{ id: 'does-not-exist', disabled: true }])
-    ).rejects.toThrow('not found');
+    ).rejects.toThrow('找不到条目');
     await expect(
       createPlatformRuntime(10, {}, [{ id: 'keeco-monitor', disabled: true }])
     ).rejects.toThrow();
@@ -178,7 +178,7 @@ describe('official Cordis integration', () => {
     const config = configSchema.parse({
       composition: { worker: [{ id: 'unknown-worker-row', disabled: true }] }
     });
-    await expect(workerCommand(['--once'], config)).rejects.toThrow('not found');
+    await expect(workerCommand(['--once'], config)).rejects.toThrow('找不到条目');
   });
   it('activates and releases the managed effect once on repeated close', async () => {
     const runtime = await createPlatformRuntime(10);

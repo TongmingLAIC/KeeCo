@@ -973,7 +973,7 @@ describe('native finalization contract', () => {
           },
           submitted.run
         )
-      ).rejects.toThrow('one in_progress');
+      ).rejects.toThrow('一次只推进一个 in_progress');
     } finally {
       await target.close();
     }

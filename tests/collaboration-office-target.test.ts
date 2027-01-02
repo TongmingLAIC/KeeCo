@@ -180,7 +180,7 @@ describe('Session Cordis Office dispatch gate', () => {
       outcome: 'failed',
       error: {
         code: 'invalid_request',
-        message: expect.stringContaining('Remove arguments.operation')
+        message: expect.stringContaining('请移除 arguments.operation')
       }
     });
     invalid.input['arguments'] = { privateCredential: 'do-not-echo' };

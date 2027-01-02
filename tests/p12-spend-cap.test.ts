@@ -146,7 +146,7 @@ describe('P12/B04 — spend-capped recorder charges receipts idempotently', () =
     const settled = await recorder.record(eventOf('req-12'));
     expect(settled).toEqual({ outcome: 'recorded', costMicros: 3_000, currency: 'USD' });
     expect(diagnoses).toHaveLength(1);
-    expect(diagnoses[0]).toMatch(/next call is refused/);
+    expect(diagnoses[0]).toMatch(/下一次调用被拒绝/);
     await expect(enforceSpendGate(guard, spendBindingOf(1_000))).rejects.toBeInstanceOf(
       QuotaExceededError
     );
@@ -183,7 +183,7 @@ describe('P12/B04 — spend-capped recorder charges receipts idempotently', () =
     );
     const settled = await recorder.record(eventOf('req-14'));
     expect(settled.outcome).toBe('recorded');
-    expect(diagnoses.join('\n')).toMatch(/cost not charged to the cap/);
+    expect(diagnoses.join('\n')).toMatch(/该费用未计入上限/);
   });
 
   it('a cap-less provider gets the shared meter back unwrapped', () => {
